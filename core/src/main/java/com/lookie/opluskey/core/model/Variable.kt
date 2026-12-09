@@ -498,6 +498,7 @@ class ComboKey(
     override val vibrate: Boolean get() = params[ComboParams.VIBRATE]
     override val vibrateStrength: Int get() = params[ComboParams.VIBRATE_STRENGTH]
     override val vibrateOnNone: Boolean get() = params[ComboParams.VIBRATE_ON_NONE]
+    override val vibrationPattern: String get() = params[ComboParams.VIBRATION_PATTERN]
     override val toastOnRun: Boolean get() = params[ComboParams.TOAST_ON_RUN]
     override val toastFluid: Boolean get() = params[ComboParams.TOAST_FLUID]
     override val toastNotify: Boolean get() = params[ComboParams.TOAST_NOTIFY]
@@ -620,6 +621,7 @@ class ComboKey(
         vibrate: Boolean? = null,
         vibrateStrength: Int? = null,
         vibrateOnNone: Boolean? = null,
+        vibrationPattern: String? = null,
         toastOnRun: Boolean? = null,
         toastFluid: Boolean? = null,
         toastNotify: Boolean? = null,
@@ -695,6 +697,7 @@ class ComboKey(
         if (vibrate != null) p = p.with(ComboParams.VIBRATE, vibrate)
         if (vibrateStrength != null) p = p.with(ComboParams.VIBRATE_STRENGTH, vibrateStrength)
         if (vibrateOnNone != null) p = p.with(ComboParams.VIBRATE_ON_NONE, vibrateOnNone)
+        if (vibrationPattern != null) p = p.with(ComboParams.VIBRATION_PATTERN, vibrationPattern)
         if (toastOnRun != null) p = p.with(ComboParams.TOAST_ON_RUN, toastOnRun)
         if (toastFluid != null) p = p.with(ComboParams.TOAST_FLUID, toastFluid)
         if (toastNotify != null) p = p.with(ComboParams.TOAST_NOTIFY, toastNotify)

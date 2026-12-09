@@ -237,7 +237,7 @@ private fun SettingsPage.HomeHeaderConfirmDialogs() {
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        action = I18n.get(Strings.DIALOG_RESET_MODULE_CONFIRM),
+        action = I18n.get(Strings.COMMON_RESET),
         onDismiss = { overlays.confirmResetModule = false },
         onConfirm = {
             overlays.confirmResetModule = false

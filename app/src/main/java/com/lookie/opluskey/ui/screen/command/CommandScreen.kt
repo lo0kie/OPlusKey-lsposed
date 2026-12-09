@@ -151,8 +151,7 @@ internal fun SettingsPage.CommandKindBand(pagerState: PagerState) {
         labels =
             CommandKind.FORM_TABS.map { commandKindLabel(it) } +
                 I18n.get(Strings.COMMAND_TAB_LIST),
-        // 排序态下这一条也禁用 —— 与「按键绑定」页主开关为关时同一套（做法在 [PageTabBand] 里）
-        enabled = !commandDraft.stepEditing,
+        enabled = true,
         band = bands[Screen.COMMANDS],
     )
 }
@@ -222,10 +221,7 @@ internal fun SettingsPage.CommandScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            // 排序态下不许横滑换页：另一页没有步骤可排，而滑过去之后编辑态还没摘
-            // （摘是在 `currentPage` 变了之后，见 [CommandTabSync]）—— 那一小段里
-            //  单条命令页会莫名其妙地整页灰着。要换 tab 就点上面那条带子，那一下会先退出排序态。
-            userScrollEnabled = !commandDraft.stepEditing,
+            userScrollEnabled = true,
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -260,10 +256,9 @@ internal fun SettingsPage.CommandScreen(
 /**
  * 右下角那颗 FAB —— 底栏撤掉之后落盘点回到这里。
  *
- *  · 平时是「保存」：先判 [saveBlockedReason]，不满足就用页内提示说明原因；
- *  · 编辑列表（排序态）时它变成「完成」：那一状态下别的控件都禁用，出路只有这一颗。
+ *  · 平时是「保存」：先判 [saveBlockedReason]，不满足就用页内提示说明原因。
  *
- *  空表单时**不显示**这颗（那会儿没有可保存的东西）；编辑列表时也要在（文案变「完成」）。
+ *  空表单时**不显示**这颗（那会儿没有可保存的东西）。
  *  停在「命令列表」那一页时也不显示：那一页没有表单，一颗「保存」摆在那儿没有宾语
  *  （[onListPage] 由调用点按页号给）。
  */
@@ -277,12 +272,11 @@ private fun SettingsPage.CommandFloatingButton(
     /** 「保存前先问一句」那一问挂在页面上（`confirmShellSave`），FAB 只负责置位。 */
     ui: CommandUiState,
 ) {
-    val sortingSteps = commandDraft.stepEditing
     //  列表编辑态那颗「删除」：**勾了任意一条就滑进**（与「按键功能」页同一套，见 `KeysScreen`）
     val listEditing = onListPage && CommandListEditState.editing && CommandListEditState.count > 0
     //  「保存」这一档在**步骤不足两步**时压暗 —— 那一档点下去本来就只会得到那句原因
     //  （见 [saveBlockedReason]），先把它画出来，免得一颗亮着的按钮读作「能存」。
-    val dimmed = !onListPage && !sortingSteps && saveFabDimmed
+    val dimmed = !onListPage && saveFabDimmed
     //  出现条件按页分开：单条页仍是「有没有值得保存的东西」（`commandDraftHasContent`）；
     //  多条页看**步数**与**是不是在改一条已存的** —— 新写一条只有一步时那颗是灰的、按了也只有
     //  一句「至少两步才能保存」，摆着只会让人反复去点，不如不画（用户口径）。
@@ -296,7 +290,7 @@ private fun SettingsPage.CommandFloatingButton(
     with(scope) {
         //  与其它页那颗 FAB 同一档滑入滑出（[PageCornerFab] 的默认规格）：硬切在真机上像「闪了一下」，
         //  页脚那颗按钮本来就在同一角落，进出不带过渡会读成两次不同的东西。
-        PageCornerFab(visible = listEditing || (!onListPage && (saveShown || sortingSteps))) {
+        PageCornerFab(visible = listEditing || (!onListPage && saveShown)) {
             //  压暗**换底色与字形色**，不在外面套 `Modifier.alpha` —— 那一层会把阴影裁进按钮方框
             //  （见 `PageFabButton` 的注释）。两段都跟着状态渐变：加上第二步时是「亮回来」，
             //  直接切过去读作闪了一下。
@@ -323,11 +317,11 @@ private fun SettingsPage.CommandFloatingButton(
             PageFabButton(
                 onClick = {
                     tick()
-                    onFabTap(listEditing, sortingSteps, ui)
+                    onFabTap(listEditing, ui)
                 },
                 containerColor = containerColor,
             ) {
-                val face = fabFace(listEditing, sortingSteps)
+                val face = fabFace(listEditing)
                 PageFabIcon(face.first, contentDescription = face.second, tint = iconTint)
             }
         }
@@ -338,7 +332,6 @@ private fun SettingsPage.CommandFloatingButton(
  * 这颗 FAB 按下去的三档去向 —— 抠成一支独立函数（原先是同一个函数里套三层判断）。
  *
  *  列表编辑态 ⇒ 弹「删除选中」的确认（删了不可撤销，那几条的绑定一起改）；
- *  步骤排序态 ⇒ 只退出排序（别的控件这时都禁用，这颗是唯一出路）；
  *  其余 ⇒ 「保存」：不满足条件时把**为什么不能存**交给页内提示，与行级说法同一条。
  *
  *  保存那一档还有一只岔口：命令**存得下、但按下去不会有任何效果**时（见 [shellSaveNeedsConfirm]）
@@ -347,17 +340,11 @@ private fun SettingsPage.CommandFloatingButton(
  */
 private fun SettingsPage.onFabTap(
     listEditing: Boolean,
-    sortingSteps: Boolean,
     ui: CommandUiState,
 ) {
     when {
         listEditing -> {
             CommandListEditState.confirmDeletePicked = true
-        }
-
-        sortingSteps -> {
-            commandDraft.stepEditing = false
-            XLog.w("多条命令：退出排序态（FAB）")
         }
 
         else -> {
@@ -375,7 +362,7 @@ private fun SettingsPage.onFabTap(
  * 「保存」这一档现在要不要压暗 —— 多条命令页的步骤不足 [Command.MIN_STEPS] 时。
  *
  *  判据与保存门槛同源（`payloadBlockedReason` 的 SERIAL 那一支）：这里只把同一件事画出来，
- *  不另立一条规则。列表页与排序态由调用点排除 —— 那时这颗是「删除」/「完成」，不是「保存」。
+ *  不另立一条规则。列表页由调用点排除 —— 那时这颗是「删除」，不是「保存」。
  */
 private val SettingsPage.saveFabDimmed: Boolean
     get() =
@@ -385,16 +372,12 @@ private val SettingsPage.saveFabDimmed: Boolean
 /**
  * 这颗 FAB 此刻长什么样：字形 + 无障碍文案（两样同一个判据，拆开写容易改一处忘一处）。
  *
- *  列表编辑态 ⇒ 「删除」；步骤排序态 ⇒ 「完成」；其余 ⇒ 「确定」。
+ *  列表编辑态 ⇒ 「删除」；其余 ⇒ 「确定」。
  */
-private fun fabFace(
-    listEditing: Boolean,
-    sortingSteps: Boolean,
-): Pair<ImageVector, String> =
+private fun fabFace(listEditing: Boolean): Pair<ImageVector, String> =
     when {
         listEditing -> PageIcons.CommandDelete to I18n.get(Strings.COMMON_DELETE)
-        sortingSteps -> PageIcons.Confirm to I18n.get(Strings.COMMAND_STEP_SORT_DONE)
-        else -> PageIcons.Confirm to I18n.get(Strings.COMMON_CONFIRM)
+        else -> PageIcons.Confirm to I18n.get(Strings.DIALOG_CONFIRM)
     }
 
 /**
@@ -421,24 +404,16 @@ private fun SettingsPage.CommandTabSync(pagerState: PagerState) {
             //  「输入框重新布局 → bringIntoView → 分页器回弹」的触发点（见上面那段）。
             focusManager.clearFocus()
             //  「命令列表」那一页不是表单：**草稿一点不动**（`kind` 属于表单那两页），
-            //  只把排序态收掉 —— 它属于「多条」那一页的步骤列表，带着过页只会让列表页莫名其妙地
-            //  整屏禁用（`userScrollEnabled` 也读它）。软键盘同理要收：这一页没有输入框。
+            //  软键盘要收：这一页没有输入框。
             if (page >= COMMAND_LIST_PAGE) {
-                commandDraft.stepEditing = false
                 hideCommandIme()
                 return@collect
             }
             // 剩下两页是单条 / 多条（分叉是独立页，见 `Screen.BRANCHES`）
             val kind = CommandKind.FORM_TABS[page]
-            //  换 tab 只摘**排序态**：它是「这一页的步骤列表」的态，另一页没有步骤可排，
-            //  带着它过去只会让那一页莫名其妙地整页禁用。
-            //
             //  名称与编辑态**一个都不清**：它们现在各自属于一页（见 `CommandForm`）——
             //  原先只有一份时，切 tab 必须把载入进来的名字与编辑标记一起摘掉（否则新 tab 拿旧名字
             //  判重必撞），代价就是「翻一下就变成新增态、手输的名字也没了」。
-            if (kind != commandDraft.draft.kind) {
-                commandDraft.stepEditing = false
-            }
             commandDraft.draft.kind = kind
             // 换 tab 收掉软键盘：单条那栏的命令输入框可能正开着键盘，翻到另一栏会盖住表单。
             hideCommandIme()

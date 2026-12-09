@@ -84,7 +84,7 @@ sealed interface Action {
     val isBarePrefix: Boolean
         get() =
             when (this) {
-                None, Follow, is KeyEvent, is MiniWindow, Flashlight, PowerMenu -> false
+                None, Follow, is KeyEvent, is MiniWindow, Flashlight, PowerMenu, is Screenshot -> false
 
                 is Shell -> command.isBlank()
 
@@ -125,6 +125,9 @@ sealed interface Action {
 
                 //  包名在解析那一层就被校验过（`parseProcess` 认不出直接给 None），走到这里必然非空
                 is Process -> false
+
+                //  它**没有载荷**：目标是「按下那一刻最前面的那个应用」，执行时才问得出来
+                is ProcessForeground -> false
 
                 is VarSet -> name.isBlank()
 
@@ -389,9 +392,44 @@ sealed interface Action {
         override val token: String = Action.PROCESS_PREFIX + Action.STOP_SUFFIX + pkg
     }
 
+    /**
+     * 结束**前台**那个应用（`proc:stop:foreground`）—— 目标不是挑出来的，是按下那一刻最前面的那一个。
+     *
+     *  「应用控制」菜单的第三档（打开应用 / 结束应用 / 结束前台应用）：前两档都要当场挑一个应用，
+     *  这一档不用挑 —— 它管的是「我正在看的这个」，与 `zoom:mini`（把前台收成小窗）同一个视角。
+     *
+     *  ## 为什么是独立一档，而不是 `Process` 存一个特殊包名
+     *
+     *  包名是**配置里的身份**：界面上要念「结束应用: 微信」、要按包名查图标与名字，`Process` 那一族
+     *  处处都假设 `pkg` 是一个真包名。塞一个占位串进去，那些地方要么念出占位串、要么各自加一次
+     *  「是不是占位」的判断。独立一档之后，那些 `when` 由编译器点名，一处都不会漏。
+     *
+     *  代价是**没有可预知的成功**：谁在最前面只有执行那一刻才知道，宿主读不到前台应用时这一下
+     *  只能报失败（不猜一个包名去停）。
+     */
+    data object ProcessForeground : Action {
+        override val token: String = Action.PROCESS_FOREGROUND
+    }
+
     /** 切换手电筒（`flashlight`）：走 CameraManager 的 torch 接口而非 `/sys/class/leds`（后者需要 root）。 */
     data object Flashlight : Action {
         override val token: String = Action.FLASHLIGHT
+    }
+
+    /**
+     * 屏幕截取（`screenshot:full` / `screenshot:area`）—— 「屏幕截取」入口格下的两档。
+     *
+     *  与旧的 `shell:service call color_screenshot 1` 分开：那串是 KSU 预设原文，既不该出现在
+     *  配置里，也不该让「区域截屏」跟着它一起长出一个分支。老配置里的 shell 别名仍然可执行，
+     *  界面也仍按「截取全屏」认领（见 `ActionCatalog.isBound`）。
+     *
+     *  [area] 只区分这两档；真正的落点由执行侧决定：全屏走注入 `KEYCODE_SYSRQ`，
+     *  区域走 ColorOS 的 `OplusScreenshotManager`（`systemQuickTileArea`，见 `docs/device/actions/capture.md`）。
+     */
+    data class Screenshot(
+        val area: Boolean,
+    ) : Action {
+        override val token: String = if (area) SCREENSHOT_AREA else SCREENSHOT_FULL
     }
 
     /**
@@ -692,7 +730,7 @@ sealed interface Action {
         /**
          * 结束一个应用（`proc:stop:包名`）—— 见 [Action.Process]。
          *
-         *  与「结束应用」那一格**不是同一个东西**：那一格是 `ActionCatalog.STOP_APP_TILE`
+         *  与「结束应用」那一行**不是同一个东西**：那一行是 `ActionCatalog.APP_CONTROL_STOP`
          *  （进挑应用那一页的关卡，永不写进配置），这一档是**真动作**，可以绑到按键上。
          */
         const val PROCESS_PREFIX = "proc:"
@@ -706,8 +744,28 @@ sealed interface Action {
          */
         const val STOP_SUFFIX = "stop:"
 
+        /** [PROCESS_FOREGROUND] 的目标那一段 —— 「最前面那个」，不是包名。 */
+        const val FOREGROUND_TARGET = "foreground"
+
+        /**
+         * 结束**前台**应用（`proc:stop:foreground`）—— 见 [Action.ProcessForeground]。
+         *
+         *  目标那一段写 `foreground` 而不是包名：包名至少两段（见 [isPackageName]），所以它不会
+         *  与任何真应用撞名；而它读起来就是这件事本身，手改配置的人不必去查一张对照表。
+         */
+        const val PROCESS_FOREGROUND = "$PROCESS_PREFIX$STOP_SUFFIX$FOREGROUND_TARGET"
+
         /** 切换手电筒。 */
         const val FLASHLIGHT = "flashlight"
+
+        /**
+         * 「屏幕截取」的两档动作 —— 入口格 `screenshot:` 只是菜单标记，不写进配置。
+         *
+         *  **不要把它们改回 `shell:` 写法**：那会把 ColorOS 的 service 命令带进配置与界面，
+         *  也让「区域截屏」没有自己的身份。
+         */
+        const val SCREENSHOT_FULL = "screenshot:full"
+        const val SCREENSHOT_AREA = "screenshot:area"
 
         /** 切响铃档位，后接档位名。 */
         const val RINGER_PREFIX = "ringer:"
@@ -1039,6 +1097,8 @@ sealed interface Action {
         private fun parseTiny(text: String): Action? =
             when {
                 text == FLASHLIGHT -> Flashlight
+                text == SCREENSHOT_FULL -> Screenshot(area = false)
+                text == SCREENSHOT_AREA -> Screenshot(area = true)
                 text.startsWith(TIMER_PREFIX) -> parseTimer(text)
                 else -> null
             }
@@ -1171,8 +1231,14 @@ private fun splitPercent(
  *
  *  认不出包名、或档位不是 `stop:`（包括老配置里的 `start:`）都按 `None` 处理：包名会被拼进
  *  shell（`am force-stop <包名>`），猜错就是把一段看不懂的东西交给 root shell。
+ *
+ *  唯一的例外是整串等于 [Action.PROCESS_FOREGROUND]（`proc:stop:foreground`）：那一档的目标
+ *  不是包名，而是「按下那一刻最前面的应用」，所以不走包名校验。
  */
 private fun parseProcess(text: String): Action {
+    //  「结束前台应用」整串是一个固定写法，目标那一段不是包名 —— 必须先认掉，否则会掉进下面
+    //  「包名不像包名」那一支（`foreground` 只有一段，`isPackageName` 判不过）。
+    if (text == Action.PROCESS_FOREGROUND) return Action.ProcessForeground
     val body = text.removePrefix(Action.PROCESS_PREFIX).trim()
     if (!body.startsWith(Action.STOP_SUFFIX)) {
         XLog.w("动作 proc: 的档位认不出（只认 stop:，按 none 处理）：${XLog.redactToken(text)}")

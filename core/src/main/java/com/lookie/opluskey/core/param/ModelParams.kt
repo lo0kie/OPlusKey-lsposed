@@ -37,6 +37,9 @@ object KeyParams {
     val VIBRATE = BoolParam("vibrate", false)
     val VIBRATE_STRENGTH = IntParam("vibrate_strength", GlobalConfig.DEFAULT_VIBRATE_STRENGTH, GlobalConfig.VIBRATE_STRENGTH_RANGE)
     val VIBRATE_ON_NONE = BoolParam("vibrate_on_none", GlobalConfig.DEFAULT_VIBRATE_ON_NONE)
+
+    /** 振动方式的 id（`vib_2_0` …）；空串 = 默认一下短振。 */
+    val VIBRATION_PATTERN = TextParam("vibration_pattern", "")
     val TOAST_ON_RUN = BoolParam("toast_on_run", GlobalConfig.DEFAULT_TOAST_ON_RUN)
     val TOAST_FLUID = BoolParam("toast_fluid", GlobalConfig.DEFAULT_TOAST_FLUID)
     val TOAST_NOTIFY = BoolParam("toast_notify", GlobalConfig.DEFAULT_TOAST_NOTIFY)
@@ -106,6 +109,7 @@ object KeyParams {
             VIBRATE,
             VIBRATE_STRENGTH,
             VIBRATE_ON_NONE,
+            VIBRATION_PATTERN,
             TOAST_ON_RUN,
             TOAST_FLUID,
             TOAST_NOTIFY,
@@ -166,6 +170,9 @@ object ComboParams {
     val VIBRATE = BoolParam("vibrate", false)
     val VIBRATE_STRENGTH = IntParam("vibrate_strength", GlobalConfig.DEFAULT_VIBRATE_STRENGTH, GlobalConfig.VIBRATE_STRENGTH_RANGE)
     val VIBRATE_ON_NONE = BoolParam("vibrate_on_none", GlobalConfig.DEFAULT_VIBRATE_ON_NONE)
+
+    /** 振动方式的 id —— 与单键那份同名同义（组合键的独立设置也有这一项）。 */
+    val VIBRATION_PATTERN = TextParam("vibration_pattern", "")
     val TOAST_ON_RUN = BoolParam("toast_on_run", GlobalConfig.DEFAULT_TOAST_ON_RUN)
     val TOAST_FLUID = BoolParam("toast_fluid", GlobalConfig.DEFAULT_TOAST_FLUID)
     val TOAST_NOTIFY = BoolParam("toast_notify", GlobalConfig.DEFAULT_TOAST_NOTIFY)
@@ -229,6 +236,7 @@ object ComboParams {
             VIBRATE,
             VIBRATE_STRENGTH,
             VIBRATE_ON_NONE,
+            VIBRATION_PATTERN,
             TOAST_ON_RUN,
             TOAST_FLUID,
             TOAST_NOTIFY,
@@ -292,6 +300,9 @@ object GlobalParams {
     val VIBRATE = BoolParam("vibrate", false)
     val VIBRATE_STRENGTH = IntParam("vibrate_strength", GlobalConfig.DEFAULT_VIBRATE_STRENGTH, GlobalConfig.VIBRATE_STRENGTH_RANGE)
     val VIBRATE_ON_NONE = BoolParam("vibrate_on_none", GlobalConfig.DEFAULT_VIBRATE_ON_NONE)
+
+    /** 公共设置的振动方式 id（`vib_2_0` …）；空串 = 默认一下短振。 */
+    val VIBRATION_PATTERN = TextParam("vibration_pattern", "")
     val TOAST_ON_RUN = BoolParam("toast_on_run", GlobalConfig.DEFAULT_TOAST_ON_RUN)
     val TOAST_FLUID = BoolParam("toast_fluid", GlobalConfig.DEFAULT_TOAST_FLUID)
     val TOAST_NOTIFY = BoolParam("toast_notify", GlobalConfig.DEFAULT_TOAST_NOTIFY)
@@ -364,6 +375,7 @@ object GlobalParams {
             VIBRATE,
             VIBRATE_STRENGTH,
             VIBRATE_ON_NONE,
+            VIBRATION_PATTERN,
             TOAST_ON_RUN,
             TOAST_FLUID,
             TOAST_NOTIFY,

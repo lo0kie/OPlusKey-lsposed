@@ -619,12 +619,36 @@ internal class MiniWindowLauncher(
 
     /** 前台那份任务的 taskId —— `getAllTopAppInfos()` 按「最前面」排序，取第 0 项。 */
     internal fun foregroundTaskId(): Int {
-        val infos = topAppInfos() ?: return -1
-        val info = infos.firstOrNull() ?: return -1
+        val info = foregroundInfo() ?: return -1
         val id = Reflect.fieldValue(info, info.javaClass, TOP_APP_TASK_ID_FIELD) as? Int ?: return -1
         XLog.d("zoom:mini → 前台任务 #$id")
         return id
     }
+
+    /**
+     * 前台那个**应用的包名**（`proc:stop:foreground` 要它）—— 读不到返回 `null`。
+     *
+     *  与 [foregroundTaskId] 问的是同一份表（第 0 项），只是取包名而不是 taskId。
+     *  表里没有 userId，所以分身开着时读到的也是同一个包名 —— 「结束前台应用」这一档
+     *  只停主用户那一份（与 `proc:stop:` 同一条口径，见 `ProcessBridge`）。
+     *
+     *  读不到时**不猜**：调用方要报失败，不能拿一个默认包名去停别人的进程。
+     */
+    internal fun foregroundPackage(): String? {
+        val info = foregroundInfo() ?: return null
+        val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return null
+        return packageOf(top, top.javaClass)
+    }
+
+    /**
+     * `getAllTopAppInfos()` 里**最前面**那一项（表按前台顺序排，第 0 项就是前台那个）；
+     * 读不到返回 `null`。
+     *
+     *  收成一处的理由：上面三个「前台是谁」的问题都从这一项开始（taskId / 包名 / 是不是某个包），
+     *  各写一遍 `topAppInfos()?.firstOrNull()` 时，换 ROM 改查询方式就要改三处、漏一处就是
+     *  「小窗读得到前台、结束前台应用读不到」这种一半坏。
+     */
+    private fun foregroundInfo(): Any? = topAppInfos()?.firstOrNull()
 
     /**
      * 这个任务对应的应用**能不能进小窗** —— 不可调尺寸的直接别试。
@@ -685,8 +709,7 @@ internal class MiniWindowLauncher(
 
     /** 前台上如果是这个包，返回它那份任务的 taskId；不是就 -1。 */
     internal fun foregroundTaskFor(pkg: String): Int {
-        val infos = topAppInfos() ?: return -1
-        val info = infos.firstOrNull() ?: return -1
+        val info = foregroundInfo() ?: return -1
         val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return -1
         if (packageOf(top, top.javaClass) != pkg) return -1
         return Reflect.fieldValue(info, info.javaClass, TOP_APP_TASK_ID_FIELD) as? Int ?: -1

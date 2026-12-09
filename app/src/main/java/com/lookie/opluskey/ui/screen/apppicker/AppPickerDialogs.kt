@@ -72,7 +72,7 @@ private fun SettingsPage.UnopenableDialog(ui: AppPickerUiState) {
         show = ui.blockedUnopenable != null,
         title = I18n.get(Strings.DIALOG_APP_UNOPENABLE_TITLE),
         summary = null,
-        action = I18n.get(Strings.COMMON_CONFIRM),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         onDismiss = { ui.blockedUnopenable = null },
         onConfirm = { ui.blockedUnopenable = null },
@@ -116,7 +116,7 @@ private fun SettingsPage.BlockedToggleDialog(
                     escapeEmphasis(it.label),
                 )
             },
-        action = I18n.get(Strings.COMMON_CONFIRM),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         onDismiss = { ui.blockedToggle = null },
         onConfirm = {

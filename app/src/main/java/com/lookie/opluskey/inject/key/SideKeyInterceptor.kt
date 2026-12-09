@@ -23,6 +23,7 @@ import com.lookie.opluskey.inject.input.DetectorBinds
 import com.lookie.opluskey.inject.input.GestureDetector
 import com.lookie.opluskey.inject.input.HeldPresses
 import com.lookie.opluskey.inject.wire.ConfigChannel
+import com.lookie.opluskey.inject.wire.HandBackChannel
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,6 +47,13 @@ private val QUIET_KEY_CODES =
  *  取 5 秒：弹窗关掉到抬手之间的间隔就是「人按住一颗键的时长」，长按也就一两秒。
  */
 private const val COLLECT_SWALLOW_TAIL_MS = 5_000L
+
+/**
+ * 「整键交还」那一下的后续事件最多再认多久（毫秒）—— 抬手丢了的时候清账用的。
+ *
+ *  取 5 秒：够覆盖一次长按；正常抬手会立刻清掉，这个上限只在丢事件时兜底。
+ */
+private const val HAND_BACK_TAIL_MS = 5_000L
 
 /**
  * 一次按键的判定：这个键是不是侧键、该判成什么手势。
@@ -79,6 +87,12 @@ internal class SideKeyInterceptor(
      *  熄屏时判定器要靠它把双击窗口那一段顶住 —— 见 `GestureDetector` 类注释。
      */
     private val holdAwake: (Long) -> Unit,
+    /**
+     * 整键交还前问一句「宿主还活着吗」—— 只认活着时推来的位（见 `HandBackChannel.hostAlive`）。
+     *
+     *  宿主被杀 / 被冻结时，位本身没法自证新鲜；由注入侧确认一次，判不出来就回到吞键。
+     */
+    private val hostAlive: () -> Boolean,
 ) {
     /**
      * 手势判定器 —— 拿到的是 hook 回调里的原始事件，时序是真的，不会被「解冻灌包」搅乱。
@@ -329,6 +343,20 @@ internal class SideKeyInterceptor(
     private val swallowedDownAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
     /**
+     * 已经判成「整键交还」的那一次按压 —— 同一次按压的后续事件（长按重复 / 抬手）一起放行。
+     *
+     *  记的是**键码**而不是键 id：抬手那条事件也要能认出来（`decide` 对抬手的解析不一定还能
+     *  落到同一颗键的配置上）。[until] 是丢抬手时的兜底，正常抬手当场清掉。
+     */
+    private class HandedBack(
+        val id: KeyId,
+        val code: Int,
+        val until: Long,
+    )
+
+    private val handedBack = ConcurrentHashMap<Int, HandedBack>()
+
+    /**
      * 「只参与非首键的按住组合」那颗键的收尾账本 —— 压住的按下怎么还给系统，全由它一处说了算
      * （先吞的理由、长按为什么要补 DOWN 而不是一对，见 `ComboOnlyNative` 的类注释）。
      */
@@ -357,6 +385,8 @@ internal class SideKeyInterceptor(
     internal fun cancelPending() {
         try {
             detector.reset(null)
+            //  已经判成整键交还的那几次也一起清：配置变了，旧账不该再影响下一按
+            handedBack.clear()
             //  压着等窗口的那几颗也一起放掉：配置变了就不该再把旧的那一下补进去
             held.drop(null)
             //  组合也一起清：两颗键按住不放时关掉其中一颗，组合的长按枪不能继续响
@@ -532,6 +562,38 @@ internal class SideKeyInterceptor(
     }
 
     /**
+     * 这一下是不是「场景命中整键交还」—— 位由宿主常驻状态机在按下之前算好（[HandBackChannel]）。
+     *
+     *  只看场景，不看手势：按下那一刻决定，同一次按压的长按重复 / 抬手按记下的键码一起放行。
+     *  宿主不在时位一律不作数（[hostAlive]）：宁可交还暂停，也不拿一份没人维护的旧位把按键放出去。
+     */
+    private fun handBackThisPress(
+        keyConfig: KeyConfig,
+        keyEvent: KeyEvent,
+        point: Framework.InterceptionPoint,
+    ): Boolean {
+        val now = SystemClock.uptimeMillis()
+        //  抬手丢了时靠这个上限收掉过期账；顺手清掉别的键的旧账，表不会随丢事件增长。
+        handedBack.entries.removeIf { now > it.value.until }
+        val latched = handedBack[keyEvent.keyCode]
+        if (latched != null) {
+            if (keyEvent.action == KeyEvent.ACTION_UP) {
+                handedBack.remove(keyEvent.keyCode)
+                return true
+            }
+            //  同一次按压的长按重复继续放行；新的按下（repeat == 0）当一次新的判
+            if (keyEvent.repeatCount > 0 && now <= latched.until) return true
+            handedBack.remove(keyEvent.keyCode)
+        }
+        if (keyEvent.action != KeyEvent.ACTION_DOWN || keyEvent.repeatCount != 0) return false
+        if (!HandBackChannel.handBackOf(keyConfig.id.id)) return false
+        if (!hostAlive()) return false
+        handedBack[keyEvent.keyCode] = HandedBack(keyConfig.id, keyEvent.keyCode, now + HAND_BACK_TAIL_MS)
+        XLog.w("${keyConfig.id.label}（$point）：场景命中整键交还 —— 不认领，放行给系统")
+        return true
+    }
+
+    /**
      * 这一下按键该怎么办 —— **旁路上报、收集期吞键、认领、闸门只在这一次判**。
      *
      *  合成事件在调进来之前就已被两条路径各自放行（那道判据要看 deviceId，与这里的口径不同）。
@@ -570,6 +632,9 @@ internal class SideKeyInterceptor(
             return Decision.Pass
         }
         if (ConfigChannel.enabledOf(keyConfig.id)) {
+            //  场景状态机说这一下整颗键交给系统 ⇒ 不认领，原方法照跑（系统原生动作直接发生）。
+            //  判据只有宿主推来的交还位，不看是哪一档手势 —— 放在认档之前。
+            if (handBackThisPress(keyConfig, keyEvent, point)) return Decision.Pass
             // ROM 判好的手势码（压感拍照键）：直接按手势派发，不进时长判定 ——
             //  判成双击时 ROM 只发 769 一个码，等第二次按下永远等不到（见 `RomKeyFamilies`）。
             val gesture = RomKeyFamilies.gestureOf(keyEvent.keyCode)

@@ -38,6 +38,9 @@ class ActionTokenTest {
             // 「计时」那一格：点它弹「倒计时」那一行，挑完时长落成 `timer:<秒>`。
             //  标记本身永不写进配置（`Action.parse("clock:")` 认不出 ⇒ `none`）。
             "clock:",
+            // 「屏幕截取」那一格：点它弹「截取全屏 / 区域截屏」两行。
+            //  标记本身永不写进配置；两行才是真动作（`screenshot:full` / `screenshot:area`）。
+            "screenshot:",
         )
 
     /**
@@ -102,6 +105,77 @@ class ActionTokenTest {
         assertTrue(Action.parse("window:com.example") is Action.AppWindow)
         assertTrue(Action.parse("zoom:mini") is Action.MiniWindow)
         assertTrue(Action.parse("setting:bt") is Action.Setting)
+    }
+
+    @Test
+    fun foregroundStopKeepsItsOwnTypeAndToken() {
+        //  `proc:stop:foreground` 不是「包名叫 foreground」—— 占位包名会在取应用名 / 图标那几处
+        //  各加一遍判断。它是独立的一类动作，往返之后仍得是它自己。
+        assertTrue(Action.parse(Action.PROCESS_FOREGROUND) is Action.ProcessForeground)
+        assertEquals(Action.PROCESS_FOREGROUND, Action.parse(Action.PROCESS_FOREGROUND).token)
+        //  带包名的那一族不能被它吞掉
+        assertTrue(Action.parse("proc:stop:com.example") is Action.Process)
+    }
+
+    @Test
+    fun appControlForegroundRowIsARealAction() {
+        //  「应用控制」菜单第三行点下去要直接落盘。它的 token 必须是动作本身，不能是标记：
+        //  标记会被 `Action.parse` 归一成 `none`，界面来回一趟就变成「选不上」。
+        val row = ActionCatalog.APP_CONTROL_MODES.first { it.token == ActionCatalog.APP_CONTROL_STOP_FOREGROUND }
+        assertEquals(Action.PROCESS_FOREGROUND, row.token)
+        val action = Action.parse(row.token)
+        assertTrue(action is Action.ProcessForeground)
+        //  选中之后菜单那一行要打勾 —— 这一步曾经因为 token 不是动作而永远不亮。
+        assertTrue(ActionCatalog.isBound(row, action))
+    }
+
+    @Test
+    fun appControlRowsUseDistinctGlyphs() {
+        //  随机图标配色按 `ImageVector.name` 取色：三行共用一颗字形就会永远同色。
+        //  这里锁住「三行各有各的图标身份」，同色问题不会从清单层再漏回来。
+        assertEquals(
+            "应用控制三行的图标身份必须互不相同",
+            3,
+            ActionCatalog.APP_CONTROL_MODES
+                .map { it.glyph }
+                .toSet()
+                .size,
+        )
+    }
+
+    @Test
+    fun screenCaptureRowsAreDirectActionsWithDistinctGlyphs() {
+        //  「屏幕截取」是一层菜单，不是两档状态：两行点下去都该直接落盘（DIRECT），
+        //  并有各自的图标身份（随机配色按图标取色，共用一颗会永远同色）。
+        assertEquals(2, ActionCatalog.SCREENSHOT_MODES.size)
+        assertEquals(
+            "屏幕截取两行的图标身份必须互不相同",
+            2,
+            ActionCatalog.SCREENSHOT_MODES
+                .map { it.glyph }
+                .toSet()
+                .size,
+        )
+        assertTrue(
+            ActionCatalog.SCREENSHOT_MODES.all { ActionCatalog.clickKind(it) == ActionCatalog.ClickKind.DIRECT },
+        )
+        val parsed = ActionCatalog.SCREENSHOT_MODES.map { Action.parse(it.token) }
+        assertTrue(parsed.all { it is Action.Screenshot })
+        assertEquals(
+            ActionCatalog.SCREENSHOT_MODES.map { it.token },
+            parsed.map { it.token },
+        )
+    }
+
+    @Test
+    fun legacyScreenshotShellStillReadsAsFullScreen() {
+        //  老配置里的 KSU 写法不迁移、照旧执行；界面必须仍认成「屏幕截取: 截取全屏」，
+        //  否则升级后那一格会显示成没绑，用户会以为绑定丢了。
+        val legacy = Action.parse("shell:service call color_screenshot 1")
+        assertTrue(legacy is Action.Shell)
+        val row = ActionCatalog.SCREENSHOT_MODES.first { it.token == Action.SCREENSHOT_FULL }
+        assertTrue(ActionCatalog.isBound(row, legacy))
+        assertEquals(ActionCatalog.SCREENSHOT_TILE, ActionCatalog.modeHitOf(legacy)?.tile?.token)
     }
 
     @Test

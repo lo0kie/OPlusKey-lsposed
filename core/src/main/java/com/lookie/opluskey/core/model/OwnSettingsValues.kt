@@ -15,7 +15,7 @@ package com.lookie.opluskey.core.model
  *  执行时提示，那一颗自己又关回去了」）。按字段合并之后，**只有手指真点到的那一项会变**，
  *  别的项有多旧都不影响。
  */
-enum class OwnField { USE_OWN, VIBRATE, VIBRATE_ON_NONE, STRENGTH, MODE, TEMPLATE, STEP_NOTICE }
+enum class OwnField { USE_OWN, VIBRATE, VIBRATE_ON_NONE, STRENGTH, PATTERN, MODE, TEMPLATE, STEP_NOTICE }
 
 /** 用 [src] 里那一项的值替换自己这一项（其余字段不动）。 */
 fun OwnSettingsValues.withField(
@@ -37,6 +37,10 @@ fun OwnSettingsValues.withField(
 
         OwnField.STRENGTH -> {
             copy(vibrateStrength = src.vibrateStrength)
+        }
+
+        OwnField.PATTERN -> {
+            copy(vibrationPattern = src.vibrationPattern)
         }
 
         //  「执行时提示」是**一格**（四档），所以三颗布尔一起搬 —— 分开搬会写出
@@ -69,6 +73,7 @@ data class OwnSettingsValues(
     override val vibrate: Boolean,
     override val vibrateStrength: Int,
     override val vibrateOnNone: Boolean,
+    override val vibrationPattern: String,
     override val toastOnRun: Boolean,
     override val toastFluid: Boolean,
     override val toastNotify: Boolean,
@@ -86,6 +91,7 @@ fun OwnSettings.values(): OwnSettingsValues =
         vibrate = vibrate,
         vibrateStrength = vibrateStrength,
         vibrateOnNone = vibrateOnNone,
+        vibrationPattern = vibrationPattern,
         toastOnRun = toastOnRun,
         toastFluid = toastFluid,
         toastNotify = toastNotify,
@@ -119,6 +125,7 @@ fun KeyConfig.withOwn(values: OwnSettingsValues): KeyConfig =
         vibrate = values.vibrate,
         vibrateStrength = values.vibrateStrength,
         vibrateOnNone = values.vibrateOnNone,
+        vibrationPattern = values.vibrationPattern,
         toastOnRun = values.toastOnRun,
         toastFluid = values.toastFluid,
         toastNotify = values.toastNotify,
@@ -134,6 +141,7 @@ fun ComboKey.withOwn(values: OwnSettingsValues): ComboKey =
         vibrate = values.vibrate,
         vibrateStrength = values.vibrateStrength,
         vibrateOnNone = values.vibrateOnNone,
+        vibrationPattern = values.vibrationPattern,
         toastOnRun = values.toastOnRun,
         toastFluid = values.toastFluid,
         toastNotify = values.toastNotify,

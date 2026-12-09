@@ -330,13 +330,18 @@ object ConfigCodec {
      *       `member_click_then_long_press_ms` 改成 `0 = 跟随公共`（缺键 ⇒ 0）。
      *       成员那三档「后长按」与单键同一条两层结构：没开独立设置的组合读公共那一份。
      *
+     *  100 = **`SceneRuleDto` 多了 `handBack`**：场景块命中时整颗键交还系统（默认关，老文件读回为关）。
+     *
+     *  101 = **公共设置多了「振动方式」**：`GlobalDto` 多了 `vibration_pattern`
+     *        （缺键 ⇒ 空串 = 默认一下短振）。
+     *
      *  注意 **往 [ConfigDto] 加字段必须同一次改动里抬这个数**：下面 [digestMatches] 的口径是
      *  「按**当前** DTO 重新编码算 md5」，`encodeDefaults = true` 会把新字段写进重编码结果 ——
      *  不抬版本的话，`version == VERSION` 那一支会拿新 DTO 去校旧文件，**每一份已有配置都当场
      *  被判读不懂**（页面只读、注入侧不接管，表现就是「配置读不出来」）。`extra_clicks` 这一轮
      *  就漏抬过一次，症状与 v3 那次一模一样。
      */
-    const val VERSION = 99
+    const val VERSION = 101
 
     /**
      * 「提示走流体云」由「可选增强」变成「默认落点」的那一版 —— 迁移只看「文件是不是比它旧」。

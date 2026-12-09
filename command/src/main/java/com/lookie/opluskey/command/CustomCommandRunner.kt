@@ -598,6 +598,14 @@ enum class CommandFailure(
     SELF_TARGET(Strings.COMMAND_FAILURE_SELF_TARGET, "该命令指向本模块自身，已跳过"),
 
     /**
+     * 「结束前台应用」按在桌面上 —— 前台那个是桌面，没有「正在用的应用」可结束。
+     *
+     * 与 [UNKNOWN] 分开：那一句是「这次没执行成功」，会让人以为动作坏了；这一档是**此刻没有对象**，
+     * 换个应用再按就行。读不到前台应用（反射链断了）不算这一档 —— 那是「不知道」，归 [UNKNOWN]。
+     */
+    NO_FOREGROUND_APP(Strings.COMMAND_FAILURE_NO_FOREGROUND_APP, "桌面上没有可结束的应用"),
+
+    /**
      * 小窗：这个应用**收不起来小窗**（服务端没受理，或收完没出窗口）。
      *
      * 只提示、**什么都不做** —— 不再退「按包名另起一份实例」( 用户口径)：

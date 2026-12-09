@@ -38,7 +38,7 @@ import com.lookie.opluskey.ui.model.icon.PageIcons
  *  为什么不让它跟着开关走：拨一下总开关，整页数字会换成另一份（这一档没写过时就是出厂默认），
  *  读起来像「刚配的东西被重置了」，而其实一个字节都没写。用户口径：**切换那颗开关时只该
  *  「禁用 / 启用」这些行，值一个都不许变**。所以开关只决定 [rowsEnabled] 与「哪几行出现」
- *  （振动关着就没有强度那一行），不参与任何取数；关着时整片灰着并挂一句「需先开启 使用独立设置」，
+ *  （振动关着就没有强度 / 振动方式那两行），不参与任何取数；关着时整片灰着并挂一句「需先开启 使用独立设置」，
  *  不会有人把灰着的数字当成此刻的行为。
  *
  *  同一页下半的单击卡（`ClickDelayCard`）与组合参数卡（`ComboParamCards`）也是这条口径：
@@ -75,78 +75,128 @@ internal fun SettingsPage.OwnSettingsCard(
     titles: OwnCardTitles,
     onWrite: (OwnSettingsValues, OwnField) -> Unit,
 ) {
-    var editingTemplate by remember { mutableStateOf(false) }
-    //  「执行时提示」四档菜单开着没有 —— 与常规页那一份同一套（见 `NoticeModeRow`）
-    val noticeMenu = rememberNoticeModeMenu()
-    //  一个小标题带一张卡（与「按键设置」页同构）。间距由 `SectionTitle` 自带，不再自己补间距。
-    //  「按键行为」那张的标题与「按键设置」页**逐字相同**（同一个字典键）：两页读到的是一套分类，
-    //  只是这一页改的是「这一档自己那份」。总开关那张是这一页独有的，所以单独给了个标题。
     val rowsEnabled = gate.ownRows
     //  灰着时点一下该说的话：整页闸门关着 ⇒ `null`（用整页那句：主开关 / 链路 / 只读）；
     //  整页没事、只是这颗总开关没开 ⇒ 说清该先打开哪一项。两张卡共用这一句。
     val ownHint = gate.ownHint
 
+    //  一个小标题带一张卡（与「按键设置」页同构）。间距由 `SectionTitle` 自带，不再自己补间距。
+    //  「按键行为」那张的标题与「按键设置」页**逐字相同**（同一个字典键）：两页读到的是一套分类，
+    //  只是这一页改的是「这一档自己那份」。总开关那张是这一页独有的，所以单独给了个标题。
+    SectionTitle(titles.master)
+    //  总开关**另起一张卡**：它管的是「下面那几张卡算不算数」，不是「调成什么样」。
+    CardList(rows = listOf(useOwnRow(owner, gate.page, onWrite)))
+    SectionTitle(titles.behavior)
+    BehaviorSettingsCard(
+        owner = owner,
+        enabled = rowsEnabled,
+        hint = ownHint,
+        onWrite = onWrite,
+        onStrengthCommit = { level ->
+            onWrite(owner.values().copy(vibrateStrength = level), OwnField.STRENGTH)
+            true
+        },
+    )
+}
+
+/**
+ * 「按键行为」那张卡 —— **公共设置页与独立设置页共用这一份**。
+ *
+ *  两页只差「值从哪来、写到哪去」：公共页写 `global`，独立设置页写这一档自己的那份。
+ *  行的顺序、图标、显隐判据与四个弹窗都收在这里，新增一项公共设置只改这一处，
+ *  不再需要两页各抄一遍。
+ *
+ *  @param owner 这一页正在编辑的那一份值（`GlobalConfig` / `KeyConfig` / `ComboKey` 都实现 [OwnSettings]）
+ *  @param enabled 这一页的行能不能点
+ *  @param hint 灰着被点一下时的说法；公共页没有「先开独立设置」这一层，传 `null`
+ *  @param onWrite 改完的整份值与改的是哪一项
+ *  @param onStrengthCommit 振动强度滑杆的落盘入口（要返回写盘成没成，失败时滑杆拨回原值）
+ */
+@Composable
+internal fun SettingsPage.BehaviorSettingsCard(
+    owner: OwnSettings,
+    enabled: Boolean,
+    hint: String?,
+    onWrite: (OwnSettingsValues, OwnField) -> Unit,
+    onStrengthCommit: (Int) -> Boolean,
+) {
+    var editingTemplate by remember { mutableStateOf(false) }
+    //  「振动方式」那个选择器开着没有 —— 与振动那几行同组（振动关着时整行都不出现）。
+    var editingPattern by remember { mutableStateOf(false) }
+    //  「执行时提示」四档菜单开着没有 —— 两页共用同一套（见 `NoticeModeRow`）。
+    val noticeMenu = rememberNoticeModeMenu()
+    //  试听要用**真正生效**的那一档强度：开了独立设置读自己那份，否则读公共。
+    val previewStrength =
+        configState.config.value
+            .effectiveFor(owner)
+            .vibrateStrength
+
     // 每一行都基于「当前这份值」改一位再交回去 —— 形状与 `CardRow` 的开关一致。
     // **顺手写下改的是哪一项**：调用方按它只覆盖那一格（见 [OwnField]）。
-    //  基值取 [owner]（写入的落点）：`withField` 只取被改的那一格，其余项以配置现值为准。
     fun edit(
         field: OwnField,
         transform: (OwnSettingsValues) -> OwnSettingsValues,
     ) = onWrite(transform(owner.values()), field)
 
-    SectionTitle(titles.master)
-    //  总开关**另起一张卡**：它管的是「下面那几张卡算不算数」，不是「调成什么样」。
-    CardList(rows = listOf(useOwnRow(owner, gate.page, onWrite)))
-    SectionTitle(titles.behavior)
     CardList(
         rows =
             buildList {
-                add(vibrateRow(owner, rowsEnabled, ownHint, ::edit))
-                add(vibrateOnNoneRow(owner, rowsEnabled, ownHint, ::edit))
-                add(strengthRow(owner, rowsEnabled, ownHint, ::edit))
-                //  「执行时提示」：四档菜单（不提示 / 通知 / Toast / 流体云），与常规页同一个形状
+                add(vibrateRow(owner, enabled, hint, ::edit))
+                add(vibrateOnNoneRow(owner, enabled, hint, ::edit))
+                add(strengthRow(owner, enabled, hint, onStrengthCommit))
+                add(vibrationPatternRow(owner, enabled, hint) { editingPattern = true })
+                //  「执行时提示」：四档菜单（不提示 / 通知 / Toast / 流体云）
                 add(
                     noticeModeRow(
                         mode = owner.noticeMode,
-                        enabled = rowsEnabled,
+                        enabled = enabled,
                         anchor = noticeMenu.anchor,
-                        disabledHint = ownHint,
+                        disabledHint = hint,
                         onClick = noticeMenu::show,
                     ),
                 )
-                //  「多条命令逐条提示」：与公共页那一颗同一个名字、同一个显隐判据（「不提示」时这一项
-                //  无从谈起）。值取这一档自己那份 —— 显示与写入同源，见文件头那段说明。
+                //  「多条命令逐条提示」：与「执行时提示」同一档显隐（「不提示」时这一项无从谈起）。
                 add(
                     CardRow.Switch(
                         title = I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE),
                         icon = PageIcons.StepNotice,
                         checked = owner.stepNotice,
-                        enabled = rowsEnabled,
-                        disabledHint = ownHint,
+                        enabled = enabled,
+                        disabledHint = hint,
                         visible = owner.noticeMode != NoticeMode.NONE,
                     ) {
                         edit(OwnField.STEP_NOTICE) { v -> v.copy(stepNotice = it) }
                     },
                 )
-                add(toastTemplateRow(owner, rowsEnabled, ownHint) { editingTemplate = true })
+                add(toastTemplateRow(owner, enabled, hint) { editingTemplate = true })
             },
     )
     noticeModeMenu(
         state = noticeMenu,
         current = owner.noticeMode,
-        enabled = rowsEnabled,
+        enabled = enabled,
         colorOsApi = owner.colorOsApi,
     ) { mode ->
         edit(OwnField.MODE) { v -> v.withNoticeMode(mode) }
     }
     OwnTemplateDialog(
-        //  窗里编辑的是这一档自己那句 —— 与行尾显示同一个值，否则打开窗先看到一句屏幕上没出现过的文本。
+        //  窗里编辑的是这一页那一份 —— 与行尾显示同一个值，否则打开窗先看到一句屏幕上没出现过的文本。
         initial = owner.toastTemplate,
         show = editingTemplate,
         onShowChange = { editingTemplate = it },
     ) { text ->
         onWrite(owner.values().copy(toastTemplate = text), OwnField.TEMPLATE)
     }
+    VibrationPatternDialog(
+        show = editingPattern,
+        current = owner.vibrationPattern,
+        strength = previewStrength,
+        onDismiss = { editingPattern = false },
+        onConfirm = { id ->
+            editingPattern = false
+            edit(OwnField.PATTERN) { v -> v.copy(vibrationPattern = id) }
+        },
+    )
 }
 
 /**
@@ -250,7 +300,7 @@ private fun SettingsPage.strengthRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
     hint: String?,
-    edit: (OwnField, (OwnSettingsValues) -> OwnSettingsValues) -> Unit,
+    onCommit: (Int) -> Boolean,
 ): CardRow =
     CardRow.Custom(visible = show.vibrate) { position ->
         SliderRow(
@@ -270,10 +320,7 @@ private fun SettingsPage.strengthRow(
                     keyPoints = null,
                 ),
         ) { level ->
-            edit(OwnField.STRENGTH) { v -> v.copy(vibrateStrength = level) }
-            //  滑杆要「写盘成没成」：失败时它把滑块拨回原值。这里是同步落盘，
-            //  `edit` 那条已经把结果交给 `write` 了 —— 没有失败路径可报，恒 true。
-            true
+            onCommit(level)
         }
     }
 

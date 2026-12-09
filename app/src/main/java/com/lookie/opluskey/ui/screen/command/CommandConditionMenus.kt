@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
+import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
 import com.lookie.opluskey.core.model.SceneRule
@@ -131,7 +132,7 @@ internal fun SettingsPage.BranchConditionMenu(
                         MenuEntry.Section(
                             title =
                                 if (condIndex < 0) {
-                                    I18n.get(Strings.COMMAND_BRANCH_ADD_CONDITION)
+                                    I18n.get(Strings.COMMAND_BRANCH_ADD)
                                 } else {
                                     I18n.format(Strings.COMMAND_BRANCH_CONDITION_INDEX, condIndex + 1)
                                 },
@@ -155,7 +156,7 @@ internal fun SettingsPage.BranchConditionMenu(
                                     //  —— 所以落点必须在关之前快照。
                                     pickAt = at
                                     pickSlot = condIndex
-                                    pickedCurrent = editing?.takeIf { it.kind == kind }?.effectiveValue.orEmpty()
+                                    pickedCurrent = editing?.takeIf { it.kind == kind }?.let(::choiceKeyOf).orEmpty()
                                     pickedUsed = usedValuesOf(conditions, condIndex, kind)
                                     subKind = kind
                                     menus.closeConditionMenu()
@@ -239,14 +240,33 @@ private class BranchValueCtx(
 )
 
 /**
+ * 一条条件在二级取值弹窗里**占的是哪一格**。
+ *
+ *  多数档的取值就是候选本身（`wifi:on` 占「开」）；电量阈值存的是「方向:数值」
+ *  （`below:20`），而二级菜单列的是方向 —— 直接拿整串比永远对不上，于是「低于 20」与
+ *  「低于 50」会同时可选，同一个方向在同一块里就写了两条。
+ */
+private fun choiceKeyOf(condition: BranchCondition): String =
+    if (condition.kind == ConditionKind.BATTERY) {
+        BatteryThreshold
+            .parse(condition.effectiveValue)
+            ?.comparison
+            ?.id
+            .orEmpty()
+    } else {
+        condition.effectiveValue
+    }
+
+/**
  * 这一块里**别的**几条条件占掉的取值 —— 二级取值弹窗据此置灰。
  *
  *  只数同一种类、且跳过正在改的那一条（[skipIndex] 为 `-1` = 这一趟是「再加一条」，全都要算）。
  *  只比本块：拿「整张表里用过没有」去比会把别的块堵掉，那是这一页犯过的错
  *  （见 `blockKindsOf` 的「跨块不禁」）。
  *
- *  取值取 [BranchCondition.effectiveValue]：老配置里 `wifi` / `media` 没有取值，按默认档算，
- *  与判定侧同一个口径 —— 否则弹窗会把「实际已经在用的那一档」留成可点的。
+ *  取值取 [BranchCondition.effectiveValue]（电量阈值取其中的方向，见 [choiceKeyOf]）：
+ *  老配置里 `wifi` / `media` 没有取值，按默认档算，与判定侧同一个口径 —— 否则弹窗会把
+ *  「实际已经在用的那一档」留成可点的。
  */
 private fun usedValuesOf(
     conditions: List<BranchCondition>,
@@ -256,7 +276,7 @@ private fun usedValuesOf(
     conditions
         .filterIndexed { index, _ -> index != skipIndex }
         .filter { it.kind == kind }
-        .map { it.effectiveValue }
+        .map(::choiceKeyOf)
         .toSet()
 
 /**
@@ -293,9 +313,16 @@ private fun SettingsPage.commitCondition(
             menus.timeCondIndex = slot
         }
 
+        // 电量阈值：方向（低于 / 高于）已经在二级菜单里选完，这里只等数值窗那一次确定
+        ConditionKind.BATTERY -> {
+            menus.batteryAt = ruleAt
+            menus.batteryCondIndex = slot
+            menus.batteryDirection = pick.value
+        }
+
         else -> {
             tick()
-            applyBranchCondition(draft, ruleAt, slot, BranchCondition.of(pick.kind, pick.value), menus)
+            applyBranchCondition(draft, ruleAt, slot, BranchCondition.of(pick.kind, pick.value))
         }
     }
 }

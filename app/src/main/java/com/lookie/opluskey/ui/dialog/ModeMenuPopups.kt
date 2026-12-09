@@ -90,10 +90,11 @@ internal fun SettingsPage.ModeMenuPopups(
                         ActionCatalog.modeMenu(t.tile.token)?.let { modes ->
                             //  「应用控制」那两行要一枚子标题：当前绑的是哪个应用（用户口径：选中
                             //  「打开应用 / 结束应用」之后再打开这层菜单，标题下面要写出是哪个应用）。
+                            //  哪一格属于这一族由模型答（`isAppFamilyTile`），界面不比 token。
                             //  别的行不查名字 —— `boundAppName` 要走 `PackageManager`（分身那档还问
                             //  `UserManager`），没用到它的菜单不该为它掏 binder。
                             val boundApp =
-                                if (t.tile.token == ActionCatalog.APP_CONTROL_TILE) {
+                                if (ActionCatalog.isAppFamilyTile(t.tile)) {
                                     //  菜单行宽，要带「具体是哪一个」：这两行的行标题只说打开 / 结束
                                     current?.let { boundAppName(it, withDetail = true) }
                                 } else {
@@ -523,12 +524,7 @@ private fun boundRowSummary(
     boundApp: String?,
 ): String? {
     if (current == null) return null
-    if (
-        spec.token == ActionCatalog.APP_CONTROL_OPEN ||
-        spec.token == ActionCatalog.APP_CONTROL_STOP
-    ) {
-        return boundApp
-    }
+    if (ActionCatalog.appPickOf(spec) != null) return boundApp
     //  系统开关那一行：`切换` / `打开` / `关闭`（单档开关没有这一层，`stateMenu` 为 null）
     if (ActionCatalog.stateMenu(spec.token) != null) return ActionCatalog.switchStateLabel(current)
     //  「这一行还带一层」的那些（灵感语音）：取最里面那一档；取到自己就不要（会与行标题重复）

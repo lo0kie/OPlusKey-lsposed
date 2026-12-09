@@ -709,7 +709,7 @@ object RootGrant {
 }
 
 /**
- * `proc:stop:包名` 的执行器 —— 把「结束应用」那一格挑出来的应用做成按键动作。
+ * `proc:stop:包名` / `proc:stop:foreground` 的执行器 —— 把「应用控制」那一格选出来的东西做成按键动作。
  *
  *  真正停人的那一侧在 `system_server`（[ProcessBridge]）：宿主这个身份既看不见别的应用的进程、
  *  也停不掉系统应用。这一层只做两件事 —— 先判这一次该不该停（[ProcessBridge.isForbidden]，
@@ -719,30 +719,103 @@ object RootGrant {
  *  不报「已执行」—— 那是它并不知道的事（AGENTS 五、4）。
  */
 internal object ProcessAction {
+    /** `proc:stop:<包名>` —— 停一个**挑出来的**应用（「应用控制 → 结束应用」那一档）。 */
     fun run(
         context: Context?,
         act: Action.Process,
         platform: CommandPlatform,
         onFailure: (CommandFailure) -> Unit,
+    ) = stop(context, act.token, act.pkg, platform, onFailure)
+
+    /**
+     * `proc:stop:foreground` —— 停**按下那一刻最前面**那个应用（「应用控制 → 结束前台应用」）。
+     *
+     *  与 [run] 只差「包名从哪来」：这一档配置里没有包名，只能现问前台是谁。问不到就报失败
+     *  —— **不猜一个包名**去停（猜错就是停了别人）。
+     *
+     * @param foreground 读前台应用的包名；读不到返回 `null`。实现在 `MiniWindowLauncher.foregroundPackage`
+     *   （宿主进程里反射 `getAllTopAppInfos()`，与 `zoom:mini` 问的是同一份表）。
+     */
+    fun runForeground(
+        context: Context?,
+        act: Action.ProcessForeground,
+        platform: CommandPlatform,
+        onFailure: (CommandFailure) -> Unit,
+        foreground: () -> String?,
     ) {
-        val pkg = act.pkg
+        val pkg = foreground()
+        if (pkg.isNullOrBlank()) {
+            //  读不到 ≠ 没有前台应用：反射链断了也是这一档。只能报「没执行成功」，别编一个包名。
+            XLog.w("proc：${act.token} 读不到前台应用，这一下不停任何东西")
+            onFailure(CommandFailure.UNKNOWN)
+            return
+        }
+        //  桌面上按这一颗没有「正在用的应用」可结束：停桌面只会让屏幕空一下、系统再把它拉回来，
+        //  所以报「此刻没有对象」，别真去停（用户按错了键时最该看到的就是这句）。
+        if (context != null && isHome(context, pkg)) {
+            XLog.w("proc：${act.token} 前台是桌面（$pkg），没有可结束的应用")
+            onFailure(CommandFailure.NO_FOREGROUND_APP)
+            return
+        }
+        XLog.w("proc：${act.token} 前台应用是 $pkg")
+        stop(context, act.token, pkg, platform, onFailure)
+    }
+
+    /**
+     * 两条路共用的尾巴：先判「停不得」，再把包名转给 `system_server`。
+     *
+     * @param token 日志主语（配置里那一串原始写法）
+     */
+    private fun stop(
+        context: Context?,
+        token: String,
+        pkg: String,
+        platform: CommandPlatform,
+        onFailure: (CommandFailure) -> Unit,
+    ) {
         if (platform.isStopForbidden(pkg)) {
             //  挑错了应用（宿主 / 模块 / 系统自身）—— 说清是「拒绝」，别让人去查日志
-            XLog.w("proc：${act.token} 指向本模块 / 系统自身（$pkg），拒绝执行")
+            XLog.w("proc：$token 指向本模块 / 系统自身（$pkg），拒绝执行")
             onFailure(CommandFailure.SELF_TARGET)
             return
         }
-        val ctx =
-            context ?: run {
-                XLog.w("proc：没有 Context，结束应用跳过（$pkg）")
-                onFailure(CommandFailure.UNKNOWN)
-                return
-            }
+        if (context == null) {
+            XLog.w("proc：没有 Context，结束应用跳过（$pkg）")
+            onFailure(CommandFailure.UNKNOWN)
+            return
+        }
         if (!platform.stopPackage(pkg)) {
             onFailure(CommandFailure.UNKNOWN)
             return
         }
         //  判据级：这条是「请求有没有发出去」的凭证（成败在注入侧），用 w。
-        XLog.w("proc：${act.token} 已转给 system_server（$pkg，成败看注入侧的「结束应用」那几行）")
+        XLog.w("proc：$token 已转给 system_server（$pkg，成败看注入侧的「结束应用」那几行）")
     }
+
+    /**
+     * [pkg] 是不是这台机器当前的**桌面**（默认 HOME 应用）。
+     *
+     *  判据用系统自己的解析结果（`ACTION_MAIN` + `CATEGORY_HOME` 的默认处理者），不写死包名：
+     *  桌面在不同 ROM / 不同用户上换过包，写死一份只会「在这台机器上拦不住」。
+     *  解析不到 / 抛异常一律按「不是桌面」处理 —— 那只是少拦一下，不影响正常结束应用。
+     */
+    private fun isHome(
+        ctx: Context,
+        pkg: String,
+    ): Boolean =
+        try {
+            val home =
+                ctx.packageManager
+                    .resolveActivity(
+                        android.content
+                            .Intent(android.content.Intent.ACTION_MAIN)
+                            .addCategory(android.content.Intent.CATEGORY_HOME),
+                        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                    )?.activityInfo
+                    ?.packageName
+            home != null && home == pkg
+        } catch (e: Throwable) {
+            XLog.d("proc：解析桌面应用失败（按「不是桌面」处理）：${e.javaClass.simpleName}")
+            false
+        }
 }

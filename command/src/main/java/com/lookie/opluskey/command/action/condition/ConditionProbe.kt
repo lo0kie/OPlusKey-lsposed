@@ -1,5 +1,6 @@
 package com.lookie.opluskey.command.action.condition
 
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -7,19 +8,27 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import com.lookie.opluskey.command.action.app.ForegroundApp
+import com.lookie.opluskey.command.action.setting.SettingSwitch
 import com.lookie.opluskey.command.platform.RingerController
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.AppTarget
+import com.lookie.opluskey.core.model.BatteryComparison
+import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
+import com.lookie.opluskey.core.model.SwitchKind
 import com.lookie.opluskey.core.model.TimeRange
 import com.lookie.opluskey.core.model.systemVarOf
 import com.lookie.opluskey.core.present.conditionValueLabel
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 /**
  * 条件执行里每一种条件「此刻成不成立」—— 全项目唯一的判据出口。
@@ -88,6 +97,10 @@ object ConditionProbe {
                 //  前台应用也没有候选档：它的值就是**此刻前台那个包名**（见 `ForegroundApp`）——
                 //  判定用的是同一份，所以「判 `app:com.tencent.mm` 命中」与「`${sys.app}` 念出它」同源。
                 ConditionKind.APP -> ForegroundApp.packageName()
+
+                //  电量阈值有候选（低于 / 高于），但「此刻是什么」问的不是方向，而是**电量本身**
+                //  （`57`）—— `${sys.battery.text}` 才会念成「57%」。
+                ConditionKind.BATTERY -> batteryLevelPercent(ctx)?.toString()
 
                 else -> kind.choices.firstOrNull { judge(kind, it, ctx) }
             }
@@ -180,6 +193,32 @@ object ConditionProbe {
                 timeMatches(value)
             }
 
+            ConditionKind.CALL -> {
+                callMatches(ctx, value)
+            }
+
+            ConditionKind.NETWORK -> {
+                networkMatches(ctx, value)
+            }
+
+            // 电量阈值：取值 `below:20` / `above:80`，解析与比较都在 `BatteryThreshold` 旁边那一支
+            ConditionKind.BATTERY -> {
+                batteryMatches(ctx, value)
+            }
+
+            //  免打扰 / 省电 / 定位：读法与「系统开关」那几个动作共用一份（`SettingSwitch`）
+            ConditionKind.DND -> {
+                settingMatches(ctx, SwitchKind.DND, value)
+            }
+
+            ConditionKind.POWERSAVE -> {
+                settingMatches(ctx, SwitchKind.POWERSAVE, value)
+            }
+
+            ConditionKind.LOCATION -> {
+                settingMatches(ctx, SwitchKind.LOCATION, value)
+            }
+
             //  这四个是「开 / 关」型系统开关：判据同一条（`switchMatches`），只有读哪个键不同。
             //  原先一格一分支，四行一模一样的话把这一处 `when` 的复杂度顶到上限。
             ConditionKind.BLUETOOTH, ConditionKind.CELLULAR,
@@ -210,6 +249,110 @@ object ConditionProbe {
         val foreground = ForegroundApp.packageName() ?: return false
         val hit = value.split(BranchCondition.APP_SEPARATOR).any { AppTarget.pkg(it.trim()) == foreground }
         return hit == anyInForeground
+    }
+
+    /**
+     * **通话状态**：`in_call`（通话中）/ `ringing`（来电响铃）/ `idle`（不在通话）。
+     *
+     *  蜂窝通话走 `TelephonyManager.getCallState()`（宿主 uid 已有 `READ_PHONE_STATE`——本项目按
+     *  uid 判权限，模块自己的清单不参与）；VoIP（微信 / QQ 通话）不走蜂窝状态，另用
+     *  `AudioManager.mode` 的 `MODE_IN_CALL` / `MODE_IN_COMMUNICATION` 兜住，只算进 `in_call`。
+     *  响铃那一刻不让 `in_call` 也成立，否则 `${sys.call}` 会念成「通话中」。
+     *
+     *  读不到（没有权限 / 系统服务拿不到）三档都不成立：判不出不能当成「不在通话」。
+     */
+    @Suppress("DEPRECATION")
+    private fun callMatches(
+        ctx: Context,
+        value: String,
+    ): Boolean {
+        val state =
+            try {
+                (ctx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)?.callState
+            } catch (e: Throwable) {
+                null
+            }
+        val voip =
+            try {
+                val mode = (ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode
+                mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+            } catch (e: Throwable) {
+                false
+            }
+        return when (value) {
+            "in_call" -> state == TelephonyManager.CALL_STATE_OFFHOOK || (state != TelephonyManager.CALL_STATE_RINGING && voip)
+            "ringing" -> state == TelephonyManager.CALL_STATE_RINGING
+            "idle" -> state == TelephonyManager.CALL_STATE_IDLE && !voip
+            else -> false
+        }
+    }
+
+    /**
+     * **免打扰 / 省电 / 定位**的开关状态 —— 读法复用 `SettingSwitch.currentOn`（与「系统开关」
+     * 那几个动作同一份），避免两处对同一个键各写一套读法。
+     *
+     *  `on` / `off` 之外的值一律不成立；读不到也按「判不出」处理。
+     */
+    private fun settingMatches(
+        ctx: Context,
+        kind: SwitchKind,
+        value: String,
+    ): Boolean {
+        val on =
+            try {
+                SettingSwitch.currentOn(ctx, kind.id)
+            } catch (e: Throwable) {
+                null
+            } ?: return false
+        return when (value) {
+            "on" -> on
+            "off" -> !on
+            else -> false
+        }
+    }
+
+    /**
+     * **网络连接**：`online`（有网）/ `offline`（没网）。
+     *
+     *  「有网」= 当前活动网络同时具备 `INTERNET` 与 `VALIDATED`（系统联网检查通过）——
+     *  连着 Wi-Fi 但上不了网、移动数据开着但没信号，都算没网。没有活动网络是明确的 `offline`；
+     *  读不到服务 / 没有 `ACCESS_NETWORK_STATE` 时两档都不成立（判不出不能当成「没网」）。
+     *
+     *  权限按 **uid** 判（宿主本来就有 `ACCESS_NETWORK_STATE`），模块清单里的声明不参与 ——
+     *  见文件头「权限」。下面的抑制只为过 Lint，不是把读取包进了「一定成功」的假设。
+     */
+    @SuppressLint("MissingPermission")
+    private fun networkMatches(
+        ctx: Context,
+        value: String,
+    ): Boolean {
+        val manager =
+            try {
+                ctx.getSystemService(ConnectivityManager::class.java)
+            } catch (e: Throwable) {
+                null
+            } ?: return false
+        val network =
+            try {
+                manager.activeNetwork
+            } catch (e: Throwable) {
+                return false
+            } ?: return value == "offline"
+        val capabilities =
+            try {
+                manager.getNetworkCapabilities(network)
+            } catch (e: Throwable) {
+                return false
+            }
+        val online =
+            capabilities != null &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return when (value) {
+            "online" -> online
+            "offline" -> !online
+            else -> false
+        }
     }
 
     /**
@@ -547,6 +690,41 @@ internal fun isCharging(ctx: Context): Boolean? {
             ?: return null
     val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
     return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+}
+
+/**
+ * **电量阈值**是否成立 —— 取值 `below:20` / `above:80` / `equal:50`，解析见 [BatteryThreshold]。
+ *
+ *  低于 / 高于按**严格不等**（设 20 时正好 20% 不算「低于」），等于按精确相等；
+ *  `above:100` 永远不成立。读不到电量广播 ⇒ 判不出 ⇒ 不成立（与 [matches] 那条契约一致）。
+ */
+internal fun batteryMatches(
+    ctx: Context,
+    value: String,
+): Boolean {
+    val threshold = BatteryThreshold.parse(value) ?: return false
+    val percent = batteryLevelPercent(ctx) ?: return false
+    return when (threshold.comparison) {
+        BatteryComparison.BELOW -> percent < threshold.percent
+        BatteryComparison.ABOVE -> percent > threshold.percent
+        BatteryComparison.EQUAL -> percent == threshold.percent
+    }
+}
+
+/**
+ * 此刻电量百分比（`0..100`）；读不到 sticky 广播、或 `level` / `scale` 不是有效值时返回 `null`。
+ *
+ *  与 [isCharging] 同一条读取路径（`ACTION_BATTERY_CHANGED`，不需要权限）——
+ *  两处各注册一次换来的是「充电」与「电量」各自读失败互不牵连。
+ */
+internal fun batteryLevelPercent(ctx: Context): Int? {
+    val battery: Intent =
+        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?: return null
+    val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    if (level < 0 || scale <= 0) return null
+    return (level * 100f / scale).roundToInt().coerceIn(0, 100)
 }
 
 /** 三个系统服务各取一次 —— `getSystemService` 本身不会返回错类型，直接转。 */

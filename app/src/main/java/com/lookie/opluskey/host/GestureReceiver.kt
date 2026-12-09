@@ -186,6 +186,9 @@ internal object GestureReceiver {
         // 解锁前这一次读到的也是真值，侧键从开机起就按配置接管（详见 [publishConfigState]）。
         registerUnlockListener(ctx)
         publishConfigState(ctx)
+        // 场景状态机：常驻算「此刻哪些键要整键交还」并推给注入侧（见 `SceneWatch`）。
+        //  放在配置广播之后：它自己读一遍配置，与刚发出去的是同一份。
+        SceneWatch.start(ctx)
         // 报活放在配置之后：这一条要带上「读到的 enabled」，先发就读不到真值
         reportAlive(ctx)
 
@@ -220,6 +223,12 @@ internal object GestureReceiver {
                         context?.let { PageRelaunch.schedule(it) }
                         return
                     }
+                    // 设置页刚把配置广播给注入侧（同一条广播也落在本包）：状态机按新表重算交还位。
+                    //  只叫醒、不在这条回调里读盘 —— 重算在 `SceneWatch` 自己的线程上。
+                    if (intent?.action == ConfigBroadcast.ACTION_CONFIG) {
+                        SceneWatch.refresh()
+                        return
+                    }
                     // 注意：取 extra 与派发**同在一个 guard 里**：三句
                     //  `getXxxExtra` 露在 guard 外面，一旦抛出就是宿主主进程的未捕获异常。
                     XLog.guard("处理转来的手势") {
@@ -242,6 +251,8 @@ internal object GestureReceiver {
                             // 组合键走独立一条：动作在 `ComboKey` 上，没有单键的 `KeyConfig`
                             //  （见 `ModuleWire.EXTRA_COMBO`）。
                             XLog.w("收到 system_server 转来的组合键：combo=$combo phase=$phase repeat=$repeat")
+                            //  整键交还已经挪到注入侧：要交还的那一下根本不会转到这里（它连
+                            //  模块都不认领）。走到这里的都是「这一下归模块」。
                             //  **「这一下归模块」就在这一刻记**（见 [PressTrace]）：再往后的执行排在那条
                             //  串行队列上，前一条动作慢时会晚到几秒 —— 那期间下一次按压的原生派发
                             //  会被补投回去，一次按压出两个动作。
@@ -280,6 +291,9 @@ internal object GestureReceiver {
                     // 以及「导出日志」那句「把你这边的缓冲交出来」—— 漏了这一条，
                     //  onReceive 里那个分支永远进不来，导出的日志里永远缺宿主主进程这一段。
                     addAction(ModuleWire.ACTION_LOG_PULL)
+                    // 以及设置页每次落盘后发给注入侧的那条配置广播（同一条也发到本包）——
+                    //  场景状态机靠它立刻按新配置重算交还位，不必等下一秒那一拍。
+                    addAction(ConfigBroadcast.ACTION_CONFIG)
                 },
                 Context.RECEIVER_NOT_EXPORTED,
             )

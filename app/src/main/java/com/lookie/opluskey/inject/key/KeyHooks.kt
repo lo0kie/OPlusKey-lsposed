@@ -30,6 +30,7 @@ import com.lookie.opluskey.inject.system.SystemToast
 import com.lookie.opluskey.inject.system.SystemVolume
 import com.lookie.opluskey.inject.wire.ConfigChannel
 import com.lookie.opluskey.inject.wire.GestureForwarder
+import com.lookie.opluskey.inject.wire.HandBackChannel
 import com.lookie.opluskey.inject.wire.NetChannel
 import com.lookie.opluskey.inject.wire.ProbeChannel
 import io.github.libxposed.api.XposedInterface
@@ -144,6 +145,8 @@ internal object KeyHooks {
         val forwarder = GestureForwarder({ SystemContext.get(loader) })
         // 「自定义按键」页那条旁路监听同样推迟取 Context（只在真要上报时才借，见 `KeyWatch`）
         KeyWatch.install { SystemContext.get(loader) }
+        // 整键交还位：宿主状态机推过来，拦截点只读；存活判定要借 Context（见 `HandBackChannel`）
+        HandBackChannel.install(loader)
         // 触觉反馈**不在这边**：它在宿主侧、动作即将执行那一刻（`host/GestureReceiver.runAction`）。
         //  判定侧振不出「服务在跑」这个事实 —— 判出手势就振，可宿主在不在、能不能执行它并不知道，
         // 于是会出现「振了却什么都没发生」；用户明确要求把它去掉（见那边的 KDoc）。
@@ -180,6 +183,8 @@ internal object KeyHooks {
                     XLog.w("组合首键松手：补派 ${id.label} 自己的长按")
                     forwarder.forward(id, GestureTrigger.LongPress, repeat = false)
                 },
+                //  整键交还的「宿主还活着吗」——只在交还位命中那一刻问（结果缓存 1s，见 `HandBackChannel`）
+                hostAlive = { HandBackChannel.hostAlive() },
             )
         // 主开关翻到「不接管」时撤销已排下的手势（长按枪 / 双击窗 / 连发任务）。
         //  撤销只能由「收到配置广播」触发，不能挂在拦截点那条 early return 上（按住不放时
@@ -357,6 +362,7 @@ internal object KeyHooks {
                 // 那是我们自己发出去的答，认它只会多绕一圈（见 `core/wire/ModuleWire` 那两条常量）。
                 val isOurs =
                     action == ConfigBroadcast.ACTION_CONFIG ||
+                        action == ModuleWire.ACTION_SCENE_HAND_BACK ||
                         action == StatusBarBridge.ACTION_STATUSBAR ||
                         action == FlexibleWindowBridge.ACTION ||
                         action == ModuleWire.ACTION_INJECT_QUERY ||
@@ -364,6 +370,7 @@ internal object KeyHooks {
                         action == ModuleWire.ACTION_LOG_PULL ||
                         action == ModuleWire.ACTION_SHORTCUT_QUERY ||
                         action == ModuleWire.ACTION_INJECT_KEY ||
+                        action == ModuleWire.ACTION_SCREENSHOT_AREA ||
                         action == ModuleWire.ACTION_SET_VOLUME ||
                         action == ModuleWire.ACTION_NET_REQUEST ||
                         action == ModuleWire.ACTION_TOAST
@@ -414,6 +421,11 @@ internal object KeyHooks {
                 XLog.guard("收配置广播") { ConfigChannel.read(intent) }
             }
 
+            // 场景状态机推来的整键交还位 —— 拦截点只读，见 `HandBackChannel`
+            ModuleWire.ACTION_SCENE_HAND_BACK -> {
+                XLog.guard("收场景交还位") { HandBackChannel.read(intent) }
+            }
+
             // 通知中心 / 控制中心 / 最近任务：让本机（system_server）去执行。
             StatusBarBridge.ACTION_STATUSBAR -> {
                 postGuarded("状态栏指令") { StatusBarBridge.handle(intent, systemLoader) }
@@ -456,6 +468,13 @@ internal object KeyHooks {
             ModuleWire.ACTION_INJECT_KEY -> {
                 postGuarded("注入侧注入") {
                     injectKeyFromSystem(systemLoader, intent.getIntExtra(ModuleWire.EXTRA_INJECT_CODE, -1))
+                }
+            }
+
+            // 宿主请我们打开区域截屏 —— 没有按键可注入，只能调 ColorOS 的截屏服务。
+            ModuleWire.ACTION_SCREENSHOT_AREA -> {
+                postGuarded("区域截屏") {
+                    ScreenshotViaHelper.takeArea(systemLoader)
                 }
             }
 

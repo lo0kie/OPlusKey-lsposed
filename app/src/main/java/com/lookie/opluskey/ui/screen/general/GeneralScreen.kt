@@ -3,30 +3,20 @@ package com.lookie.opluskey.ui.screen.general
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
-import com.lookie.opluskey.core.model.GlobalConfig
-import com.lookie.opluskey.core.model.NoticeMode
-import com.lookie.opluskey.core.model.ToastNotice
+import com.lookie.opluskey.core.model.OwnField
+import com.lookie.opluskey.core.model.OwnSettingsValues
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
-import com.lookie.opluskey.ui.kit.NameDialog
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.row.BehaviorSettingsCard
 import com.lookie.opluskey.ui.row.CardList
 import com.lookie.opluskey.ui.row.CardRow
-import com.lookie.opluskey.ui.row.SliderRow
-import com.lookie.opluskey.ui.row.SliderSpec
-import com.lookie.opluskey.ui.row.noticeModeMenu
-import com.lookie.opluskey.ui.row.noticeModeRow
-import com.lookie.opluskey.ui.row.rememberNoticeModeMenu
 import com.lookie.opluskey.ui.screen.binding.ClickDelayCard
 import com.lookie.opluskey.ui.screen.binding.SHOW_COMMON_COMMANDS
 import com.lookie.opluskey.ui.screen.binding.clickGlobalParams
@@ -42,7 +32,7 @@ import com.lookie.opluskey.ui.write.setToastTemplate
 import com.lookie.opluskey.ui.write.setVibrate
 import com.lookie.opluskey.ui.write.setVibrateOnNone
 import com.lookie.opluskey.ui.write.setVibrateStrength
-import io.github.suqi8.coui.kmp.basic.CardListPosition
+import com.lookie.opluskey.ui.write.setVibrationPattern
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 
 /**
@@ -158,117 +148,58 @@ private fun SettingsPage.InterfaceCard(pageEnabled: Boolean) {
  */
 @Composable
 private fun SettingsPage.ActionsCard(pageEnabled: Boolean) {
-    val cfg = configState.config.value
-    val vibrate = cfg.global.vibrate
-    val vibrateOnNone = cfg.global.vibrateOnNone
-    // 「执行时提示」四档菜单开着没有 —— 与那一行同一支里（菜单行点开它，选完就收）。
-    val noticeMenu = rememberNoticeModeMenu()
-    // 「提示文案」那一行开着编辑弹窗没有 —— 弹窗与这一行同一张卡，状态就留在这支里。
-    var editingToastTemplate by remember { mutableStateOf(false) }
-    CardList(
-        rows =
-            buildList {
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_VIBRATE_TITLE),
-                        icon = PageIcons.Vibrate,
-                        checked = vibrate,
-                        // `enabled = false` 时 COUI 不挂 `clickableModifier`、开关也跟着灰，
-                        // 行点击与开关点击自然都失效。
-                        enabled = pageEnabled,
-                    ) {
-                        setVibrate(it)
-                    },
-                )
-                //  「无操作时振动」：与上面那颗分开 —— 上面管「执行了动作」，这颗管
-                //  「按下去有反应、但这一档什么都没绑」。**它依赖上面那颗**：振动反馈关着时
-                //  整条振动链路都不走，再摆一颗「无操作时振动」等于让人调一个不起作用的东西
-                //  （与下面那根强度同一口径）。显隐复用 `visible` 那套进出场动画。
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_VIBRATE_ON_NONE_TITLE),
-                        icon = PageIcons.VibrateOnNone,
-                        checked = vibrateOnNone,
-                        enabled = pageEnabled,
-                        visible = vibrate,
-                    ) {
-                        setVibrateOnNone(it)
-                    },
-                )
-                // 「振动强度」：只在振动反馈开着时出现 —— 关掉振动还摆一根强度滑杆，
-                //  等于让人去调一个当前不起作用的东西。
-                //  **连分隔线一起显隐**（`visible = vibrate`：线跟着这一行走）：只藏行会留一条孤零零的线。
-                add(
-                    CardRow.Custom(visible = vibrate) { position ->
-                        VibrateStrengthRow(
-                            position = position,
-                            level = cfg.global.vibrateStrength,
-                            enabled = pageEnabled,
-                        )
-                    },
-                )
-                add(
-                    noticeModeRow(
-                        mode = cfg.global.noticeMode,
-                        enabled = pageEnabled,
-                        anchor = noticeMenu.anchor,
-                        onClick = noticeMenu::show,
-                    ),
-                )
-                //  「多条命令逐条提示」：一条多条命令跑起来时每一步各念一句。
-                //  **只在「执行时提示」不是「不提示」时出现**（整条链都不念的时候，逐不逐条无从谈起）——
-                //  与「提示文案」同一档显隐，走 `visible` 那套进出场，连分隔线一起收。
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE),
-                        icon = PageIcons.StepNotice,
-                        checked = cfg.global.stepNotice,
-                        enabled = pageEnabled,
-                        visible = cfg.global.noticeMode != NoticeMode.NONE,
-                    ) {
-                        setStepNotice(it)
-                    },
-                )
-                add(toastTemplateRow(cfg.global, pageEnabled) { editingToastTemplate = true })
-            },
-    )
-    toastTemplateDialog(cfg.global.toastTemplate, editingToastTemplate) { editingToastTemplate = it }
-    //  四档菜单：与那一行同一张卡（行的点击只负责把它打开）。流体云那行按「使用 ColorOS 接口」
-    //  判能不能选 —— 与执行侧的回落同一条（见 `NoticeMode.effective`）。
-    noticeModeMenu(
-        state = noticeMenu,
-        current = cfg.global.noticeMode,
+    BehaviorSettingsCard(
+        owner = configState.config.value.global,
         enabled = pageEnabled,
-        colorOsApi = cfg.global.colorOsApi,
-    ) { setNoticeMode(it) }
+        hint = null,
+        onWrite = { values, field -> writeGlobalBehavior(values, field) },
+        onStrengthCommit = { level -> setVibrateStrength(level) },
+    )
 }
 
 /**
- * 「提示文案」那一行 —— 只在「执行时提示」开着时出现（关着提示还摆一行改文案，
- * 等于让人去调一个当前不生效的东西，与「振动强度」那一行同一条口径）。
+ * 公共页的「按键行为」写入口 —— 按 [OwnField] 把共用卡交回来的那一格落到 `global`。
  *
- *  行尾副标题写的就是**当前模板**：清空时退回默认那句，所以这一行同时也是「改回去」的入口。
- *
+ *  卡片的行与弹窗由 [BehaviorSettingsCard] 统一提供；这里只负责「公共设置」这一侧的落点。
  */
-@Composable
-private fun SettingsPage.toastTemplateRow(
-    global: GlobalConfig,
-    enabled: Boolean,
-    onEdit: () -> Unit,
-): CardRow =
-    CardRow.Item(
-        title = I18n.get(Strings.HOME_TOAST_TEMPLATE_TITLE),
-        //  这两句**不给兜底**：里面带 `$`，而兜底审计是按源码字面量逐字比的 —— 写成 `\$` 就与字典
-        //  对不上、不写反斜杠又编译不过。缺字典时显示的就是 key 本身，一眼看得出是哪一条。
-        summary = global.toastTemplate.ifBlank { I18n.get(Strings.HOME_TOAST_TEMPLATE_DEFAULT) },
-        icon = PageIcons.ToastTemplate,
-        //  **不给行尾箭头**（用户口径）：那一颗的读法是「点了进下一页」（见 `PageIcons.EnterArrow`
-        //  的注释），而这一行点开的是一张弹窗 —— 没有下一层可进。
-        enabled = enabled,
-        //  「不提示」这一档没有文案可改 —— 与原来「提示关着就不摆这一行」同一条口径
-        visible = global.noticeMode != NoticeMode.NONE,
-        onClick = onEdit,
-    )
+private fun SettingsPage.writeGlobalBehavior(
+    values: OwnSettingsValues,
+    field: OwnField,
+) {
+    when (field) {
+        OwnField.VIBRATE -> {
+            setVibrate(values.vibrate)
+        }
+
+        OwnField.VIBRATE_ON_NONE -> {
+            setVibrateOnNone(values.vibrateOnNone)
+        }
+
+        OwnField.STRENGTH -> {
+            setVibrateStrength(values.vibrateStrength)
+        }
+
+        OwnField.PATTERN -> {
+            setVibrationPattern(values.vibrationPattern)
+        }
+
+        OwnField.MODE -> {
+            setNoticeMode(values.noticeMode)
+        }
+
+        OwnField.STEP_NOTICE -> {
+            setStepNotice(values.stepNotice)
+        }
+
+        OwnField.TEMPLATE -> {
+            setToastTemplate(values.toastTemplate)
+        }
+
+        OwnField.USE_OWN -> {
+            // 公共页没有「使用独立设置」这一项；共用卡也不会从这一页写出这一位。
+        }
+    }
+}
 
 /**
  * 「管理常用命令」那一行 —— 进清单页（收录哪几条、每条叫什么、换哪颗图标）。
@@ -287,116 +218,3 @@ private fun SettingsPage.manageCommonCommandsRow(enabled: Boolean): CardRow =
         enabled = enabled,
         onClick = { navTo(Screen.COMMON_COMMANDS) },
     )
-
-/**
- * 「提示文案」的编辑窗 —— 填一个值那一套（与按键重命名 / 每条滑杆同一个形状）。
- *
- *  空格子 = 用默认那句，所以这一档**允许空**（「确定」不会灰着）；框下面那行常驻小字写六个
- *  占位符各是什么，占位文案只写「留空将使用默认提示」（**不写默认那句本身**：那句随时会变，
- *  摆进占位就是一处会过期的说明）。**没有「重置」那颗按钮**：清空再按「确定」就是回到默认
- *  —— 落盘时把默认模板**直接赋过去**（与从前那颗按钮同一个落点），多一颗按钮只是把同一件事
- *  说两遍，还让按钮区从两颗变三颗。
- *
- *  @param onShowChange 弹窗自己开关时回报（`false` = 关）：状态留在 [ActionsCard] 里，
- *   因为它同时被那一行的点击用
- */
-@Composable
-private fun SettingsPage.toastTemplateDialog(
-    initial: String,
-    show: Boolean,
-    onShowChange: (Boolean) -> Unit,
-) {
-    NameDialog(
-        show = show,
-        title = I18n.get(Strings.HOME_TOAST_TEMPLATE_TITLE),
-        //  占位只写「留空则用默认」，**不再把默认那句摆进去**：那句话随时会变，摆进占位就成了
-        //  一处会过期的说明；要看默认长什么样，清空并确定之后行尾副标题就是它。
-        label = I18n.get(Strings.HOME_TOAST_TEMPLATE_PLACEHOLDER),
-        //  六个占位符各是什么写在下面那行小字里 —— 填着内容时也一直在（这才是「变量提示」）。
-        //  变量名单独排一档（与键名同一个写法）：这一行要读成「几个能填的变量」，
-        //  纯文字读起来是一句话。顺序由 `ToastNotice.PLACEHOLDERS` 定。
-        //  字典那一条只写「名字 说明」六组、**不写分隔符**：几项怎么分开归 `ChipLegend` 那两档
-        //  间隙管，写进字里（以前的 `键名 / 手势 / …`）就会在换行处留一条挂着的斜杠。
-        hint = I18n.get(Strings.HOME_TOAST_TEMPLATE_HINT),
-        hintChips = ToastNotice.PLACEHOLDERS,
-        icon = PageIcons.ToastTemplate,
-        initial = initial,
-        maxLength = MAX_TOAST_TEMPLATE_LENGTH,
-        allowEmpty = true,
-        onDismiss = { onShowChange(false) },
-        onConfirm = { text ->
-            onShowChange(false)
-            //  空白 = 回到默认：**把默认模板直接写进配置**，不存空白。
-            //  判据在 `ToastNotice.templateOrDefault` 一处（执行侧读的时候问的是同一句），
-            //  这里只负责把那个值落盘 —— 默认模板也不在这里抄字面量。
-            setToastTemplate(ToastNotice.templateOrDefault(text))
-        },
-    )
-}
-
-/**
- * 提示文案模板最多能输多少字。
- *
- *  比名字那档（`MAX_NAME_LENGTH`）长一截：模板是一整句话，`$key` / `$gesture` / `$action`
- *  三段都摆上就已经二十来个字符，再前后加几个字就顶到名字那档的上限了。
- */
-private const val MAX_TOAST_TEMPLATE_LENGTH = 60
-
-/**
- * 「振动强度」那一行 —— 三档滑杆（弱 / 中 / 强）。
- *
- *  轨道上把三个点都画出来（`keyPoints` 给全，而不是只标默认值那一个）：这一行要回答的是
- *  「一共几档」，只标一个默认值等于让用户自己猜还有没有别的档。
- *
- *  行首是**档位数字**（1 / 2 / 3），行尾写**这一档的说法**（弱 / 中 / 强）—— 两处不是同一件事：
- *  数字答「第几档、一共三档」，文字答「这一档是什么手感」。只有数字时，用户得自己把「2」翻成
- *  「中」，而滑杆从左到右是弱到强，越靠右越强这件事不写出来就得试。
- */
-@Composable
-private fun SettingsPage.VibrateStrengthRow(
-    position: CardListPosition,
-    level: Int,
-    enabled: Boolean,
-) {
-    SliderRow(
-        position = position,
-        spec =
-            SliderSpec(
-                title = I18n.get(Strings.HOME_VIBRATE_STRENGTH_TITLE),
-                // 档位由行首那枚数字图标表达（1 / 2 / 3）
-                icon = PageIcons.vibrateLevel(level),
-                min = GlobalConfig.VIBRATE_WEAK,
-                max = GlobalConfig.VIBRATE_STRONG,
-                value = level,
-                default = GlobalConfig.DEFAULT_VIBRATE_STRENGTH,
-                step = 1,
-                enabled = enabled,
-                // 行尾跟着拖动的值一起变（滑杆那边每帧用 `dragging` 调这个 lambda）
-                valueText = { vibrateStrengthLabel(it) },
-                // 轨道上只画**默认值**那一个点（与其它滑杆一致）：三档的「第几档」已经由行首图标说了，
-                //  再摆三个一样的圆点，读起来就是「三个默认值」。
-                keyPoints = null,
-            ),
-    ) { setVibrateStrength(it) }
-}
-
-/**
- * 三档强度的说法（弱 / 中 / 强）—— 「振动强度」行尾那行字，与 `GlobalConfig` 的三个取值一一对应。
- *
- *  越界的取值落到「中」：滑杆与读盘两处都已钳在 `VIBRATE_STRENGTH_RANGE` 里，这里只是兜底
- *  （手改过的配置文件在钳制之前就会被读一次）。
- */
-private fun vibrateStrengthLabel(level: Int): String =
-    when (level) {
-        GlobalConfig.VIBRATE_WEAK -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_WEAK)
-        }
-
-        GlobalConfig.VIBRATE_STRONG -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_STRONG)
-        }
-
-        else -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_MEDIUM)
-        }
-    }

@@ -4,17 +4,30 @@ import androidx.compose.runtime.Composable
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
+import com.lookie.opluskey.core.model.BATTERY_ABOVE
+import com.lookie.opluskey.core.model.BATTERY_BELOW
+import com.lookie.opluskey.core.model.BATTERY_EQUAL
+import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
 import com.lookie.opluskey.core.model.SceneRule
+import com.lookie.opluskey.core.present.conditionValueLabel
 import com.lookie.opluskey.ui.SettingsPage
+import com.lookie.opluskey.ui.dialog.NumberDialog
+import com.lookie.opluskey.ui.dialog.NumberPrompt
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
 import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.text.conditionKindLabel
 import com.lookie.opluskey.ui.state.binding.BranchDraft
 import com.lookie.opluskey.ui.state.picker.AppPickerState
+
+/** 电量阈值窗刚打开时的起点 —— 低于 / 高于 / 等于各给一个常见刻度。 */
+private const val BATTERY_LOW_START = 20
+private const val BATTERY_HIGH_START = 80
+private const val BATTERY_EQUAL_START = 50
 
 // 分叉那几张菜单 —— 第一层（行本身：停用 / 删除）、条件种类菜单（每种一行）、取值二级。
 //
@@ -50,7 +63,8 @@ internal fun SettingsPage.BranchMenus(
  *  「再加一条条件」也归块末尾那一行（`CommandBranches` 的 `addRow`），不在这里再开一个入口 ——
  *  同一件事摆两处，用户还得在两处之间对号。
  *
- *  删除是这一页唯一不可逆的动作，所以它单占一段（加深带隔开）。
+ *  删除仍是这一页唯一不可逆的动作：菜单里点「删除」先弹确认窗，确认之后那一下就写盘，
+ *  不再等右下角 FAB 再点一次；它单占一段（加深带隔开）。
  */
 @Composable
 private fun SettingsPage.BranchRowMenu(
@@ -71,8 +85,8 @@ private fun SettingsPage.BranchRowMenu(
                         // 删除与上面那一档不是一类：一条加深带隔开
                         dividerBefore = true,
                     ) {
-                        // **不在这里删**：删除是这一页唯一不可逆的动作，先收起菜单、弹确认窗
-                        //  （窗在 `BranchDeleteDialog`，由 `BranchCards` 挂在页面里）
+                        //  先弹确认窗（见 `BranchDeleteDialog`）：删除不可逆，这里不直接写盘。
+                        //  确认之后窗里调 [deleteScene] 落盘，不用再回这页点 FAB。
                         menus.menuAt = -1
                         menus.deleteAt = at
                     },
@@ -124,7 +138,50 @@ private fun SettingsPage.BranchConditionFlow(
             if (branchTimeOverlaps(range, timeAt, condIndex)) {
                 hint(I18n.get(Strings.COMMAND_COND_TIME_OVERLAP))
             } else {
-                applyBranchCondition(draft, timeAt, condIndex, BranchCondition.of(ConditionKind.TIME, range), menus)
+                applyBranchCondition(draft, timeAt, condIndex, BranchCondition.of(ConditionKind.TIME, range))
+            }
+        },
+    )
+
+    //  电量阈值那个数值窗 —— 与时间窗同一套落点：方向（低于 / 高于）在二级菜单里选完、
+    //  菜单已经关掉，这里只等一次滑杆确定。初值取这一条现有的阈值（两个方向互换时沿用那个数）。
+    val batteryAt = menus.batteryAt
+    val batteryDirection = menus.batteryDirection.ifBlank { BATTERY_BELOW }
+    NumberDialog(
+        show = batteryAt != AppPickerState.NOT_FOR_BRANCH,
+        prompt =
+            NumberPrompt(
+                title = conditionKindLabel(ConditionKind.BATTERY),
+                min = 1,
+                max = 100,
+                step = 1,
+                labelOf = { percent ->
+                    conditionValueLabel(
+                        ConditionKind.BATTERY,
+                        BatteryThreshold.of(batteryDirection, percent)?.wire.orEmpty(),
+                    )
+                },
+            ),
+        initial =
+            rules
+                .getOrNull(batteryAt)
+                ?.conditions
+                ?.getOrNull(menus.batteryCondIndex)
+                ?.takeIf { it.kind == ConditionKind.BATTERY }
+                ?.let { BatteryThreshold.parse(it.effectiveValue)?.percent }
+                ?: when (batteryDirection) {
+                    BATTERY_ABOVE -> BATTERY_HIGH_START
+                    BATTERY_EQUAL -> BATTERY_EQUAL_START
+                    else -> BATTERY_LOW_START
+                },
+        onDismiss = { menus.batteryAt = AppPickerState.NOT_FOR_BRANCH },
+        onConfirm = { percent ->
+            tick()
+            val condIndex = menus.batteryCondIndex
+            val value = BatteryThreshold.of(batteryDirection, percent)?.wire
+            menus.batteryAt = AppPickerState.NOT_FOR_BRANCH
+            if (value != null) {
+                applyBranchCondition(draft, batteryAt, condIndex, BranchCondition.of(ConditionKind.BATTERY, value))
             }
         },
     )
@@ -174,10 +231,10 @@ internal fun SettingsPage.appendCondition(
         )
         return
     }
-    val next = old.addingCondition(BranchCondition(""))
+    val (next, insertedAt) = old.addingConditionAt(BranchCondition(""))
     draft.update(at, next)
     //  刚插的那一条先收起再展开（见 `BranchMenuState.freshCond`）
-    menus.freshCond = CondRef(at, next.conditions.lastIndex)
+    menus.freshCond = CondRef(at, insertedAt)
 }
 
 /**
@@ -217,7 +274,7 @@ internal fun SettingsPage.conditionDeleteRow(
  *
  *  @param condIndex 写进**这块里的第几条条件**：`>= 0` = 换那一条，越界 / `-1` = 追加一条。
  *    一块可以带好几条条件（同种类之间「或」），所以「写到哪一条」必须由调用方明确指出来 ——
- *    这里不替它猜（`replacingCondition` 对越界会退回改第 0 条，那会把用户已有的第一条换掉）。
+ *    这里不替它猜（越界不会退回改第 0 条，那会把用户已有的第一条换掉）。
  *
  *  新加的那一条三档动作都是「跟随默认命令」（`SceneRule` 的默认值）：条件与动作是同一个场景的
  *  两半，**先配条件**、动作进「场景动作」页慢慢挑 —— 这一页不该逼用户先挑一条命令。
@@ -227,29 +284,19 @@ internal fun SettingsPage.applyBranchCondition(
     index: Int,
     condIndex: Int,
     condition: BranchCondition,
-    /** 追加时要把「刚插的是第几条」告诉界面（它要先收起再展开，见 `BranchMenuState.freshCond`）。 */
-    menus: BranchMenuState,
 ) {
     //  这张表就是这一页那一份草稿的表（调用点传进来的 `rules` 与它同一个对象）
     val old = draft.scenes.getOrNull(index)
     //  `NEW_BRANCH` 是 -1，`getOrNull` 对它本来就给 null —— 不必再单判一次
     if (old == null) {
         draft.add(SceneRule(conditions = listOf(condition)))
-    } else if (condIndex in old.conditions.indices) {
-        //  改第 condIndex 条：只换那一个槽位，其余几条原样留着
-        draft.update(index, old.replacingCondition(condIndex, condition))
     } else {
-        //  追加一条（「再加一条条件」进来的）。不走 `replacingCondition`：那支越界会退回改第 0 条，
-        //  等于把用户已有的第一条悄悄换掉 —— 多条件里这是最不能接受的一种「猜」。
-        val next = old.addingCondition(condition)
-        draft.update(index, next)
-        //  **这一块原来一条条件都没有**时，这一下不是「往表里插一行」，而是把占位行
-        //  「未选择场景」原地换成它 —— 不设 `freshCond`，那一行就不播「先收起再展开」的插入动画，
-        //  只做内容淡换（真机上先收起再展开的表现是「占位行瞬间消失、高度塌掉，新行再滑进来」）。
-        //  已有条件时才是真的插入，照旧让新行从 0 高展开。
-        if (old.conditions.isNotEmpty()) {
-            menus.freshCond = CondRef(index, next.conditions.lastIndex)
-        }
+        //  能用的那一条 ⇒ 原地换；还没配完的占位 ⇒ 选完这一下按种类归位（见 `placingCondition`）。
+        //  「再加一条条件」越界传 `-1` 时也是新添，不会退回改第 0 条。
+        draft.update(index, old.placingCondition(condIndex, condition).first)
+        //  **这里不设 `freshCond`**：新加的那一行在 `appendCondition` 插入占位时已经播过进场，
+        //  选好种类只是把这一行换内容（可能并进同类）；改种类、单条场景切换更不是又一次插入。
+        //  再设一次会把同一条已存在的行按「新行」收起来再展开 —— 就是多出来的那一次添加动画。
     }
 }
 
@@ -269,6 +316,26 @@ internal fun SettingsPage.deleteBranchCondition(
     if (condIndex !in old.conditions.indices) return
     draft.update(index, old.withoutCondition(condIndex))
     XLog.w("系统场景：第 ${index + 1} 条规则删掉第 ${condIndex + 1} 条场景（剩 ${old.conditions.size - 1} 条）")
+}
+
+/**
+ * 把这一块里的第 [from] 条条件挪到第 [to] 条（条件行长按拖动松手时调用）。
+ *
+ *  只改草稿里的这一块，确认才落盘。顺序是**书写顺序**：判定侧不依赖它（同种类「或」、
+ *  不同种类「且」），但界面上先读哪一条归用户。
+ */
+internal fun SettingsPage.moveBranchCondition(
+    blockIndex: Int,
+    from: Int,
+    to: Int,
+) {
+    if (from == to) return
+    val draft = branchDraftNow()
+    val rule = draft.scenes.getOrNull(blockIndex) ?: return
+    if (from !in rule.conditions.indices || to !in rule.conditions.indices) return
+    val moved = rule.conditions.toMutableList().apply { add(to, removeAt(from)) }
+    draft.update(blockIndex, rule.copy(conditions = moved))
+    XLog.w("系统场景：第 ${blockIndex + 1} 块条件 $from → $to")
 }
 
 // 一张场景表里**哪几块是白写的** —— 全项目唯一的判据，分两层：

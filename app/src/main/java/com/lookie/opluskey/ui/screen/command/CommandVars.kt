@@ -58,7 +58,7 @@ import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
  *  这个选择不该由默认值替用户做 —— 拿去比较的串与弹给人看的字是两回事，选错了界面上看不出来。
  *
  * @param form 单条命令那一份表单 —— 这一档只出现在单条页（多条命令的步骤没有「命令详情」这一栏）
- * @param enabled 排序态里整页控件都停着
+ * @param enabled 这一栏此刻点不点得动（只读 / 禁用态由调用点给）
  */
 @Composable
 internal fun SettingsPage.CommandVarsCard(

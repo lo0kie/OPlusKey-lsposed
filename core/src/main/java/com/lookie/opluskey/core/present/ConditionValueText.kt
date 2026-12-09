@@ -2,6 +2,8 @@ package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
+import com.lookie.opluskey.core.model.BatteryComparison
+import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.ConditionKind
 
 // 条件**取值**那半句话 —— 「静音」「开」「亮屏」「22:00-07:00」。
@@ -41,9 +43,16 @@ fun conditionValueLabel(
 
         ConditionKind.WIFI -> wifiLabel(value)
 
+        ConditionKind.CALL -> callLabel(value)
+
+        ConditionKind.NETWORK -> networkLabel(value)
+
+        ConditionKind.BATTERY -> batteryLabel(value)
+
         //  四个「开 / 关」型系统开关共用一个词表（「开」「关」），所以走同一支
         ConditionKind.BLUETOOTH, ConditionKind.CELLULAR,
         ConditionKind.AIRPLANE, ConditionKind.FLASHLIGHT,
+        ConditionKind.DND, ConditionKind.POWERSAVE, ConditionKind.LOCATION,
         -> switchLabel(value)
 
         ConditionKind.APP, ConditionKind.APP_NOT, ConditionKind.TIME -> value
@@ -56,6 +65,43 @@ fun conditionValueLabel(
  *  其余认不出的取值直接显示原文：它来自更新的版本或手改，原样露出来才看得出「这一条不是我以为的那个档」。
  */
 private fun unknownValue(value: String): String = if (value.isBlank()) I18n.get(Strings.COMMAND_COND_VALUE_UNSET) else value
+
+/** 网络连接两档在界面上叫什么 —— 条件行、条件菜单与 `${sys.network.text}` 共用。 */
+fun networkLabel(value: String): String =
+    when (value) {
+        "online" -> I18n.get(Strings.COMMAND_COND_NETWORK_ONLINE)
+        "offline" -> I18n.get(Strings.COMMAND_COND_NETWORK_OFFLINE)
+        else -> unknownValue(value)
+    }
+
+/**
+ * 电量阈值在界面上叫什么 —— 条件行、条件菜单与 `${sys.battery.text}` 共用。
+ *
+ *  配置里的取值带方向（`below:20` / `above:80` / `equal:50`），念「低于 20%」/「高于 80%」/
+ *  「等于 50%」；`${sys.battery.text}` 拿到的是**不带方向的此刻电量**（`57`），念成「57%」。
+ */
+fun batteryLabel(value: String): String {
+    BatteryThreshold.parse(value)?.let { threshold ->
+        val format =
+            when (threshold.comparison) {
+                BatteryComparison.BELOW -> Strings.COMMAND_COND_BATTERY_BELOW_FORMAT
+                BatteryComparison.ABOVE -> Strings.COMMAND_COND_BATTERY_ABOVE_FORMAT
+                BatteryComparison.EQUAL -> Strings.COMMAND_COND_BATTERY_EQUAL_FORMAT
+            }
+        return I18n.format(format, threshold.percent)
+    }
+    val percent = value.trim().toIntOrNull()?.takeIf { it in 0..100 } ?: return unknownValue(value)
+    return I18n.format(Strings.COMMAND_COND_BATTERY_PERCENT, percent)
+}
+
+/** 通话状态三档在界面上叫什么 —— 条件行、条件菜单与 `${sys.call.text}` 共用。 */
+fun callLabel(value: String): String =
+    when (value) {
+        "in_call" -> I18n.get(Strings.COMMAND_COND_CALL_IN_CALL)
+        "ringing" -> I18n.get(Strings.COMMAND_COND_CALL_RINGING)
+        "idle" -> I18n.get(Strings.COMMAND_COND_CALL_IDLE)
+        else -> unknownValue(value)
+    }
 
 /** 响铃三档在界面上叫什么 —— 条件行、条件菜单与 `${sys.ringer.text}` 共用。 */
 fun ringerLabel(mode: String): String =

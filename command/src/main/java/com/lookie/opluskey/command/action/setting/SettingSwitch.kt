@@ -247,6 +247,16 @@ internal object SettingSwitch {
     }
 
     /**
+     * 宿主侧能读到的开关状态 —— 场景条件（`ConditionProbe`）复用这一份读法，别再写第二份。
+     *
+     *  `null` = 读不到，或这一条只有 system_server 读得到（见 [SYSTEM_SIDE_READS]）。
+     */
+    internal fun currentOn(
+        context: Context,
+        id: String,
+    ): Boolean? = readOn(context, id)
+
+    /**
      * 读当前状态；读不到（键不存在 / 值不是 0/1）返回 `null`。
      *
      *  分两张表走：[READ_GLOBAL_KEYS] 那几条是 `Settings.Global` 的 0 / 1 键；

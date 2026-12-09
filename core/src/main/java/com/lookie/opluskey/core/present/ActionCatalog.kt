@@ -10,7 +10,16 @@ import com.lookie.opluskey.core.model.KsuCompat
 import com.lookie.opluskey.core.model.SystemSwitches
 import com.lookie.opluskey.core.rom.RomProfile
 
-/** 设置页上可选的「动作清单」（界面用的展示层数据）。 */
+/**
+ * 设置页上可选的「动作清单」（界面用的展示层数据）。
+ *
+ *  ## 为什么整块不拆
+ *
+ *  `LargeClass` 是有意压住的：它是一张「动作 token → 展示」的表，条目只随可配动作单调长。
+ *  拆成几个对象只是把同一份动作契约摊到几处，改一档动作要记得去对的那一处找。真正该拆的信号是
+ *  「解析 / 展示 / 执行」开始互相牵扯，那时按这三层分文件，而不是按条目数切。
+ */
+@Suppress("LargeClass")
 object ActionCatalog {
     /**
      * 界面字形名 —— **纯名字的封闭枚举**，一个条目一支字形。
@@ -149,8 +158,17 @@ object ActionCatalog {
         /** 锁屏快捷里的计算器。 */
         Calculator,
 
-        /** 截屏。 */
+        /** 截屏（老配置里的 KSU shell 别名仍用它）。 */
         Screenshot,
+
+        /** 「屏幕截取」入口格 —— 显示器（点开是「截取全屏 / 区域截屏」两层）。 */
+        ScreenCapture,
+
+        /** 「截取全屏」那一行。 */
+        ScreenshotFull,
+
+        /** 「区域截屏」那一行 —— 裁剪框。 */
+        ScreenshotArea,
 
         /** 「计时器」那一格 —— 沙漏（等一段时间、往下漏）。 */
         Timer,
@@ -224,6 +242,9 @@ object ActionCatalog {
 
         /** 「应用控制」菜单里「结束应用」那一行 —— 与执行那一档（`proc:stop:`）同一颗字形。 */
         StopApp,
+
+        /** 「应用控制」菜单里「结束前台应用」那一行 —— 前台窗口 + 关闭标记，与「结束应用」分开。 */
+        StopForegroundApp,
     }
 
     /**
@@ -340,19 +361,13 @@ object ActionCatalog {
     //  取舍与依据写在 `docs/runtime/key-to-gesture.md` 的「交还系统为什么不提供」。
 
     /**
-     * 「打开应用」这一步的取值 —— 永不写进配置，只是「点它去挑应用」的关卡标记。
-     *
-     *  它**不在任何清单里**：网格与「添加命令」抽屉那一格都是 [APP_CONTROL_TILE]（应用控制，
-     *  打开 / 结束两个状态）。这个常量只剩 `app:` 前缀本身在用（解析与「打开应用」那一族的判定）。
+     * 「系统开关」这一格的取值 —— 永不写进配置，只是「点它去挑一个开关」的关卡标记。
      */
-    const val APP_TILE = Action.APP_PREFIX
-
-    /** 「系统开关」这一格的取值 —— 永不写进配置，只是「点它去挑一个开关」的关卡标记。 */
     const val SWITCH_TILE = Action.SETTING_PREFIX
 
     /**
-     * 「自定义变量」这一格的取值 —— 与 [APP_TILE] 同一个性质：**永不写进配置**，
-     * 只是「点它当场挑一步变量操作」的关卡标记（见 `ui/screen/variables/`）。
+     * 「自定义变量」这一格的取值 —— **永不写进配置**，只是「点它当场挑一步变量操作」的关卡标记
+     * （见 `ui/screen/variables/`）。
      *
      *  与别的入口格不同，它那一族取值（`setvar:`）**不在静态菜单里**：变量是运行时收集的，
      *  所以「点开之后列什么」由界面层现读变量清单，`MODE_MENUS` 里没有它。
@@ -365,8 +380,20 @@ object ActionCatalog {
      */
     private val SIDEBAR = Action.SHELL_PREFIX + KsuCompat.SIDEBAR_CMD
 
-    /** 截图 —— 取值是 KSU 的 `service call`，模块侧换成注入 `KEYCODE_SYSRQ`。 */
-    private val SCREENSHOT = Action.SHELL_PREFIX + KsuCompat.SCREENSHOT_CMD
+    /**
+     * 「屏幕截取」入口格 —— 与 [APP_CONTROL_TILE] 同一个性质：**永不写进配置**，只是关卡标记。
+     *
+     *  点它弹 [SCREENSHOT_MODES]；两行都是真动作（`screenshot:full` / `screenshot:area`），
+     *  所以「截屏」与「区域截屏」不再是两条互不相干的顶层格，也不再带 `shell:` 前缀。
+     */
+    const val SCREENSHOT_TILE = "screenshot:"
+
+    /** 「屏幕截取」点开的那一层：截取全屏 / 区域截屏。 */
+    val SCREENSHOT_MODES: List<Spec> =
+        listOf(
+            Spec(name = Strings.CATALOG_SCREENSHOT_FULL, token = Action.SCREENSHOT_FULL, glyph = Glyph.ScreenshotFull),
+            Spec(name = Strings.CATALOG_SCREENSHOT_AREA, token = Action.SCREENSHOT_AREA, glyph = Glyph.ScreenshotArea),
+        )
 
     /** 电源菜单 —— KSU 没有这项；执行侧在 system_server 里反射调 PWM，不走按键长按。 */
     private val POWER_MENU = Action.POWER_MENU
@@ -716,29 +743,51 @@ object ActionCatalog {
     const val SHOW_VARIABLES = false
 
     /**
-     * 「应用控制」那一格 —— 打开应用与结束应用**合成一格**，与 [APP_TILE] 同一个性质：
+     * 「应用控制」那一格 —— 打开应用、结束应用、结束前台应用**合成一格**，与别的入口格同一个性质：
      * **永不写进配置**，只是关卡标记。
      *
-     *  点它先弹一层菜单（[APP_CONTROL_MODES]：打开应用 / 结束应用），选完进**同一张**挑应用页：
-     *  打开那一档落成 `app:<包名>`，结束那一档落成 `proc:stop:<包名>`。两档的页面是同一份，
-     *  差别只在写出去的 token（见 `AppPickerState.stopApp`）。
+     *  点它先弹一层菜单（[APP_CONTROL_MODES]）：前两档选完进**同一张**挑应用页 ——
+     *  打开那一档落成 `app:<包名>`，结束那一档落成 `proc:stop:<包名>`（页面是同一份，
+     *  差别只在写出去的 token，见 `AppPickerState.stopApp`）；第三档不用挑，点它直接落成
+     *  `proc:stop:foreground`。
      *
      *  它不是一点就落盘的动作：打开 / 结束哪个应用都要**当场挑一个**，格子本身代表不了任何一个包名。
-     *  两张候选表（[STEP_GROUPS] / [BRANCH_GROUPS]）都原样保留它；点开那一层菜单后，打开 / 结束
-     *  两行各自可以成为一步（分别落成 `app:` 与 `proc:stop:`）。
+     *  两张候选表（[STEP_GROUPS] / [BRANCH_GROUPS]）都原样保留它；点开那一层菜单后，三行各自可以
+     *  成为一步（分别落成 `app:` / `proc:stop:` / `proc:stop:foreground`）。
      */
     const val APP_CONTROL_TILE = "appctl:"
 
-    /** 「应用控制」那一层菜单的两行 —— **都不是取值**，只是「这一趟去挑什么」。 */
+    /** 「应用控制」那一层菜单的前两行 —— **不是取值**，只是「这一趟去挑什么」。 */
     const val APP_CONTROL_OPEN = "appctl:open"
     const val APP_CONTROL_STOP = "appctl:stop"
 
-    /** 「应用控制」点开的那一层：打开应用 / 结束应用。 */
+    /**
+     * 「应用控制」菜单的第三行「结束前台应用」—— **它本身就是取值**：`proc:stop:foreground`。
+     *
+     *  与前两行的差别只有一条：它**不换页**（[clickKind] 是 `DIRECT`）。前两行都要当场挑一个应用，
+     *  这一行的目标是「按下那一刻最前面的那一个」，执行时才问得出来 ⇒ 它的 token 直接写
+     *  [Action.PROCESS_FOREGROUND]（见 `Action.ProcessForeground`），点它就是完整动作。
+     *
+     *  早先这里也用一个 `appctl:` 标记 token（`appctl:stopfg`），于是所有「选中后写什么」的
+     *  调用点都得再翻译一次；漏掉一处就落成 `none`（真机：这一档选不了）。标记只留给
+     *  「还要再挑一步」的前两行。
+     */
+    const val APP_CONTROL_STOP_FOREGROUND = Action.PROCESS_FOREGROUND
+
+    /** 「应用控制」点开的那一层：打开应用 / 结束应用 / 结束前台应用（最后一行是真正的取值）。 */
     val APP_CONTROL_MODES: List<Spec> =
         listOf(
             // 打开：与「添加命令」里那一行同名同义，落成 `app:<包名>`
             Spec(name = Strings.TOOL_OPEN_APP, token = APP_CONTROL_OPEN, glyph = Glyph.AppOpen),
             Spec(name = Strings.TOOL_STOP_APP, token = APP_CONTROL_STOP, glyph = Glyph.StopApp),
+            //  第三行用**自己的一颗字形**（前台窗口 + 关闭标记）：随机染色按图标身份取色，
+            //  与上一行共用 `StopApp` 会让两行永远同色；同一个动作身份不该靠行标题里
+            //  「前台」两个字才分得开。
+            Spec(
+                name = Strings.TOOL_STOP_FOREGROUND_APP,
+                token = APP_CONTROL_STOP_FOREGROUND,
+                glyph = Glyph.StopForegroundApp,
+            ),
         )
 
     /**
@@ -756,7 +805,7 @@ object ActionCatalog {
                     Spec(name = Strings.ACTION_NONE, token = NONE_TOKEN, glyph = Glyph.NoOp),
                     // 「主屏幕 / 返回 / 最近任务」三档收进这一格：点它弹 [NAV_MODES] 菜单。
                     // 与 [MEDIA_TILE] / [RINGER_TILE] 不同，这三档**各不相同**，格子本身代表不了任何一个取值
-                    // ⇒ 与 [APP_TILE] 同类，是个**标记**：永不写进配置，也不能作为多条命令的一步。
+                    // ⇒ 与别的入口格同类，是个**标记**：永不写进配置，也不能作为多条命令的一步。
                     Spec(name = Strings.CATEGORY_SYSTEM_NAV, token = NAV_TILE, glyph = Glyph.NavigationCog),
                     // 「通知与控制中心」那一格：点它弹 [PANEL_MODES] 菜单（原来是「通知栏」一条，
                     // 「通知栏」一档拆成两条）。两条各是一个真取值，格子代表不了其中任何一条
@@ -791,8 +840,8 @@ object ActionCatalog {
             // 后三项是系统侧键场景表里的档位：起的是各功能自己的 KeyMagic / 闪记服务
             Strings.CATALOG_QUICK_TOOLS to
                 listOfNotNull(
-                    // 取值是 KSU 的 `service call`，模块侧换成注入 `KEYCODE_SYSRQ`
-                    Spec(name = Strings.CATALOG_SCREENSHOT, token = SCREENSHOT, glyph = Glyph.Screenshot),
+                    // 屏幕截取：菜单标记格，点它弹「截取全屏 / 区域截屏」
+                    Spec(name = Strings.CATALOG_SCREEN_CAPTURE, token = SCREENSHOT_TILE, glyph = Glyph.ScreenCapture),
                     // 计时器：**格子本身就是那个动作**（点它直接挑时长，落成 `timer:<秒>`）——
                     //  与录屏 / 录音同一个形态，中间不再夹一层只写着同一句的小标题。
                     //  标记 token 永不写进配置。
@@ -829,7 +878,7 @@ object ActionCatalog {
                     //  再进同一张挑应用页。格子代表不了任何一个应用 ⇒ 标记 token 永不写进配置。
                     Spec(name = Strings.TOOL_APP_CONTROL, token = APP_CONTROL_TILE, glyph = Glyph.AppControl),
                     // 同为入口不是取值：点它当场挑一颗变量、再挑对它做什么（见 `ui/screen/variables/`）。
-                    //  与 [APP_TILE] 一样按 token 认领 —— `vars:` 不是任何动作的写法。
+                    //  与别的入口格一样按 token 认领 —— `vars:` 不是任何动作的写法。
                     //  **不发布**：这一格随 [SHOW_VARIABLES] 收起来（网格与「添加命令」菜单同源，
                     //  一处关掉两边都没有）。
                     if (SHOW_VARIABLES) {
@@ -846,7 +895,7 @@ object ActionCatalog {
     /**
      * 「响铃状态」那一格的取值（= 三档循环，照搬 KSU 的 `keyevent:164`）。
      *
-     * 与 [APP_TILE] 不同，它是真取值（`Action.parse` 后是 `KeyEvent(164)`，执行侧转给
+     * 与「应用控制」那类关卡格不同，它是真取值（`Action.parse` 后是 `KeyEvent(164)`，执行侧转给
      * `bridge/RingerController.cycle`），既能写进配置、也能作为多条命令的一步。
      * 它同时是入口格标记：网格里点它不写这个取值，而是弹 [RINGER_MODES] 菜单。
      */
@@ -928,7 +977,7 @@ object ActionCatalog {
         )
 
     /**
-     * 「系统导航」那一格的取值 —— 与 [APP_TILE] 一样是**标记**（永不写进配置）。
+     * 「系统导航」那一格的取值 —— 与其它入口格一样是**标记**（永不写进配置）。
      *
      * 这一组的三档（主屏幕 / 返回 / 最近任务）各不相同，格子代表不了其中任何一个，
      * 所以不能像 [MEDIA_TILE] / [RINGER_TILE] 那样「点一下格子 = 写那个取值」。
@@ -941,7 +990,7 @@ object ActionCatalog {
     /**
      * 「通知与控制中心」那一格的标记，理由同 [NAV_TILE]。
      *
-     *  与 [APP_TILE] 一样是**前缀本身**（`panel:`）——菜单里那两条真取值是 `keyevent:83` 与
+     *  与其它入口格一样是**前缀本身**（`panel:`）——菜单里那两条真取值是 `keyevent:83` 与
      *  `panel:control_center`，判定走的是整串相等（见 [hasDeeperLevel] / [isSelected]），不会撞。
      */
     const val PANEL_TILE = Action.PANEL_PREFIX
@@ -1089,6 +1138,7 @@ object ActionCatalog {
             SCREEN_TRANSLATE_TILE to SCREEN_TRANSLATE_MODES,
             KEYGUARD_TILE to KEYGUARD_MODES,
             APP_CONTROL_TILE to APP_CONTROL_MODES,
+            SCREENSHOT_TILE to SCREENSHOT_MODES,
             //  「计时器」不在这张表里：它**没有下一层菜单**（点格子就是挑时长，见 `ClockCatalog`）
         )
 
@@ -1200,17 +1250,15 @@ object ActionCatalog {
     ): Boolean =
         // 写成表达式而不是「一串 `if (...) return`」：后者五个出口，detekt 的 ReturnCount
         //  按 4 计（这条是入口格的判据，本来也没有「中途返回」要表达）。
-        if (spec.token == APP_TILE) {
-            // 「打开应用」那一步是入口：只要绑任意 `app:` / `window:` 动作就算选中，否则绑完回来一个亮的都没有
-            action.isAppOpen
-        } else if (spec.token == VARS_TILE) {
+        if (spec.token == VARS_TILE) {
             // 「自定义变量」那一格代表**一整族**取值（`setvar:` 有无数种写法，清单里列不出来）：
             //  绑了任意一步变量操作就算这一格选中 —— 与入口格同一套判据，只是那一族由运行时收集。
             action is Action.VarSet
         } else if (spec.token == APP_CONTROL_TILE) {
-            // 「应用控制」代表**两族**：打开（`app:` / `window:`）与结束（`proc:stop:`）。
-            //  任意一条都算这一格选中 —— 点开之后那一层菜单里再各自精确打勾。
-            action.isAppOpen || action is Action.Process
+            // 「应用控制」代表**三族**：打开（`app:` / `window:` / 快捷方式）、结束（`proc:stop:包名`）
+            //  与结束前台（`proc:stop:foreground`）。任意一条都算这一格选中 ——
+            //  点开之后那一层菜单里再各自精确打勾。
+            action.isAppOpen || action is Action.Process || action is Action.ProcessForeground
         } else {
             // 入口格代表**一整组取值**：绑其中任意一档就算选中，否则格里一个亮的都没有
             modeMenu(spec.token)?.any { isBound(it, action) } ?: isBound(spec, action)
@@ -1243,20 +1291,12 @@ object ActionCatalog {
         }
         //  「亮度 / 音量 / 倒计时」这几行先判：它们比的是**占位写法的符号**，不是整串（见 [placeholderRowBound]）。
         placeholderRowBound(spec.token, action)?.let { return it }
-        //  「应用控制」那两行不是取值（`appctl:open` / `appctl:stop`），比的是**绑的是哪一族**：
-        //  打开那行认 `app:` / `window:` / `appshortcut:`，结束那行认 `proc:stop:`。菜单里的勾靠它。
-        //
-        //  快捷方式**也算「打开应用」**（[isAppOpen] 按「取得到应用目标」算，`appshortcut:` 有目标）：
-        //  它确实是把那个应用叫起来，只是起的是它注册的那一条（扫一扫 / 收付款）。
-        //  曾经为了让独立的那一页菜单行打勾，这里把 `Action.AppShortcut` 从打开那一行剔出去过 ——
-        //  那一页撤掉之后，剔了就是「绑了快捷方式，菜单里一行都不亮」（真机反馈）。
-        if (spec.token == APP_CONTROL_OPEN || spec.token == APP_CONTROL_STOP) {
-            return if (spec.token == APP_CONTROL_OPEN) {
-                action.isAppOpen
-            } else {
-                action is Action.Process
-            }
-        }
+        //  「截取全屏」还要认老配置里的 KSU shell 别名（`service call color_screenshot 1`）——
+        //  新 token 是 `screenshot:full`，老写法不迁移，但界面不能因此显示成「没绑」。
+        screenshotRowBound(spec.token, action)?.let { return it }
+        //  「应用控制」前两行不是取值（`appctl:open` / `appctl:stop`）—— 比的是**绑的是哪一族**，
+        //  判据见 [appControlRowBound]；第三行 token 就是动作本身，往下面走整串比较。
+        appControlRowBound(spec.token, action)?.let { return it }
         val bound = canonicalToken(spec.token)
         //  「系统开关」那一族：`setting:wifi` 与 `setting:wifi:on` / `:off` 是**同一个开关**的三个状态
         //  —— 菜单那一行（「切换」）与网格那一格都得认得出「这个开关已经绑了」。
@@ -1278,6 +1318,41 @@ object ActionCatalog {
             switchIdOf(bound) == theirs
         }
     }
+
+    /**
+     * 「应用控制」菜单前两行的勾 —— **`null` = 这一行不归它管**（不是「没绑」）。
+     *
+     *  两行都不是取值，比的是**绑的是哪一族**：
+     *   · 打开：`app:` / `window:` / `appshortcut:` —— 快捷方式**也算「打开应用」**
+     *     （[isAppOpen] 按「取得到应用目标」算）。它确实是把那个应用叫起来，只是起的是它注册的
+     *     那一条（扫一扫 / 收付款）。曾经为了让独立的那一页菜单行打勾，这里把 `Action.AppShortcut`
+     *     从打开那一行剔出去过 —— 那一页撤掉之后，剔了就是「绑了快捷方式，菜单里一行都不亮」（真机反馈）；
+     *   · 结束：`proc:stop:<包名>`；
+     *   · 结束前台不在这张表里：它的 token 就是 `proc:stop:foreground`，按整串比较即可。
+     *
+     *  后两行必须**互不点亮**：它们是同一件事的两个目标（挑出来的那个 / 最前面那个），
+     *  一行亮两行等于说这颗键同时管着两件事。
+     */
+    private fun appControlRowBound(
+        token: String,
+        action: Action,
+    ): Boolean? =
+        when (token) {
+            APP_CONTROL_OPEN -> action.isAppOpen
+            APP_CONTROL_STOP -> action is Action.Process
+            else -> null
+        }
+
+    /** 「截取全屏」那一行的老写法判据 —— `null` = 这一行不归它管。 */
+    private fun screenshotRowBound(
+        token: String,
+        action: Action,
+    ): Boolean? =
+        if (token == Action.SCREENSHOT_FULL && action is Action.Shell) {
+            KsuCompat.isScreenshotAlias(action.command)
+        } else {
+            null
+        }
 
     /**
      * 「屏幕亮度」「音量」「铃声音量」「倒计时」这几行的判定 —— 行是**占位写法**（`bright:+` / `-` / `=`，
@@ -1689,9 +1764,9 @@ object ActionCatalog {
      * ## 为什么要有这个枚举
      *
      *  原先界面各处自己判：`BindingTile` 判「有没有菜单」画选择器、`ModeMenuPopups` 判
-     *  `token == APP_CONTROL_OPEN/STOP` 画箭头、`actionRowView` 又判一次「有没有菜单」与
-     *  `APP_TILE`。同一格因此能长出两种指示 —— 而且真的长出来了：「应用控制」那一格在网格里
-     *  画选择器（它弹原地菜单，对的），在抽屉里画右箭头（说它跳页，错的）。
+     *  应用那两行的 token 画箭头、`actionRowView` 又判一次「有没有菜单」。同一格因此能长出
+     *  两种指示 —— 而且真的长出来了：「应用控制」那一格在网格里画选择器（它弹原地菜单，
+     *  对的），在抽屉里画右箭头（说它跳页，错的）。
      *  「前台转小窗」那次改动也是这个形状：菜单形态一变，行尾记号得跟着改三处。
      *
      *  现在界面只 `when (clickKind)`。
@@ -1712,7 +1787,7 @@ object ActionCatalog {
         /** 原地弹**开关三态**弹窗（系统开关的「切换 / 打开 / 关闭」那几行）。 */
         SWITCH,
 
-        /** 换**另一张页面**：挑应用（「应用控制」菜单里的打开 / 结束两行）。 */
+        /** 换**另一张页面**：挑应用（「应用控制」菜单里的打开 / 结束两行；第三行「结束前台应用」不换页）。 */
         PAGE_APP,
 
         /** 换**另一张页面**：变量操作（「自定义变量」那一格）。 */
@@ -1735,17 +1810,52 @@ object ActionCatalog {
      *
      *  [stateMenu] 排在 [modeMenu] 之后是必须的：它只看前缀，连格子那串标记 token（`setting:`）
      *  也会被它当成「某个开关的三档」，于是系统开关那一格会被判成 [ClickKind.SWITCH]。
+     *
+     *  「应用控制」菜单的第三行（token 就是 `proc:stop:foreground`）**不在换页那一支**：
+     *  它不用挑应用，点它就是一个完整动作 ⇒ 走 [ClickKind.DIRECT]，行尾也就没有右箭头。
      */
     fun clickKind(spec: Spec): ClickKind =
         when {
             spec.token == VARS_TILE -> ClickKind.PAGE_VARS
-            spec.token == APP_CONTROL_OPEN || spec.token == APP_CONTROL_STOP -> ClickKind.PAGE_APP
+            appPickOf(spec) != null -> ClickKind.PAGE_APP
             stateChoices(spec.token) != null -> ClickKind.STATE
             isNumberRow(spec.token) -> ClickKind.NUMBER
             modeMenu(spec.token) != null -> ClickKind.MENU
             stateMenu(spec.token) != null -> ClickKind.SWITCH
             else -> ClickKind.DIRECT
         }
+
+    /**
+     * 「挑应用」这一趟要挑哪种目标 —— 打开一档、结束一档，两档进的是同一张挑应用页。
+     *
+     *  `null` = 这一行不是「去挑应用」的关卡。**这两行的语义只在模型里写一次**：界面要判
+     *  「点了去哪一页 / 落成哪一族取值 / 小字写什么」，一律问这一份，不再比 token 字面量。
+     */
+    enum class AppPick {
+        /** 打开应用（落 `app:` / `window:` / 快捷方式）。 */
+        Open,
+
+        /** 结束应用（落 `proc:stop:<包名>`）。 */
+        Stop,
+    }
+
+    /** 这一行是不是「去挑应用」的关卡（应用控制菜单的前两行）；见 [AppPick]。 */
+    fun appPickOf(spec: Spec): AppPick? =
+        when (spec.token) {
+            APP_CONTROL_OPEN -> AppPick.Open
+            APP_CONTROL_STOP -> AppPick.Stop
+            else -> null
+        }
+
+    /**
+     * 这一格是不是「应用那一族」的入口格 —— 它点开的那一层里有要去挑应用的行。
+     *
+     *  两根调用方各自要的东西（格子小字写应用名、格子字形按绑定换打开 / 结束）都只对**格子**
+     *  有意义：菜单里那两行自己的标题已经说了打开 / 结束，小字由 [appPickOf] 那一侧给。
+     *  判据用 `modeMenu` 反查，而不是钉死 [APP_CONTROL_TILE]：以后再有「点开去挑应用」的格子，
+     *  只要菜单里放的是 [appPickOf] 认的行，这里不用改。
+     */
+    fun isAppFamilyTile(spec: Spec): Boolean = modeMenu(spec.token)?.any { appPickOf(it) != null } == true
 
     /**
      * 这一格 / 这一行是不是「还要再问一个数」的那几档（亮度 / 媒体音量 / 铃声音量的百分比、

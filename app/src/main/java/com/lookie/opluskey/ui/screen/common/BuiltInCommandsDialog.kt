@@ -90,7 +90,7 @@ internal fun SettingsPage.BuiltInCommandsDialog(
                         //  （见 `DialogPositiveStyle.onDisabledClick`）。
                         enabled = picked.isNotEmpty(),
                         onDisabledClick = { hint(I18n.get(Strings.COMMON_COMMANDS_NONE_SELECTED)) },
-                        label = I18n.get(Strings.COMMON_COMMANDS_BUILTIN_ADD),
+                        label = I18n.get(Strings.COMBO_ADD_CONFIRM),
                     ),
             )
         },

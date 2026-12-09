@@ -33,6 +33,7 @@ import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.AccessPoint
 import io.github.lyxnx.compose.ui.tablericons.outline.AppWindow
 import io.github.lyxnx.compose.ui.tablericons.outline.Apps
+import io.github.lyxnx.compose.ui.tablericons.outline.AppsOff
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowBackUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Ban
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
@@ -64,6 +65,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Command
 import io.github.lyxnx.compose.ui.tablericons.outline.Contrast
 import io.github.lyxnx.compose.ui.tablericons.outline.CornerDownLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Cpu
+import io.github.lyxnx.compose.ui.tablericons.outline.Crop
+import io.github.lyxnx.compose.ui.tablericons.outline.DeviceDesktop
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileBolt
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileVibration
 import io.github.lyxnx.compose.ui.tablericons.outline.Dots
@@ -314,12 +317,12 @@ internal fun actionIcon(token: String): ImageVector =
                     TablerIcons.Outline.Variable
                 }
 
-                // 结束应用（`proc:stop:包名`）—— 方块（「停掉」）；认不出（手改坏了）给那颗芯片
+                // 结束应用（`proc:stop:包名` / `proc:stop:foreground`）—— 方块（「停掉」）；
+                //  认不出（手改坏了）给那颗芯片
                 token.startsWith(Action.PROCESS_PREFIX) -> {
-                    if (ActionCatalog.actionOf(token) is Action.Process) {
-                        TablerIcons.Outline.PlayerStop
-                    } else {
-                        TablerIcons.Outline.Cpu
+                    when (ActionCatalog.actionOf(token)) {
+                        is Action.Process, is Action.ProcessForeground -> TablerIcons.Outline.PlayerStop
+                        else -> TablerIcons.Outline.Cpu
                     }
                 }
 
@@ -571,6 +574,10 @@ private fun glyphIcon(glyph: ActionCatalog.Glyph): ImageVector =
         // 「应用控制」菜单里「结束应用」那一行：`category-minus` —— 与打开那一颗同一族。
         ActionCatalog.Glyph.StopApp -> TablerIcons.Outline.CategoryMinus
 
+        // 「应用控制」菜单里「结束前台应用」那一行：`apps-off` —— 与上一行「结束应用」的
+        //  `category-minus` 分开（用户口径「结束前台用 apps-off，结束应用不要改」）。
+        ActionCatalog.Glyph.StopForegroundApp -> TablerIcons.Outline.AppsOff
+
         // 「灵感语音」那一行（点开再选开始 / 结束）：与开始那一档同一颗侧脸，
         //  这一行代表的是**这一族**，具体哪一档在选择器里说。
         ActionCatalog.Glyph.VoiceMemory -> TablerIcons.Outline.ThinkingLow
@@ -617,6 +624,12 @@ private fun glyphIcon(glyph: ActionCatalog.Glyph): ImageVector =
         ActionCatalog.Glyph.Calculator -> TablerIcons.Outline.Calculator
 
         ActionCatalog.Glyph.Screenshot -> TablerIcons.Outline.Screenshot
+
+        ActionCatalog.Glyph.ScreenCapture -> TablerIcons.Outline.DeviceDesktop
+
+        ActionCatalog.Glyph.ScreenshotFull -> TablerIcons.Outline.Screenshot
+
+        ActionCatalog.Glyph.ScreenshotArea -> TablerIcons.Outline.Crop
 
         // 计时器：沙漏 —— 「等一段时间、往下漏」
         ActionCatalog.Glyph.Timer -> TablerIcons.Outline.HourglassHigh

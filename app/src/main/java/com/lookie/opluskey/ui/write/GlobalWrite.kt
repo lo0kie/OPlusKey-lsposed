@@ -95,7 +95,7 @@ internal fun SettingsPage.setStepNotice(on: Boolean) =
 internal fun SettingsPage.setGlobalWaitMultiWindow(on: Boolean) =
     toggleGlobal(
         "global_wait_multi_window=${if (on) 1 else 0}",
-        I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW),
+        I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
         //  回执说的是**界面上那颗**的状态（「固定窗口起点」开着没有），而 `on` 是存储位
         //  `waitMultiWindow` —— 两者相反。与逐键那颗同一个坑（见 `setWaitMultiWindow`
         //  那句「别照抄」）：照抄的话，拨开会说「已关闭」。
@@ -168,6 +168,20 @@ internal fun SettingsPage.setVibrateStrength(level: Int): Boolean {
         cfg.copy(global = cfg.global.copy(vibrateStrength = next)),
         "vibrate_strength=$next",
     ) != CommandsSave.Failed
+}
+
+/**
+ * 写公共设置里的**振动方式**（`vib_2_0` …；空串 = 默认一下短振）。
+ *
+ *  与 [setVibrateStrength] 同一条：只改公共这一份，没开「使用独立设置」的键都按它振。
+ */
+internal fun SettingsPage.setVibrationPattern(id: String) {
+    val cfg = configState.config.value
+    if (cfg.global.vibrationPattern == id) return
+    write(
+        cfg.copy(global = cfg.global.copy(vibrationPattern = id)),
+        "vibration_pattern=${id.ifEmpty { "default" }}",
+    )
 }
 
 /**
@@ -623,7 +637,7 @@ internal fun SettingsPage.setWaitMultiWindow(
     toggleKeyParam(
         keyId,
         "wait_multi_window=${if (waitMultiWindow) 1 else 0}",
-        I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW),
+        I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
         !waitMultiWindow,
     ) { it.copy(waitMultiWindow = waitMultiWindow) }
 }

@@ -329,7 +329,7 @@ private fun SettingsPage.addKey(
     // 回执照发即可：提示条现在挂在**浮层槽、弹窗宿主之后**（见 `PageContent`），
     //  自己就压在弹窗之上；`onDismiss()` 紧跟其后把弹窗收走，两句谁先谁后都看得见
     hint(
-        I18n.get(Strings.KEY_WATCH_ADDED),
+        I18n.get(Strings.COMBO_ADDED),
         slot = HINT_SLOT_BINDING,
         chips = listOf(name),
     )

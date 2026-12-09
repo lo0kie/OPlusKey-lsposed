@@ -364,7 +364,7 @@ private fun keyActionEntries(
         )
         add(
             MenuEntry.Row(
-                title = I18n.get(Strings.BINDING_RENAME_KEY),
+                title = I18n.get(Strings.COMMON_COMMANDS_RENAME),
                 icon = PageIcons.MenuRename,
                 // 侧键的名字不归用户改
                 enabled = selected.isCustom,
@@ -405,7 +405,7 @@ private fun SettingsPage.KeyMenuDialogHost(
     //  所以这一格是用户自己的命名，不是一条字典文案。
     NameDialog(
         show = dialog == KeyMenuDialog.RENAME,
-        title = I18n.get(Strings.BINDING_RENAME_KEY),
+        title = I18n.get(Strings.COMMON_COMMANDS_RENAME),
         label = I18n.get(Strings.BINDING_KEY_NAME),
         //  行首取**触发这一行的键**在列表里那颗（见 `keyRowIcon`）：弹窗与它来处的那一行同一个记号
         icon = keyRowIcon(selected),
@@ -423,7 +423,7 @@ private fun SettingsPage.KeyMenuDialogHost(
     ConfirmDialog(
         show = dialog == KeyMenuDialog.DELETE_BLOCKED,
         title = I18n.get(Strings.BINDING_DELETE_KEY_BLOCKED_TITLE),
-        action = I18n.get(Strings.COMMON_GOT_IT),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = onDismiss,

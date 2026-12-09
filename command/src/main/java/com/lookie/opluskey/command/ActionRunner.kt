@@ -106,6 +106,14 @@ class ActionRunner(
             { runVibrate },
         )
     private val launcher = AppLauncher({ context }, ::notifyFailure, platform)
+
+    /**
+     * 「前台是哪个应用」—— `proc:stop:foreground` 要它。
+     *
+     *  实现在 [AppLauncher.mini] 那一侧（与 `zoom:mini` 读的是同一份 `getAllTopAppInfos()`），
+     *  这里只转一手：`ProcessAction` 不该认识小窗执行器，它只收一个「包名从哪来」的回调。
+     */
+    private val foregroundPkg: () -> String? = { launcher.mini.foregroundPackage() }
     private val shortcut = AppShortcutLaunch({ context }, launcher.mini, ::notifyFailure)
     private val custom =
         CustomCommandRunner(
@@ -346,65 +354,121 @@ class ActionRunner(
             //  而这种事在界面上完全看不出来。
             //  第二参是**系统状态变量**（`${sys.ringer}` 那几颗）的取值出口 —— 用户表里查不到才会被问到。
             when (val act = action.expandedWith(VariableStore.cached(), ::systemVar)) {
-                //  「无操作」：什么都不做（保留这一支只为让 `when` 覆盖全部子类）
-                is Action.None -> Unit
+                //  「无操作」与「跟随默认」都不执行：后者只该出现在场景块里，判定侧见到它就跳过
+                //  那一档 —— 真跑到执行侧说明有人把它当成了普通动作绑在别处，同样什么都不做。
+                is Action.None, is Action.Follow -> {
+                    // 空块 = 什么都不做
+                }
 
-                //  「跟随默认」只该出现在场景块里，判定侧见到它就跳过那一档 —— 真跑到执行侧
-                //  说明有人把它当成了普通动作绑在别处：什么都不做，与小节标题那句「无操作」同一档
-                is Action.Follow -> Unit
+                is Action.KeyEvent -> {
+                    runKeyEvent(act.keyCode)
+                }
 
-                is Action.KeyEvent -> runKeyEvent(act.keyCode)
+                is Action.Shell -> {
+                    runShell(act.command)
+                }
 
-                is Action.Shell -> runShell(act.command)
+                is Action.Custom -> {
+                    custom.run(act.name)
+                }
 
-                is Action.Custom -> custom.run(act.name)
+                is Action.Intent -> {
+                    launcher.openIntent(act.action)
+                }
 
-                is Action.Intent -> launcher.openIntent(act.action)
+                is Action.Notify -> {
+                    NotifyAction.run(context, act, ::notifyFailure)
+                }
 
-                is Action.Notify -> NotifyAction.run(context, act, ::notifyFailure)
-
-                is Action.Fluid -> FluidAction.run(context, act, ::notifyFailure)
+                is Action.Fluid -> {
+                    FluidAction.run(context, act, ::notifyFailure)
+                }
 
                 //  「提示」（`toast:正文`）：直接走全模块唯一那条提示出口 —— 宿主发广播、注入侧
                 //  用系统身份弹（免按包限流，见 `requestSystemToast`）。这一档不需要额外的落点、
                 //  也没有失败可报（弹不出来只记一行，不许把「说了句话」算成执行失败）。
-                is Action.Toast -> requestSystemToast(context, act.message)
+                is Action.Toast -> {
+                    requestSystemToast(context, act.message)
+                }
 
-                is Action.App -> launcher.launchApp(act)
+                is Action.App -> {
+                    launcher.launchApp(act)
+                }
 
-                is Action.AppWindow -> launcher.launchAppInWindow(act.target)
+                is Action.AppWindow -> {
+                    launcher.launchAppInWindow(act.target)
+                }
 
-                is Action.AppShortcut -> shortcut.launch(act.pkg, act.shortcutId, act.userId, act.window)
+                is Action.AppShortcut -> {
+                    shortcut.launch(act.pkg, act.shortcutId, act.userId, act.window)
+                }
 
-                is Action.MiniWindow -> launcher.putForegroundInMiniWindow(act.collapsed)
+                is Action.MiniWindow -> {
+                    launcher.putForegroundInMiniWindow(act.collapsed)
+                }
 
-                is Action.Shortcut -> launcher.runShortcut(act.shortcutId)
+                is Action.Shortcut -> {
+                    launcher.runShortcut(act.shortcutId)
+                }
 
-                is Action.Flashlight -> flashlight.toggle()
+                is Action.Flashlight -> {
+                    flashlight.toggle()
+                }
+
+                is Action.Screenshot -> {
+                    runScreenshot(act.area)
+                }
 
                 //  倒计时：让时钟**开始**数（不自己计时，见 `ClockAction`）
-                is Action.Timer -> ClockAction.timer(context, act.seconds, platform, ::notifyFailure)
+                is Action.Timer -> {
+                    ClockAction.timer(context, act.seconds, platform, ::notifyFailure)
+                }
 
-                is Action.Ringer -> ringer.setMode(act.mode)
+                is Action.Ringer -> {
+                    ringer.setMode(act.mode)
+                }
 
-                is Action.Brightness -> BrightnessAction.run(context, act, platform, ::notifyFailure)
+                is Action.Brightness -> {
+                    BrightnessAction.run(context, act, platform, ::notifyFailure)
+                }
 
-                is Action.Volume -> runMediaVolume(act)
+                is Action.Volume -> {
+                    runMediaVolume(act)
+                }
 
-                is Action.RingerVolume -> runRingerVolume(act)
+                is Action.RingerVolume -> {
+                    runRingerVolume(act)
+                }
 
-                is Action.PowerMenu -> sendStatusbar(SystemCommands.POWER_MENU)
+                is Action.PowerMenu -> {
+                    sendStatusbar(SystemCommands.POWER_MENU)
+                }
 
-                is Action.Oplus -> runOplus(act.feature)
+                is Action.Oplus -> {
+                    runOplus(act.feature)
+                }
 
-                is Action.Panel -> runPanel(act.mode)
+                is Action.Panel -> {
+                    runPanel(act.mode)
+                }
 
-                is Action.Setting -> SettingSwitch.toggleOrFlashlight(context, act, flashlight, platform, ::notifyFailure)
+                is Action.Setting -> {
+                    SettingSwitch.toggleOrFlashlight(context, act, flashlight, platform, ::notifyFailure)
+                }
 
-                is Action.VarSet -> runVarSet(act)
+                is Action.VarSet -> {
+                    runVarSet(act)
+                }
 
                 // 结束应用（`proc:stop:…`）：转给 system_server（uid 1000）去停，不等结果
-                is Action.Process -> ProcessAction.run(context, act, platform, ::notifyFailure)
+                is Action.Process -> {
+                    ProcessAction.run(context, act, platform, ::notifyFailure)
+                }
+
+                // 结束**前台**应用：包名当场问（宿主进程里读最前面那份任务），其余与上面同一条路
+                is Action.ProcessForeground -> {
+                    ProcessAction.runForeground(context, act, platform, ::notifyFailure, foregroundPkg)
+                }
             }
         } catch (e: Throwable) {
             // 必须 catch Throwable：执行环境（Runtime / 反射注入）出错可能是 Error 系，漏出去会崩系统
@@ -775,6 +839,47 @@ class ActionRunner(
                 .isSuccess
         //  只说明「请求发出去了」：注入侧未装 / 未认领时不会真的截图，宿主侧看不到结果。
         if (sent) XLog.w("截图：注入请求已发出（是否真的截图由注入侧决定）")
+    }
+
+    /**
+     * 截屏的两档落点。
+     *
+     *  全屏仍是「请注入侧注入 `KEYCODE_SYSRQ`」那条已验证的路（PLG110 上自动退到 `ScreenshotHelper`）；
+     *  区域截屏没有对应的按键，只能请注入侧调 ColorOS 的 `OplusScreenshotManager`
+     *  （`screenshot_source = systemQuickTileArea`，真机实测会打开区域选择界面）。
+     */
+    private fun runScreenshot(area: Boolean) {
+        if (!area) {
+            XLog.w("截图：请注入侧代截（优先 system_server 内部截图，没成再注入 SYSRQ；都不走 shell、不需要 root）")
+            requestSystemInject(KeyId.KEYCODE_SYSRQ)
+            return
+        }
+        XLog.w("区域截屏：请注入侧调系统截屏服务（source=systemQuickTileArea）")
+        requestSystemAreaScreenshot()
+    }
+
+    /**
+     * 请注入侧调 ColorOS 的截屏服务开区域选择 —— 区域截屏没有按键可注入。
+     *
+     *  与 [requestSystemInject] 同一条广播通道、同一条来源纪律；发不出去只记一行，
+     *  用户感知就是按了没反应（宿主侧看不到系统那边的结果）。
+     */
+    private fun requestSystemAreaScreenshot() {
+        val ctx =
+            context ?: run {
+                XLog.w("没有 Context，区域截屏请求跳过")
+                return
+            }
+        val sent =
+            runCatching {
+                ctx.sendBroadcast(
+                    android.content
+                        .Intent(ModuleWire.ACTION_SCREENSHOT_AREA)
+                        .setPackage(HostApp.PACKAGE),
+                )
+            }.onFailure { XLog.w("区域截屏请求没发出去：${it.javaClass.simpleName}", it) }
+                .isSuccess
+        if (sent) XLog.w("区域截屏：请求已发出（是否真的打开区域选择由注入侧决定）")
     }
 
     /** AOSP 标准免打扰切换（使用 NotificationManager 标准接口）。 */

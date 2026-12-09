@@ -13,7 +13,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AdjustmentsAlt
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertSquare
 import io.github.lyxnx.compose.ui.tablericons.outline.AlignBoxCenterMiddle
-import io.github.lyxnx.compose.ui.tablericons.outline.AlignLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.AlphabetChinese
 import io.github.lyxnx.compose.ui.tablericons.outline.AppWindow
 import io.github.lyxnx.compose.ui.tablericons.outline.Apps
@@ -22,6 +21,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsDoubleNeSw
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
+import io.github.lyxnx.compose.ui.tablericons.outline.BaselineDensitySmall
+import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
+import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
 import io.github.lyxnx.compose.ui.tablericons.outline.Bluetooth
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandAlipay
@@ -29,6 +31,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandQq
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandTelegram
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandWechat
+import io.github.lyxnx.compose.ui.tablericons.outline.BubbleText
 import io.github.lyxnx.compose.ui.tablericons.outline.Cancel
 import io.github.lyxnx.compose.ui.tablericons.outline.CapsuleHorizontal
 import io.github.lyxnx.compose.ui.tablericons.outline.CategoryMinus
@@ -85,6 +88,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.LabelImportant
 import io.github.lyxnx.compose.ui.tablericons.outline.Link
 import io.github.lyxnx.compose.ui.tablericons.outline.ListDetails
 import io.github.lyxnx.compose.ui.tablericons.outline.Loader2
+import io.github.lyxnx.compose.ui.tablericons.outline.Location
 import io.github.lyxnx.compose.ui.tablericons.outline.Lock
 import io.github.lyxnx.compose.ui.tablericons.outline.LockCog
 import io.github.lyxnx.compose.ui.tablericons.outline.LockOpen
@@ -100,6 +104,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Notes
 import io.github.lyxnx.compose.ui.tablericons.outline.Opacity
 import io.github.lyxnx.compose.ui.tablericons.outline.Packages
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
+import io.github.lyxnx.compose.ui.tablericons.outline.PhoneCall
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.PhotoOff
 import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOn
@@ -841,6 +846,12 @@ internal object PageIcons {
      */
     val FormatShortcut: ImageVector get() = TablerIcons.Outline.ExternalLink
 
+    /**
+     * 场景块那颗「整键交还系统」—— 与 [FormatShortcut] 同一颗外跳箭头：
+     * 这一块要表达的是「这一次按键从这里出去、归系统」，不是「触发别处那个入口」。
+     */
+    val HandBack: ImageVector get() = TablerIcons.Outline.ExternalLink
+
     /** 「自定义命令」卡片右上角 action 按钮 —— `TestPipe`（导管），读作「把这条试跑一遍」。 */
     val TestCommand: ImageVector get() = TablerIcons.Outline.TestPipe
 
@@ -882,6 +893,9 @@ internal object PageIcons {
 
     /** 「振动反馈」行的行首 —— `DeviceMobileVibration`（手机 + 两道声波）。 */
     val Vibrate: ImageVector get() = TablerIcons.Outline.DeviceMobileVibration
+
+    /** 「振动方式」行的行首 —— Tabler 的 `baseline-density-small`（三颗小方块 + 三条横线）。 */
+    val DensitySmall: ImageVector get() = TablerIcons.Outline.BaselineDensitySmall
 
     /**
      * 「无操作时振动」行的行首 —— `MoodEmpty`（空脸）。
@@ -937,12 +951,12 @@ internal object PageIcons {
     val CommandToast: ImageVector get() = TablerIcons.Outline.Tooltip
 
     /**
-     * 「提示文案」行的行首 —— `align-left`（四条参差的横线）。
+     * 「提示文案」行的行首 —— `bubble-text`（带三行文字的对话气泡）。
      *
-     *  那一行改的是**这句话怎么写**，不是「弹不弹」：与上面那颗气泡分开，一眼才看得出
-     *  「这一行是文字设置」。不用 `notes` / `pencil`：前者是捐赠名单那颗，后者是「编辑命令」。
+     *  气泡说明这是「提示」，里面的文字说明这一行改的是提示内容；与「执行时提示」那几行
+     *  同一族，不再借用通用的左对齐横线。
      */
-    val ToastTemplate: ImageVector get() = TablerIcons.Outline.AlignLeft
+    val ToastTemplate: ImageVector get() = TablerIcons.Outline.BubbleText
 
     /**
      * 「多条命令逐条提示」行的行首 —— `step-into` **逆时针转 90°**（用户指定）。
@@ -1302,6 +1316,23 @@ internal fun conditionIcon(kind: ConditionKind): ImageVector =
 
         // 响铃状态：与「命令」那一侧的响铃状态同一颗（`ActionIcons` 里 `ringer:normal` 也是它）
         ConditionKind.RINGER -> TablerIcons.Outline.Bell
+
+        //  通话状态：通话中的话筒。与响铃那颗铃铛分开 —— 这一档说的是「有没有在通话」，
+        //  铃铛那一档说的是「来电响不响」。
+        ConditionKind.CALL -> TablerIcons.Outline.PhoneCall
+
+        //  网络连接：地球 —— 说的是「能不能上网」，与 Wi-Fi / 移动数据那两个开关分开
+        ConditionKind.NETWORK -> TablerIcons.Outline.World
+
+        //  电量阈值：低于 / 高于各用一格电量（省电模式那颗 `BatteryEco` 说的是模式，不是电量）
+        ConditionKind.BATTERY -> TablerIcons.Outline.Battery1
+
+        //  免打扰 / 省电 / 定位：各自与「系统开关」里那一颗同一颗（同一个意思不该有两个长相）
+        ConditionKind.DND -> TablerIcons.Outline.Moon
+
+        ConditionKind.POWERSAVE -> TablerIcons.Outline.BatteryEco
+
+        ConditionKind.LOCATION -> TablerIcons.Outline.Location
 
         // 方向：旋转的矩形（竖 / 横由那一行的文字说）
         ConditionKind.ORIENTATION -> TablerIcons.Outline.RotateRectangle

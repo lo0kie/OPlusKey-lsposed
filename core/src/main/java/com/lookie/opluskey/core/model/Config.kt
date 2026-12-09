@@ -99,6 +99,7 @@ class KeyConfig(
     override val vibrate: Boolean get() = params[KeyParams.VIBRATE]
     override val vibrateStrength: Int get() = params[KeyParams.VIBRATE_STRENGTH]
     override val vibrateOnNone: Boolean get() = params[KeyParams.VIBRATE_ON_NONE]
+    override val vibrationPattern: String get() = params[KeyParams.VIBRATION_PATTERN]
     override val toastOnRun: Boolean get() = params[KeyParams.TOAST_ON_RUN]
     override val toastFluid: Boolean get() = params[KeyParams.TOAST_FLUID]
     override val toastNotify: Boolean get() = params[KeyParams.TOAST_NOTIFY]
@@ -232,6 +233,7 @@ class KeyConfig(
         vibrate: Boolean? = null,
         vibrateStrength: Int? = null,
         vibrateOnNone: Boolean? = null,
+        vibrationPattern: String? = null,
         toastOnRun: Boolean? = null,
         toastFluid: Boolean? = null,
         toastNotify: Boolean? = null,
@@ -300,6 +302,7 @@ class KeyConfig(
         if (vibrate != null) p = p.with(KeyParams.VIBRATE, vibrate)
         if (vibrateStrength != null) p = p.with(KeyParams.VIBRATE_STRENGTH, vibrateStrength)
         if (vibrateOnNone != null) p = p.with(KeyParams.VIBRATE_ON_NONE, vibrateOnNone)
+        if (vibrationPattern != null) p = p.with(KeyParams.VIBRATION_PATTERN, vibrationPattern)
         if (toastOnRun != null) p = p.with(KeyParams.TOAST_ON_RUN, toastOnRun)
         if (toastFluid != null) p = p.with(KeyParams.TOAST_FLUID, toastFluid)
         if (toastNotify != null) p = p.with(KeyParams.TOAST_NOTIFY, toastNotify)
@@ -1212,6 +1215,9 @@ class GlobalConfig(
     override val vibrate: Boolean get() = params[GlobalParams.VIBRATE]
     override val vibrateStrength: Int get() = params[GlobalParams.VIBRATE_STRENGTH]
     override val vibrateOnNone: Boolean get() = params[GlobalParams.VIBRATE_ON_NONE]
+
+    /** 公共设置的振动方式（空串 = 默认一下短振）；各档的独立设置可另存一份。 */
+    override val vibrationPattern: String get() = params[GlobalParams.VIBRATION_PATTERN]
     override val toastOnRun: Boolean get() = params[GlobalParams.TOAST_ON_RUN]
     override val toastFluid: Boolean get() = params[GlobalParams.TOAST_FLUID]
     override val toastNotify: Boolean get() = params[GlobalParams.TOAST_NOTIFY]
@@ -1277,6 +1283,7 @@ class GlobalConfig(
         vibrate: Boolean? = null,
         vibrateStrength: Int? = null,
         vibrateOnNone: Boolean? = null,
+        vibrationPattern: String? = null,
         toastOnRun: Boolean? = null,
         toastFluid: Boolean? = null,
         toastNotify: Boolean? = null,
@@ -1319,6 +1326,7 @@ class GlobalConfig(
         if (vibrate != null) p = p.with(GlobalParams.VIBRATE, vibrate)
         if (vibrateStrength != null) p = p.with(GlobalParams.VIBRATE_STRENGTH, vibrateStrength)
         if (vibrateOnNone != null) p = p.with(GlobalParams.VIBRATE_ON_NONE, vibrateOnNone)
+        if (vibrationPattern != null) p = p.with(GlobalParams.VIBRATION_PATTERN, vibrationPattern)
         if (toastOnRun != null) p = p.with(GlobalParams.TOAST_ON_RUN, toastOnRun)
         if (toastFluid != null) p = p.with(GlobalParams.TOAST_FLUID, toastFluid)
         if (toastNotify != null) p = p.with(GlobalParams.TOAST_NOTIFY, toastNotify)
@@ -1460,6 +1468,18 @@ class GlobalConfig(
 
         /** [GlobalConfig.vibrateStrength] 的取值范围（滑杆两端与钳制共用）。 */
         val VIBRATE_STRENGTH_RANGE = VIBRATE_WEAK..VIBRATE_STRONG
+
+        /**
+         * 三档强度对应的振幅（0..255，见 `VibrationEffect.createOneShot`）。
+         *
+         *  三档都写成**具体值**、不用 `DEFAULT_AMPLITUDE`：那一档交给设备自己决定
+         *  （各家 128~255 不等），真机上可能出现「中」比「强」还重。档次是本模块自己的语义，
+         *  不该由 ROM 的默认值定义。预览与执行都读这一份，听感才一致。
+         */
+        private val VIBRATE_AMPLITUDES = intArrayOf(60, 140, 255)
+
+        /** 把强度档位换成振幅；越界值钳到两端（手改配置也能进来）。 */
+        fun vibrateAmplitude(level: Int): Int = VIBRATE_AMPLITUDES[level.coerceIn(VIBRATE_AMPLITUDES.indices)]
 
         /** [GlobalConfig.language] 的默认值：跟随系统。 */
         const val DEFAULT_LANGUAGE = "auto"

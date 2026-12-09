@@ -431,7 +431,7 @@ internal fun SettingsPage.ComboStarterBlockedDialog() {
             } else {
                 I18n.get(Strings.COMBO_STARTER_BLOCKED_TITLE)
             },
-        action = I18n.get(Strings.COMBO_STARTER_BLOCKED_ACTION),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { ComboStarterBlocked.clear() },
@@ -550,7 +550,7 @@ internal fun SettingsPage.ComboOnlyBlockedDialog() {
     ConfirmDialog(
         show = live != null,
         title = I18n.get(Strings.COMBO_ONLY_BLOCKED_TITLE),
-        action = I18n.get(Strings.COMBO_ONLY_BLOCKED_ACTION),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { ComboOnlyBlocked.clear() },

@@ -32,7 +32,6 @@ object Strings {
     /** 常驻 FAB 在「还没选过任何应用」时按下去的那句提示。 */
     const val APP_PICKER_PICK_APP_FIRST = "app_picker.pick_app_first"
     const val APP_PICKER_ACTIVITY_EMPTY = "app_picker.activity_empty"
-    const val APP_PICKER_ACTIVITY_LOAD_FAILED = "app_picker.activity_load_failed"
     const val APP_PICKER_ACTIVITY_TITLE = "app_picker.activity_title"
 
     /** 给条件挑前台应用那一趟：一条都没勾就按确认时的那句（FAB 常驻，见 `AppConfirmFab`）。 */
@@ -107,7 +106,6 @@ object Strings {
 
     const val BINDING_CUSTOM_KEY_NAME = "binding.custom_key_name"
     const val BINDING_KEY_NAME = "binding.key_name"
-    const val BINDING_RENAME_KEY = "binding.rename_key"
 
     /** 侧键不可改名 / 不可删 —— 那两行在菜单里是禁用的，点一下要说清为什么。 */
     const val BINDING_SIDE_KEY_NO_RENAME = "binding.side_key_no_rename"
@@ -119,7 +117,6 @@ object Strings {
      *  **这一颗的界面态与存储位是反的**（开着 = 收集多击 = `waitMultiWindow = false`），
      *  取反只在 `BindingSettings` 那一行做，别在别处再翻一次。
      */
-    const val BINDING_WAIT_MULTI_WINDOW = "binding.wait_multi_window"
     const val BINDING_WAIT_MULTI_WINDOW_ON = "binding.wait_multi_window_on"
     const val BINDING_WAIT_MULTI_WINDOW_OFF = "binding.wait_multi_window_off"
 
@@ -160,7 +157,6 @@ object Strings {
      *  比 [BINDING_COMBO_ONLY] 短：那一行是整句标题（`只参与非首键的按住组合`），而这一格与「已停用」
      *  同宽，太长会把标题挤掉一截。
      */
-    const val BINDING_COMBO_ONLY_BADGE = "binding.combo_only_badge"
     const val BINDING_LONG_PRESS_DELAY_TITLE = "binding.long_press_delay_title"
 
     /**
@@ -396,9 +392,6 @@ object Strings {
     /** 内置勾选窗的标题。 */
     const val COMMON_COMMANDS_BUILTIN_TITLE = "common_commands.builtin_title"
 
-    /** 内置勾选窗那颗动作键的字（「添加」）—— 窗口标题已经说明加什么，按钮不必重复。 */
-    const val COMMON_COMMANDS_BUILTIN_ADD = "common_commands.builtin_add"
-
     /**
      * 一条都没勾时点「添加」说的那句话（「没有选择」）。
      *
@@ -621,7 +614,7 @@ object Strings {
     /**
      * 停用 / 启用这一档组合（⋮ 菜单那一行），以及点完的回执（格式：成员名，已带各自的括号）。
      *
-     *  与单键那两支（`BINDING_DISABLE_KEY` / `TOAST_KEY_DISABLED`）同一套语义：
+     *  与单键那两支（`BINDING_DISABLE_KEY` / `COMBO_DISABLED`）同一套语义：
      *  写的是这一档自己的 `ComboKey.enabled`，与模块总闸是两层。
      */
     const val COMBO_DISABLE = "combo.disable"
@@ -762,7 +755,6 @@ object Strings {
      */
     const val COMBO_MEMBER_BLOCKED_TITLE = "combo.member_blocked_title"
     const val COMBO_MEMBER_BLOCKED_BODY = "combo.member_blocked_body"
-    const val COMBO_STARTER_BLOCKED_ACTION = "combo.starter_blocked_action"
 
     /**
      * 「这颗键已经是按住组合的起点，不能设成只参与非首键的按住组合」—— 与 [COMBO_STARTER_BLOCKED_*]
@@ -788,7 +780,6 @@ object Strings {
     const val COMBO_ONLY_BLOCKED_WAIT_BODY = "combo.combo_only_blocked_wait_body"
     const val COMBO_ONLY_BLOCKED_WAIT_TAIL = "combo.combo_only_blocked_wait_tail"
     const val COMBO_ONLY_BLOCKED_TAIL = "combo.combo_only_blocked_tail"
-    const val COMBO_ONLY_BLOCKED_ACTION = "combo.combo_only_blocked_action"
 
     /** 组合键：等待组合的「等待窗口」（滑杆标题，与按住组合那张卡同名同一句；**不画副标题**）。 */
     const val COMBO_WINDOW_TITLE = "combo.window_title"
@@ -898,6 +889,9 @@ object Strings {
     const val CATALOG_SCREEN_RECORD_TOGGLE = "catalog.screen_record_toggle"
     const val CATALOG_SCREEN_TRANSLATE = "catalog.screen_translate"
     const val CATALOG_SCREENSHOT = "catalog.screenshot"
+    const val CATALOG_SCREEN_CAPTURE = "catalog.screen_capture"
+    const val CATALOG_SCREENSHOT_FULL = "catalog.screenshot_full"
+    const val CATALOG_SCREENSHOT_AREA = "catalog.screenshot_area"
     const val CATALOG_SYSTEM_ACTIONS = "catalog.system_actions"
     const val CATALOG_SYSTEM_KEYS = "catalog.system_keys"
     const val CATEGORY_MEDIA = "category.media"
@@ -982,20 +976,10 @@ object Strings {
 
     /** 「换掉这一步 / 换掉这一条动作」那张抽屉的标题 —— 换掉哪一步、挑哪一条动作，两种来处共用。 */
     const val COMMAND_STEP_REPLACE_TITLE = "command.step_replace_title"
-
-    /** 步骤卡右下角那颗 FAB 的两档说明：进排序态 / 退出排序态。 */
-    const val COMMAND_STEP_SORT = "command.step_sort"
-    const val COMMAND_STEP_SORT_DONE = "command.step_sort_done"
-
-    /** 排序态下点「添加命令」时说的话 —— 那时它在置灰，得说明是「先退出排序」而不是「满了」。 */
-    const val COMMAND_STEP_SORTING_LOCKED = "command.step_sorting_locked"
     const val COMMAND_TEST_BUTTON = "command.test_button"
 
     /** 表单与步骤都空着时，顶栏那颗「重置」为什么点不动 —— 点它一下说这一句。 */
     const val COMMAND_RESET_EMPTY = "command.reset_empty"
-
-    /** 步骤排序态下点重置时的说法 —— 那时改的是顺序、不是内容，重置没有宾语。 */
-    const val COMMAND_RESET_SORTING = "command.reset_sorting"
 
     /** 表单第一条小标题：名称输入框（原先这里写的是「修改命令 / 新增命令」）。 */
     const val COMMAND_NAME_TITLE = "command.name_title"
@@ -1138,7 +1122,6 @@ object Strings {
 
     /** 规则行里「这一格还没选」—— 文案是「未选择场景」，行首图标同时置灰。 */
     const val COMMAND_BRANCH_PICK_CONDITION = "command.branch_pick_condition"
-    const val COMMAND_BRANCH_NEED_CONDITION = "command.branch_need_condition"
 
     /**
      * 场景块里某一档的**默认取值**：跟随默认（这一档不被这一块接管，继续往下找 /
@@ -1162,7 +1145,6 @@ object Strings {
      * 「已保存系统场景」：那张表这一趟一个字节都没动。
      */
     const val COMMAND_BRANCH_ACTION_SAVED = "command.branch_action_saved"
-    const val COMMAND_BRANCH_DEFAULT = "command.branch_default"
 
     /** 条件执行里每一种条件的叫法（分支行、条件菜单、摘要共用）。 */
     const val COMMAND_COND_APP = "command.cond_app"
@@ -1205,7 +1187,6 @@ object Strings {
 
     /** 一块条件里再分几条时的那几句（第几条 / 添加条件）。 */
     const val COMMAND_BRANCH_CONDITION_INDEX = "command.branch_condition_index"
-    const val COMMAND_BRANCH_ADD_CONDITION = "command.branch_add_condition"
 
     /** 「添加条件」被拦下时那句话：这一块最后一条还是「未选择条件」，再插一条只是多一行空的。 */
     const val COMMAND_BRANCH_CONDITION_PENDING = "command.branch_condition_pending"
@@ -1236,6 +1217,14 @@ object Strings {
 
     /** 「结束应用」指向本模块自己 —— 拒绝执行那一档（与 `unknown` 分开：那句会指错方向）。 */
     const val COMMAND_FAILURE_SELF_TARGET = "command_failure.self_target"
+
+    /**
+     * 「结束前台应用」按在桌面上 —— 前台那个是桌面，没有「正在用的应用」可结束。
+     *
+     *  与 `unknown` 分开：那一句会说「这次没执行成功」，让人以为动作坏了；这里要说清是
+     *  **此刻没有对象**，换个应用再按就行。
+     */
+    const val COMMAND_FAILURE_NO_FOREGROUND_APP = "command_failure.no_foreground_app"
     const val COMMON_BACK = "common.back"
 
     /**
@@ -1246,21 +1235,14 @@ object Strings {
      */
     const val COMMON_SEARCH_COUNT_FORMAT = "common.search_count_format"
 
-    const val COMMON_CANCEL = "common.cancel"
-    const val COMMON_CONFIRM = "common.confirm"
     const val COMMON_DELETE = "common.delete"
-
-    /** 「到此为止」的说明窗那一颗按钮（`知道了`）—— 与组合那两条同义，但那两条挂在组合名下。 */
-    const val COMMON_GOT_IT = "common.got_it"
 
     /** 停用确认窗上那颗按钮 —— 与 [COMMON_DELETE] 同一档：一颗动词，不带宾语。 */
     const val COMMON_DISABLE = "common.disable"
     const val COMMON_DISCARD = "common.discard"
     const val COMMON_EDIT = "common.edit"
     const val COMMON_MENU = "common.menu"
-    const val COMMON_MOVE_DOWN = "common.move_down"
     const val COMMON_MORE = "common.more"
-    const val COMMON_MOVE_UP = "common.move_up"
 
     /**
      * 「**东西 - 状态**」的两段式（`手电筒 - 关闭` / `灵感语音 - 开始`）。
@@ -1358,10 +1340,8 @@ object Strings {
     const val DIALOG_APP_UNSUPPORTED_MINI_WINDOW_MESSAGE = "dialog.app_unsupported_mini_window_message"
     const val DIALOG_APP_UNSUPPORTED_MINI_WINDOW_TITLE = "dialog.app_unsupported_mini_window_title"
     const val DIALOG_CANCEL = "dialog.cancel"
-    const val DIALOG_CLEAR_CONFIG_CONFIRM = "dialog.clear_config_confirm"
 
     /** 「重置模块」确认窗（首页 `⋮` 菜单那一项）。 */
-    const val DIALOG_RESET_MODULE_CONFIRM = "dialog.reset_module_confirm"
     const val DIALOG_RESET_MODULE_MESSAGE = "dialog.reset_module_message"
 
     /**
@@ -1460,9 +1440,6 @@ object Strings {
 
     /** 多配置：覆盖确认窗的动作项文案 */
     const val PROFILE_IMPORT_OVERWRITE_ACTION = "profile.import_overwrite_action"
-
-    /** 多配置：重命名配置 */
-    const val PROFILE_RENAME = "profile.rename"
 
     /** 多配置：配置名称（输入框左边的标签） */
     const val PROFILE_NAME = "profile.name"
@@ -1697,6 +1674,23 @@ object Strings {
      */
     const val KEY_SETTINGS_CLICK = "key_settings.click"
 
+    /** 「振动方式」那一行（公共设置与独立设置共用，与振动强度同一组）。 */
+    const val KEY_SETTINGS_PATTERN = "key_settings.pattern"
+    const val KEY_SETTINGS_PATTERN_NONE = "key_settings.pattern_none"
+
+    /** 振动方式选择器弹窗。 */
+    const val PATTERN_PICKER_TITLE = "pattern.picker_title"
+    const val PATTERN_PICKER_DESC = "pattern.picker_desc"
+    const val PATTERN_PICKER_NONE = "pattern.none"
+
+    /** 振动方式那几档的名字（界面行 / 选择器）。 */
+    const val PATTERN_LABEL_1_0 = "pattern.label_1_0"
+    const val PATTERN_LABEL_2_0 = "pattern.label_2_0"
+    const val PATTERN_LABEL_0_1 = "pattern.label_0_1"
+    const val PATTERN_LABEL_1_1 = "pattern.label_1_1"
+    const val PATTERN_LABEL_0_2 = "pattern.label_0_2"
+    const val PATTERN_LABEL_2_1 = "pattern.label_2_1"
+
     /** 下面那几行灰着被点一下时说的话 —— 「先打开上面那颗总开关」。 */
     const val KEY_SETTINGS_NEED_OWN = "key_settings.need_own"
     const val SETTING_USE_OWN = "key_settings.use_own"
@@ -1854,10 +1848,6 @@ object Strings {
     const val TOAST_COMMAND_SAVED = "toast.command_saved"
     const val TOAST_COMMAND_STEP_MISSING = "toast.command_step_missing"
     const val TOAST_COMMAND_STEP_FULL = "toast.command_step_full"
-
-    /** 点了一下禁用的「上移」/「下移」—— 这一步已经在最上面 / 最下面。 */
-    const val TOAST_COMMAND_STEP_FIRST = "toast.command_step_first"
-    const val TOAST_COMMAND_STEP_LAST = "toast.command_step_last"
     const val TOAST_COMMAND_TRIGGERED = "toast.command_triggered"
     const val TOAST_COMMAND_TEST_FAILED = "toast.command_test_failed"
     const val TOAST_CONFIG_CLEAR_FAILED = "toast.config_clear_failed"
@@ -1879,11 +1869,6 @@ object Strings {
 
     /** 删除一颗自定义按键之后（「已删除「音量键」」）。 */
     const val TOAST_KEY_DELETED = "toast.key_deleted"
-
-    /** 停用 / 启用一颗自定义键的回执（`%s` = 键名）。 */
-    const val TOAST_KEY_DISABLED = "toast.key_disabled"
-
-    const val TOAST_KEY_ENABLED = "toast.key_enabled"
 
     /** 把某个动作绑到手势 / 按键上之后（「已绑定「录音」」）。 */
     const val TOAST_BOUND = "toast.bound"
@@ -1938,7 +1923,6 @@ object Strings {
     /** 收集按键时广播里没带按键码（`keyCode <= 0`）。 */
     const val KEY_WATCH_NO_CODE = "key_watch.no_code"
     const val KEY_WATCH_LIMIT = "key_watch.limit"
-    const val KEY_WATCH_ADDED = "key_watch.added"
     const val KEY_WATCH_DUPLICATE = "key_watch.duplicate"
 
     /**
@@ -1974,6 +1958,14 @@ object Strings {
 
     /** 菜单里「结束应用」那一行（也是绑好之后那一档动作的名字前半句）。 */
     const val TOOL_STOP_APP = "tool.stop_app"
+
+    /**
+     * 菜单里「结束前台应用」那一行 —— 不用挑应用，结束的是按下那一刻最前面的那一个。
+     *
+     *  它同时是那一档动作的名字（`应用控制: 结束前台应用`），所以措辞要说清「前台」：
+     *  与上面那行只差两个字，读的时候全靠这一句分辨。
+     */
+    const val TOOL_STOP_FOREGROUND_APP = "tool.stop_foreground_app"
 
     /** 变量操作落成一步之后，步骤行上那句标题（`%1$s` 变量名 / `%2$s` 值）。 */
     const val VAR_STEP_SET = "var.step.set"
@@ -2207,4 +2199,42 @@ object Strings {
     const val STATUS_THEN_LONG_NOT_ENABLED = "status.then_long_not_enabled"
 
     const val COMMAND_NEED_TWO_STEPS = "command.need_two_steps"
+
+    const val COMMAND_BRANCH_HAND_BACK_MATCHED = "command.branch_hand_back_matched"
+
+    const val COMMAND_BRANCH_HAND_BACK_COMBO_LOST = "command.branch_hand_back_combo_lost"
+
+    const val COMMAND_COND_CALL_NAME = "command.cond_call_name"
+
+    const val COMMAND_COND_CALL_IN_CALL = "command.cond_call_in_call"
+
+    const val COMMAND_COND_CALL_RINGING = "command.cond_call_ringing"
+
+    const val COMMAND_COND_CALL_IDLE = "command.cond_call_idle"
+
+    const val COMMAND_COND_NETWORK_NAME = "command.cond_network_name"
+
+    const val COMMAND_COND_NETWORK_ONLINE = "command.cond_network_online"
+
+    const val COMMAND_COND_NETWORK_OFFLINE = "command.cond_network_offline"
+
+    const val COMMAND_COND_BATTERY_NAME = "command.cond_battery_name"
+
+    const val COMMAND_COND_BATTERY_BELOW = "command.cond_battery_below"
+
+    const val COMMAND_COND_BATTERY_ABOVE = "command.cond_battery_above"
+
+    const val COMMAND_COND_BATTERY_BELOW_FORMAT = "command.cond_battery_below_format"
+
+    const val COMMAND_COND_BATTERY_ABOVE_FORMAT = "command.cond_battery_above_format"
+
+    const val COMMAND_COND_BATTERY_PERCENT = "command.cond_battery_percent"
+
+    const val COMMAND_COND_BATTERY_EQUAL = "command.cond_battery_equal"
+
+    const val COMMAND_COND_BATTERY_EQUAL_FORMAT = "command.cond_battery_equal_format"
+
+    const val COMMAND_BRANCH_CONDITION_LOGIC_HINT = "command.branch_condition_logic_hint"
+
+    const val COMMAND_STEP_DELETE = "command.step_delete"
 }

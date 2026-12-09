@@ -792,7 +792,7 @@ internal fun emptyText(
     all: List<LaunchableActivity>?,
 ): String =
     when {
-        failed -> I18n.get(Strings.APP_PICKER_ACTIVITY_LOAD_FAILED)
+        failed -> I18n.get(Strings.APP_PICKER_LOAD_FAILED)
         all.isNullOrEmpty() -> I18n.get(Strings.APP_PICKER_ACTIVITY_EMPTY)
         else -> I18n.get(Strings.APP_PICKER_NO_SEARCH_RESULT_ACTIVITY)
     }

@@ -482,7 +482,7 @@ internal fun BoxScope.BoundConfirmFab(
         PageFabButton(onClick = onClick) {
             PageFabIcon(
                 PageIcons.Confirm,
-                contentDescription = I18n.get(Strings.COMMON_CONFIRM),
+                contentDescription = I18n.get(Strings.DIALOG_CONFIRM),
             )
         }
     }

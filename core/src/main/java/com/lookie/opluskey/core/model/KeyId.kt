@@ -230,7 +230,8 @@ object KsuCompat {
     /**
      * KSU 预设里「截图」那条命令的**前缀**（预设原值是 `service call color_screenshot 1`）——
      * 模块侧**不走 shell**：换成请注入侧注入 `KEYCODE_SYSRQ`（见 `ActionRunner.requestSystemInject`），
-     * 这里的串只用来认「这一行是不是截图」、给界面挑字形。认领时用 `startsWith`，**不要用 `contains`**。
+     * 这里的串只用来认**老配置**里的截图别名、给界面挑字形；新清单写 `Action.SCREENSHOT_FULL`。
+     * 认领时用 `startsWith`，**不要用 `contains`**。
      *
      *  `contains` 会把「用户自己的命令正文里正好出现这个串」也当成 KSU 那条劫持掉
      *（自定义命令写 `echo color_screenshot` 就会被改成注入 SYSRQ，
@@ -241,6 +242,9 @@ object KsuCompat {
 
     /**
      * 「截图」那条命令的**完整写法**（KSU 预设原文）—— 清单里的取值就是它。
+     *
+     *  **新清单已不再写这一串**：内置「屏幕截取」用 `screenshot:full` / `screenshot:area`
+     *  （见 `Action.Screenshot`）。这里保留原文只为认老配置与文档对照。
      *
      *  执行时**不走 shell、也不要 root**：请注入侧（`system_server`）注入 `KEYCODE_SYSRQ` ——
      *  宿主自己注入的那一下 ColorOS 不处理（返回成功、屏幕没反应），
@@ -493,7 +497,11 @@ data class TimeRange(
  *  单击 / 长按两个键 —— 数据层不拦（同一个类型两处共用），是界面与判定只给这两档。
  */
 data class SceneRule(
-    /** 这一块的**全部**条件（顺序即书写顺序，同种类之间「或」、不同种类之间「且」）。空 = 还没选。 */
+    /**
+     * 这一块的**全部**条件（顺序即书写顺序，同种类之间「或」、不同种类之间「且」）。空 = 还没选。
+     *
+     *  同一种类的几条在表里**始终相邻**：新加的一条接在最后一条同类之后（见 [placingCondition]）。
+     */
     val conditions: List<BranchCondition> = emptyList(),
     /** 档位 → 动作；**缺项 = 这一档不参与**（与 [Action.Follow] 同义，见类注释）。 */
     val actions: Map<GestureTrigger, Action> = emptyMap(),
@@ -524,6 +532,20 @@ data class SceneRule(
      */
     val chainReleaseOn: Boolean = false,
     val chainRelease: Action = Action.None,
+    /**
+     * 这一块命中时**整颗键交还系统**（界面上动作卡顶部那颗开关）。
+     *
+     *  与档位动作完全互斥：开着时这一块不执行任何动作。判定不在按下之后 —— 宿主常驻状态机
+     *  （`host/SceneWatch`）按条件持续预判，命中就把键 id 推给注入侧；注入侧在拦截点放行原方法，
+     *  系统自己的按键行为照常发生（不认领、不重注入）。判据只有条件，不看是哪一档：
+     *  整颗键、所有档位一起交还，所以这里不需要（也不允许）按手势分档。
+     *  组合的块命中时，成员键一起进入交还位（单按其中一颗也交给系统）；成员键自己的块命中时
+     *  只交还那一颗（组合同样凑不成）。
+     *
+     *  与已删除的 `Action.Native` 不是一回事：那一档要在吞掉 DOWN 之后再补一次合成事件；
+     *  这里的判定发生在吞键之前（见 `docs/runtime/key-to-gesture.md` 三之二）。
+     */
+    val handBack: Boolean = false,
     /**
      * 这一块**参不参与判定**（界面上的「停用场景」）—— 停用的块整块跳过，条件与各档动作都还留着。
      *
@@ -633,23 +655,59 @@ data class SceneRule(
     ): Boolean = enabled && conditions.isNotEmpty() && appliesTo(matches) && actionOf(trigger) !is Action.Follow
 
     /**
-     * 换掉第 [at] 条条件 —— **其余的留着**。
+     * 这一块此刻要不要整键交还 —— 与 [matches] 共用 [appliesTo]，但**不看档位、不看动作**。
      *
-     *  · 表是空的 ⇒ 直接放进去（等价于「添第一条」）；
-     *  · [at] 越界 ⇒ 退回改第一条（调用方算错了下标时，宁可变错一面，也别把这一行清干净）。
+     *  条件没配完（空表）不生效，与 [matches] 同一口径：填了一半的规则不该把整颗键交出去。
      */
-    fun replacingCondition(
+    fun handsBack(matches: (BranchCondition) -> Boolean): Boolean = enabled && handBack && conditions.isNotEmpty() && appliesTo(matches)
+
+    /**
+     * 把一条条件写进第 [at] 格，并返回**它最后落在第几格**（[at] 越界 / 表为空 ⇒ 新添一条）。
+     *
+     *  · [at] 指到一条**能用**的条件、种类没变 ⇒ 原地换掉，位置不动（改取值不该让整列跳一下）；
+     *  · 种类变了 ⇒ 从原位摘掉、并进同类之后（没有同类就留在原位）—— 否则同类之间会夹进
+     *    别的种类，「同类相邻」就断了；
+     *  · 指到一条还没配完的占位（空条件 / 只认得出种类但没取值）⇒ 这一下是「选完了」而不是编辑：
+     *    占位先摘掉，再按 [addingConditionAt] 的规则落到同类后面；
+     *  · 表为空 / 越界 ⇒ 直接按 [addingConditionAt] 落位。
+     */
+    fun placingCondition(
         at: Int,
         condition: BranchCondition,
-    ): SceneRule =
-        when {
-            conditions.isEmpty() -> copy(conditions = listOf(condition))
-            at !in conditions.indices -> replacingCondition(0, condition)
-            else -> copy(conditions = conditions.toMutableList().also { it[at] = condition })
+    ): Pair<SceneRule, Int> {
+        val existing = conditions.getOrNull(at)
+        if (existing != null && existing.isUsable) {
+            if (existing.kind == condition.kind) {
+                return copy(conditions = conditions.toMutableList().also { it[at] = condition }) to at
+            }
+            return withoutCondition(at).insertingCondition(condition, fallback = at)
         }
+        val base = if (existing == null) this else withoutCondition(at)
+        return base.addingConditionAt(condition)
+    }
 
-    /** 在这块**末尾再添一条**条件（同一种类能加几条由 `blockKindsOf` 管，判定侧按「或」算）。 */
-    fun addingCondition(condition: BranchCondition): SceneRule = copy(conditions = conditions + condition)
+    /**
+     * 在这块**再加一条**条件，并返回它落在第几格。
+     *
+     *  同一种类的几条必须相邻（判定按「或」，界面上也要读成一件事）：新的一条紧跟**最后一条同类**
+     *  之后；这块还没有同类时才追加到表尾。还没选种类的空占位没有同类，照旧落在末尾。
+     */
+    fun addingConditionAt(condition: BranchCondition): Pair<SceneRule, Int> = insertingCondition(condition, fallback = conditions.size)
+
+    /**
+     * 把 [condition] 插进同类之后；没有同类时落在 [fallback]（夹在 `0..conditions.size` 之间）。
+     *
+     *  两个调用点只差「没有同类时落在哪里」：新添一条落表尾，改种类时留在原位。
+     */
+    private fun insertingCondition(
+        condition: BranchCondition,
+        fallback: Int,
+    ): Pair<SceneRule, Int> {
+        val kind = condition.kind ?: return copy(conditions = conditions + condition) to conditions.size
+        val lastSame = conditions.indexOfLast { it.kind == kind }
+        val at = if (lastSame < 0) fallback.coerceIn(0, conditions.size) else lastSame + 1
+        return copy(conditions = conditions.toMutableList().also { it.add(at, condition) }) to at
+    }
 
     /** 去掉第 [at] 条条件（越界时原样返回）。 */
     fun withoutCondition(at: Int): SceneRule =

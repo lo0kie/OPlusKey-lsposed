@@ -44,9 +44,11 @@ import com.lookie.opluskey.core.model.SceneRule
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.DisabledStateText
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
+import com.lookie.opluskey.ui.feedback.HINT_SLOT_PAGE
 import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.NameFlow
+import com.lookie.opluskey.ui.kit.SECTION_TITLE_PAD_TOP
 import com.lookie.opluskey.ui.kit.SECTION_TITLE_TRAILING_GLYPH_INSET
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.kit.SectionTitleTrailingMore
@@ -63,6 +65,7 @@ import com.lookie.opluskey.ui.model.theme.STEP_ROW_EXIT
 import com.lookie.opluskey.ui.model.theme.STEP_ROW_EXIT_MS
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
 import com.lookie.opluskey.ui.row.CardList
+import com.lookie.opluskey.ui.row.CardListReorder
 import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.row.RowEndIcon
 import com.lookie.opluskey.ui.row.RowEndSummary
@@ -72,6 +75,8 @@ import com.lookie.opluskey.ui.state.binding.NO_FRESH_ROW
 import com.lookie.opluskey.ui.style.VisibleAreaCentered
 import com.lookie.opluskey.ui.wire.appNameOf
 import com.lookie.opluskey.ui.wire.appTargetLabelOf
+import io.github.lyxnx.compose.ui.tablericons.TablerIcons
+import io.github.lyxnx.compose.ui.tablericons.outline.InfoCircle
 import io.github.suqi8.coui.kmp.anim.AccelerateEasing
 import io.github.suqi8.coui.kmp.anim.DecelerateEasing
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
@@ -113,22 +118,23 @@ internal fun SettingsPage.BranchCards(
     //  整块没有任何转场。这一档只持续一帧（`load` 在同一次组合的第一帧内跑完）。
     if (draft.owner == null) return
     val rules = draft.scenes
-    //  退出中的那一支还要画行与注脚，而这时 `rules` 已经空了（删最后一条是立即移除）——
-    //  直接读它会让行瞬间消失、注脚弹回顶部。所以留一份「最后一次非空」的快照，退出那一支用它画。
+    // 这一份状态在页面里只建一次（里面的锚点会随「点的是哪一格」被换掉）。
+    val menus = remember { BranchMenuState() }
+    //  退出中的那一支还要画行与注脚，而这时 `rules` 已经变了（`deleteScene` 先落盘、当场移除）——
+    //  直接读它会让行瞬间消失，退场动画没有可播的对象。所以留一份「删除前」的快照：
+    //  退场期间（`deletingAt >= 0`）**不跟着草稿走**，动画播完再同步成新表。
     //  比较用结构相等：内容没变就不写，不会自己触发重组。
     //
     //  **必须在 `anchors` 之前**：锚点表要按快照的条数建，否则退出那一支会拿到一张空表、
     //  按行下标去取就是 `IndexOutOfBoundsException`（真机崩过一次）。
     val shownRules = remember { mutableStateListOf<SceneRule>() }
     val shownIds = remember { mutableStateListOf<Int>() }
-    if (rules.isNotEmpty() && shownRules != rules) {
+    if (rules.isNotEmpty() && menus.deletingAt < 0 && shownRules != rules) {
         shownRules.clear()
         shownRules.addAll(rules)
         shownIds.clear()
         shownIds.addAll(draft.ids)
     }
-    // 这一份状态在页面里只建一次（里面的锚点会随「点的是哪一格」被换掉）。
-    val menus = remember { BranchMenuState() }
     // **每一格一份锚点**：左列（条件）/ 右列（动作）/ 中间那颗「更多」各是一个触点，
     //  各有一套坐标。按**快照**的条数建 —— 退出那一支画的也是快照。
     val anchors = remember(shownRules.size) { List(shownRules.size) { RuleAnchors() } }
@@ -139,12 +145,7 @@ internal fun SettingsPage.BranchCards(
     //  加的是**第一条**时不播行进场：那一下整块高度由外层（空态 与 表格）那套动画负责，
     //  里层再展开一遍就是同一条动画跑两遍 —— 用户口径「这样两遍动画太拖了」。
     //  第二条起外层不再切换（`isEmpty` 一直是 false），行照常播自己的进场。
-    // 删除**先播收缩、再动数据**（见 `BranchMenuState.deletingAt`）：数据晚一步，行才不会瞬间消失。
-    //  收尾再核一次「要删的还是不是它」—— 收缩没播完又删了另一条时，这一条留着（宁可不删，不能错删）。
-    //
-    //  **删的是最后一条时不等**：那一下整块要变成空态，而空态由外层（空态 与 表格）那套动画接管；
-    //  要是还照「先收行 220ms + 结算 40ms、再展开空态 220ms」，就是两段串在一起。
-    //  直接移除，行不单独收缩、只跟着外层一起淡出。
+    //  删除确认之后直接写盘（见 [deleteScene]）：dialog 确认成功才播退场，不用再点 FAB。
     BranchDeleteEffect(draft = draft, menus = menus)
 
     //  删**一条条件**的收尾 —— 与上面删整行同一套，单独成函数只为让本函数留在 `LongMethod` 内。
@@ -170,18 +171,12 @@ internal fun SettingsPage.BranchCards(
                     menus = menus,
                     anchors = anchors,
                 )
-                //  表尾那句注脚 —— **不给它任何动画**（用户口径「tips 固定在那，让新条件把 tip 挤下去」）。
-                //
-                //  它自己不参与动画就没有「快慢」可言：位置只由**行高**决定 —— 加一条被新行挤下去、
-                //  删一条跟着收上来。以前几版都错在给它单独一套 `AnimatedVisibility`：那是第二套动画，
-                //  起跑点、时长、退出时的重新组合全都要和列表对齐，怎么调都会差一拍。
-                BranchDefaultTip()
             }
         }
     }
     BranchMenus(draft = draft, rules = rules, menus = menus, tick = tick)
     BranchDeleteDialog(menus)
-    //  停用 / 启用一条场景 —— 与删除同一条路（菜单里点、窗里确认），但改的是这一条自己的开合位
+    //  停用 / 启用一条场景 —— 与删除同一条路（菜单里点、写盘），但改的是这一条自己的开合位
     BranchToggleDialog(draft, menus)
     //  删「一条条件」是另一件事（只摘一块里的一条，不连动作、不动下面的行），窗也另开一个
     BranchConditionDeleteDialog(menus)
@@ -237,7 +232,7 @@ internal fun SettingsPage.addScene() {
     //  **同一个语义位**：连点几下是这一句在改字，不是叠出一串
     if (rules.any { it.conditions.isEmpty() }) {
         hint(
-            I18n.get(Strings.COMMAND_BRANCH_NEED_CONDITION),
+            I18n.get(Strings.COMMAND_BRANCH_CONDITION_PENDING),
             slot = HINT_SLOT_DISABLED,
         )
         return
@@ -270,6 +265,20 @@ private fun SettingsPage.BranchRuleColumn(
     //  点「确认」时也要拦（见 `branchRulesBlockedReason`）—— 两处读同一份判据。
     val duplicated = duplicateBlockIndexes(rules)
     Column(Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN)) {
+        //  表非空时表头常驻一张提示卡；空表时交给空态自己说（那里讲的是「此刻会发生什么」，
+        //  没有条件可解释，这句会变成一句悬空的规则）。
+        //  行组件与场景块同一套（`CardList` + `CardRow.Item`），不另起一套字号 / 边距。
+        Spacer(Modifier.height(SECTION_TITLE_PAD_TOP))
+        CardList(
+            margin = 0.dp,
+            rows =
+                listOf(
+                    CardRow.Item(
+                        title = I18n.get(Strings.COMMAND_BRANCH_CONDITION_LOGIC_HINT),
+                        icon = TablerIcons.Outline.InfoCircle,
+                    ),
+                ),
+        )
         // 只剩一条时它**不自己收缩**：那一条的消失由外层空态那一套接管（见 `BranchCards` 里
         //  那个 effect）。不然数据被移除之前先闪一帧收缩，就成了「行先缩、空态再长」两段。
         val shrinkable = rules.size > 1
@@ -356,6 +365,7 @@ private fun SettingsPage.BranchRow(
                         conditionLines = conditionLines,
                         conditions = rule.conditions.size,
                         actions = actionLines,
+                        handBack = rule.handBack,
                     ),
                 cells =
                     RuleCells(
@@ -366,11 +376,19 @@ private fun SettingsPage.BranchRow(
                             menus.condAnchor = spec.anchors.conditionAt(condIndex)
                             menus.condAt = spec.index
                         },
+                        //  条件行长按拖动松手换顺序 —— 只改这一块的草稿，确认才落盘
+                        onMoveCondition = { from, to -> moveBranchCondition(spec.index, from, to) },
                         //  点的是**哪一档**动作那一行 → 进「场景动作」页编那一档（不再弹抽屉：
                         //  那一页与「按键绑定」页同一张网格 + 同一条手势带，
                         //  场景块的一档本来就该像一颗键的一档那样挑动作）。
                         onAction = { trigger ->
                             openSceneBinding(spec.index, trigger)
+                        },
+                        //  这一颗是整块的属性（不是哪一档动作），拨动只改草稿 —— 与条件行同一趟确认。
+                        onHandBack = { on ->
+                            branchDraftNow().scenes.getOrNull(spec.index)?.let {
+                                branchDraftNow().update(spec.index, it.copy(handBack = on))
+                            }
                         },
                         onMenu = {
                             menus.menuAnchor = spec.anchors.menu
@@ -382,7 +400,7 @@ private fun SettingsPage.BranchRow(
                         //  （不是一整块场景，整块那个入口在顶栏），所以每块各有一份才对。
                         addRow =
                             CardRow.Item(
-                                title = I18n.get(Strings.COMMAND_BRANCH_ADD_CONDITION),
+                                title = I18n.get(Strings.COMMAND_BRANCH_ADD),
                                 icon = PageIcons.StepAdd,
                                 //  **到顶了（九条）就点不动**：与 `appendCondition` 里那道闸同一句原因
                                 //  （`CardRow` 只在置灰时才画 `disabledHint`，所以这里照给就行）。
@@ -547,8 +565,12 @@ private class RuleCells(
     val anchors: RuleAnchors,
     /** 点了**第几条**条件那一行（一块可以带好几条，各占一行）。 */
     val onCondition: (Int) -> Unit,
+    /** 条件行长按拖动松手：把第 from 条挪到第 to 条（只改草稿）。 */
+    val onMoveCondition: (from: Int, to: Int) -> Unit,
     /** 点了**哪一档**动作那一行（每档各占一行）。 */
     val onAction: (GestureTrigger) -> Unit,
+    /** 动作卡顶部那颗「整键交还系统」拨动过 —— 只改草稿，确认才落盘。 */
+    val onHandBack: (Boolean) -> Unit,
     val onMenu: () -> Unit,
     /**
      * 这一块的两行**能不能点** —— 只看整页那道闸（主开关 × 链路 × 只读）。
@@ -587,6 +609,8 @@ private class RuleText(
     val conditions: Int,
     /** 动作那几行 —— **一档一个**（单击 / 双击 / 长按，组合键只有两档）。 */
     val actions: List<ActionLine>,
+    /** 动作卡顶部那颗开关 —— 这一块命中时整颗键交还系统（见 [SceneRule.handBack]）。 */
+    val handBack: Boolean,
 )
 
 /**
@@ -642,6 +666,14 @@ private fun RuleBlock(
         //  两张卡各自可点，行尾那枚选择器说明「点开还有一层」（换条件 / 换动作）。
         CardList(
             margin = 0.dp,
+            //  条件行可以长按拖动换顺序；末尾那颗「添加场景」是固定尾行，不参与拖动。
+            //  页面只读 / 闸门关着时手柄也一并关掉（与行本身的可点性同一个判据）。
+            reorder =
+                CardListReorder(
+                    onSettle = { from, to -> cells.onMoveCondition(from, to) },
+                    enabled = cells.enabled,
+                    fixedTail = if (cells.addRow != null) 1 else 0,
+                ),
             rows =
                 buildList {
                     //  **一条条件一个 `CardItem`**：一块可以带好几条条件（同种类之间「或」、不同种类之间「且」），
@@ -717,6 +749,14 @@ private fun RuleBlock(
  *
  *  **行数与档位名都不写死在这里**：一张卡几行由 `text.actions` 给（源头是 `sceneGesturePages()`），
  *  名字走 `gestureLabel` —— 那两支就是接自定义手势的地方，这一层不必动。
+ *
+ *  卡顶那颗「整键交还系统」是**整块**的开关，不属于任何一档：它开着时下面几档一律不执行。
+ *  放在档位行之前而不是之后 —— 它是读这几行的前提，扫一眼先看到「这一块是不是交给系统」。
+ *
+ *  开关打开后，下面几档**本来就不会执行**（命中即整颗键交给系统），列表跟着收起；
+ *  开关行的标题与副标题都固定（开 / 关同一句），副标题说明组合键会一起失效。
+ *  收起 / 展开走 [CardRow] 的 `visible`
+ *  （与条件行的进出场同一套动画）。
  */
 @Composable
 private fun RuleActionRows(
@@ -724,33 +764,58 @@ private fun RuleActionRows(
     cells: RuleCells,
 ) {
     val disabled = COUITheme.colorScheme.disabledOnSecondaryVariant
+    val handBackSummary = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_COMBO_LOST)
     CardList(
         margin = 0.dp,
         rows =
-            text.actions.map { line ->
-                CardRow.Item(
-                    //  档位写在**行尾**（「手电筒 ⋯ 单击 ▸」）：标题只说这一档做什么，
-                    //  三行并排时档位同样一眼分得开，而标题不必再从档位名读起。
-                    //  **档位名走 `gestureLabel`（字典）**，不读 `Gesture.label` —— 那串是写死的中文，
-                    //  英文界面下这里会冒出「单击」（真机口径）。那一支也是将来自定义手势的接口。
-                    title = line.text,
-                    //  动作那一行按行内统一的行数上限折行（[ROW_TEXT_MAX_LINES]，3 行 + 省略），
-                    //  与整页其余行同一个口径。
-                    //  整页只读 / 闸门关着时点不动（与条件行同一道闸，见 `RuleCells.enabled`）
-                    enabled = cells.enabled,
-                    icon = line.icon,
-                    iconTint = if (line.empty) disabled else null,
-                    titleTint = if (line.empty) disabled else null,
-                    trailing = {
-                        //  这一行是**换页**（进「场景动作」编那一档），行尾给「进下一层」那枚右箭头；
-                        //  选择器那枚说的是「点了要选点什么」，与这里的去处对不上。
-                        //  **不再标「已停用」**：那一句只在小标题上写一次（用户口径）。
-                        RowEndSummary(gestureLabel(line.trigger), icon = PageIcons.EnterArrow, muted = line.empty)
-                    },
-                    //  这一行是**换页**（进「场景动作」编那一档），不是弹浮层 ——
-                    //  所以不挂触点锚点：锚点只服务「菜单弹在被点的那一格旁边」。
-                    onClick = { cells.onAction(line.trigger) },
+            buildList {
+                add(
+                    CardRow.Switch(
+                        title = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED),
+                        icon = PageIcons.HandBack,
+                        checked = text.handBack,
+                        //  标题与副标题都固定：开 / 关同一句，先看到「会失去什么」再拨
+                        summaryOn = handBackSummary,
+                        summaryOff = handBackSummary,
+                        enabled = cells.enabled,
+                        onCheckedChange = cells.onHandBack,
+                    ),
                 )
+                //  始终给 `visible`（不写 `null`）：`null` 与布尔值是两条不同分支，
+                //  从一条切到另一条会重建整行、生硬闪一下（与条件行同一条理由）。
+                text.actions.forEach { line ->
+                    add(
+                        CardRow.Item(
+                            //  档位写在**行尾**（「手电筒 ⋯ 单击 ▸」）：标题只说这一档做什么，
+                            //  三行并排时档位同样一眼分得开，而标题不必再从档位名读起。
+                            //  **档位名走 `gestureLabel`（字典）**，不读 `Gesture.label` —— 那串是写死的中文，
+                            //  英文界面下这里会冒出「单击」（真机口径）。那一支也是将来自定义手势的接口。
+                            title = line.text,
+                            //  动作那一行按行内统一的行数上限折行（[ROW_TEXT_MAX_LINES]，3 行 + 省略），
+                            //  与整页其余行同一个口径。
+                            //  整页只读 / 闸门关着时点不动（与条件行同一道闸，见 `RuleCells.enabled`）
+                            enabled = cells.enabled,
+                            icon = line.icon,
+                            iconTint = if (line.empty) disabled else null,
+                            titleTint = if (line.empty) disabled else null,
+                            //  整键交还打开 ⇒ 这几档不执行，行收进动画里（见本函数开头）
+                            visible = !text.handBack,
+                            trailing = {
+                                //  这一行是**换页**（进「场景动作」编那一档），行尾给「进下一层」那枚右箭头；
+                                //  选择器那枚说的是「点了要选点什么」，与这里的去处对不上。
+                                //  **不再标「已停用」**：那一句只在小标题上写一次（用户口径）。
+                                RowEndSummary(
+                                    gestureLabel(line.trigger),
+                                    icon = PageIcons.EnterArrow,
+                                    muted = line.empty,
+                                )
+                            },
+                            //  这一行是**换页**（进「场景动作」编那一档），不是弹浮层 ——
+                            //  所以不挂触点锚点：锚点只服务「菜单弹在被点的那一格旁边」。
+                            onClick = { cells.onAction(line.trigger) },
+                        ),
+                    )
+                }
             },
     )
 }
@@ -948,12 +1013,15 @@ internal fun RuleStateHint(state: RuleState) {
 }
 
 /**
- * 删除一条规则的收尾 —— **先播收缩、再动数据**（见 [BranchMenuState.deletingAt]）。
+ * 删除一条规则的收尾 —— dialog 确认里已经写盘（见 [deleteScene]），这里只等那一行播完收缩，
+ * 再把草稿同步到写下去的那张表。
  *
- *  抽成一支；判据见那边原来那段注释：
- *  收尾再核一次「要删的还是不是它」（这 260ms 里用户还能上移 / 下移 / 再删一条，下标会移位），
- *  宁可不删、不能错删；删的是最后一条时不等 —— 那一下整块要变空态，由外层
- *  （空态 与 表格）那套动画接管，两段串起来就太拖了。
+ *  写盘在 [deleteScene] 里做的是 `draft.rebase(next)`：草稿已经不含这一块了。为了那 260ms 的
+ *  退场动画，`BranchCards` 在 `deletingAt >= 0` 期间不刷新 `shownRules` 快照，继续画这一行；
+ *  动画播完，这里把 `deletingAt` 归位，快照随即同步成新表。
+ *
+ *  **删掉的是最后一块时不等**：那一行本身不播行退场（`shrinkable` 只看快照条数），
+ *  整块交给外层「空态 / 表格」的转场 —— 在这里多等一截只会让空态晚出现。
  */
 @Composable
 internal fun BranchDeleteEffect(
@@ -963,19 +1031,8 @@ internal fun BranchDeleteEffect(
     LaunchedEffect(menus.deletingAt) {
         val at = menus.deletingAt
         if (at < 0) return@LaunchedEffect
-        //  记下「要删的是哪一条」而不是只记下标：这 260ms 里下标会移位，按 at 去删就会删错行。
-        //  按**规则本身**找回来，挪过也能删对；找不到（已经被改掉了）就什么都不删。
-        val target =
-            draft.scenes.getOrNull(at) ?: run {
-                menus.deletingAt = NO_EXITING_ROW
-                return@LaunchedEffect
-            }
-        if (draft.scenes.size > 1) delay(STEP_ROW_EXIT_MS + ROW_EXIT_SETTLE_MS)
-        if (menus.deletingAt == at) {
-            val now = draft.scenes.indexOf(target)
-            if (now >= 0) draft.remove(now)
-            menus.deletingAt = NO_EXITING_ROW
-        }
+        if (draft.scenes.isNotEmpty()) delay(STEP_ROW_EXIT_MS + ROW_EXIT_SETTLE_MS)
+        menus.deletingAt = NO_EXITING_ROW
     }
 }
 
@@ -1021,8 +1078,8 @@ internal fun SettingsPage.BranchConditionDeleteEffect(
  * 写的是这一条自己的 `SceneRule.enabled`。放在这个文件而不是菜单那边。
  *
  *  **停用要确认、启用不要**（三处同一条规矩）：停用之后这一条按下去不再命中，而它下面就是
- *  「删除」；启用只是把它开回来，没有可失去的东西。两种都只改**草稿**，
- *  等右下角那颗「确认」才落盘。
+ *  「删除」；启用只是把它开回来，没有可失去的东西。两种都**直接写盘**，
+ *  不等右下角那颗「确认」（见 [setSceneEnabled]）。
  */
 internal fun SettingsPage.branchToggleRow(
     rules: List<SceneRule>,
@@ -1041,7 +1098,7 @@ internal fun SettingsPage.branchToggleRow(
     ) {
         menus.menuAt = -1
         if (off) {
-            rules.getOrNull(at)?.let { branchDraftNow().update(at, it.copy(enabled = true)) }
+            toggleSceneEnabled(at, true)
         } else {
             //  停用先弹确认窗（`BranchToggleDialog`，由 `BranchCards` 挂在页面里）
             menus.toggleAt = at
@@ -1049,10 +1106,24 @@ internal fun SettingsPage.branchToggleRow(
     }
 }
 
-/** 表尾那句注脚 —— 走全项目那一份注脚（[CommandFootnote]：不占卡片、居中、`footnote1`）。 */
-@Composable
-internal fun SettingsPage.BranchDefaultTip() {
-    CommandFootnote(I18n.get(Strings.COMMAND_BRANCH_DEFAULT))
+/**
+ * 停用 / 启用写盘之后的回执 —— 「已启用 场景 2」，与按键页那两颗同一句。
+ *
+ *  只在真写下去（[SceneBlockSave.Saved]）时报一句；新加的块还写不了盘时什么都不说 ——
+ *  开关行已经翻了，右下角那颗「确认」会亮起来。
+ */
+internal fun SettingsPage.toggleSceneEnabled(
+    at: Int,
+    enabled: Boolean,
+) {
+    if (setSceneEnabled(at, enabled) != SceneBlockSave.Saved) return
+    hint(
+        I18n.format(
+            if (enabled) Strings.COMBO_ENABLED else Strings.COMBO_DISABLED,
+            I18n.format(Strings.COMMAND_BRANCH_ITEM, at + 1),
+        ),
+        slot = HINT_SLOT_PAGE,
+    )
 }
 
 /**

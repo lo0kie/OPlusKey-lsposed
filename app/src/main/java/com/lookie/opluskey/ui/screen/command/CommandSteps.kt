@@ -1,26 +1,16 @@
 package com.lookie.opluskey.ui.screen.command
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
@@ -28,16 +18,13 @@ import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.present.ActionCatalog
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.DisabledHint
-import com.lookie.opluskey.ui.feedback.rememberTick
-import com.lookie.opluskey.ui.kit.ICON_ACTION_SIZE
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.CARD_GAP
 import com.lookie.opluskey.ui.model.text.stepIcon
 import com.lookie.opluskey.ui.model.text.stepTitle
-import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
 import com.lookie.opluskey.ui.row.CardList
+import com.lookie.opluskey.ui.row.CardListReorder
 import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.row.RowEndIcon
 import com.lookie.opluskey.ui.screen.openVarOpsForStep
@@ -49,11 +36,8 @@ import com.lookie.opluskey.ui.wire.rememberGestureProbe
 import com.lookie.opluskey.ui.write.addStep
 import com.lookie.opluskey.ui.write.openAppPickerForStep
 import com.lookie.opluskey.ui.write.replaceStep
-import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
-import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.delay
 
 /** [SerialSteps] 里「开着的是添加命令那一行」的哨兵值（步骤下标从 0 起，撞不上）。 */
@@ -63,8 +47,11 @@ private const val STEP_PICK_APPEND = -1
  * 多条命令的步骤列表（「步骤」那张卡的内容）。
  */
 @Composable
-internal fun SettingsPage.SerialSteps() {
-    val tick = rememberTick()
+internal fun SettingsPage.SerialSteps(
+    /** 菜单里点了「添加命令」—— 一次性请求位，由本函数消费并复位。 */
+    addRequest: Boolean,
+    onAddRequestHandled: () -> Unit,
+) {
     //  **这一页只认「多条」那一份表单**，不走 `draft.steps`。
     //
     //  `draft.steps` 是「`draft.kind` 那一份」的快捷方式，而 `draft.kind` 由分页器**单向同步** ——
@@ -74,14 +61,20 @@ internal fun SettingsPage.SerialSteps() {
     //  从「命令列表」过来不会有这一帧（那时 `kind` 已经是多条），所以那条路看着正常。
     val form = commandDraft.draft.serialForm
     val steps = form.steps
-    // 这一页现在是不是「排序态」（由右下角那颗 FAB 开关，见 `CommandDraftState.stepEditing`）：
-    //  排序态下行尾换成上移 / 下移 / 删除，行的轻点不再换命令。
-    val sorting = commandDraft.stepEditing
+    // 旧的「排序态」入口已删：换顺序改成在行上长按拖动（见下面 `CardList(reorder = …)`）。
     // 底部抽屉开着没有，以及它是**哪种来处**（见 `StepPickerSheet`）：
     //  `null` = 没开、[STEP_PICK_APPEND] = 追加一步、`>= 0` = 换掉那一步 ——
     //  「添加命令」与「点已添加的步骤」两条入口共用这一支。
     //  初值恒为 `null`，恢复靠下面那个 `LaunchedEffect(screen)` —— 见它上面那段说明。
     var stepSheet by remember { mutableStateOf<Int?>(null) }
+    //  「命令列表」菜单里的「添加命令」：开一次追加抽屉，开完立刻把请求复位 ——
+    //  切 tab 会让这一页重新组合，不复位的话那一次会把抽屉又弹出来。
+    LaunchedEffect(addRequest) {
+        if (addRequest) {
+            stepSheet = STEP_PICK_APPEND
+            onAddRequestHandled()
+        }
+    }
     //  **回到命令页那一刻**才把「回来要开哪一档」这笔账兑现。
     //
     //  · key 是 `screen` 而不是 `Unit`：压着「选择应用」时这一页的组合可能被重建，
@@ -155,12 +148,14 @@ internal fun SettingsPage.SerialSteps() {
                     //  标题按行内统一的行数上限折行（[ROW_TEXT_MAX_LINES]，3 行 + 省略）：
                     //  这一行写的是 `打开应用: 微信 - LauncherUI` 这种整句，与其余行同一口径。
                     //  **没有副标题**（用户口径：去掉那个「第 N 步」）：这一步做什么已经在标题里了，
-                    //  行次由行的位置自己说；排序态下真正要看的行尾那三颗（上移 / 下移 / 删除）。
+                    //  行次由行的位置自己说。
                     icon = stepIcon(item.token, configState.commands.value),
-                    // 排序态与退场中的行**不吃点击**（`onClick = null` = 纯展示行，也不挂按压反馈）：
-                    // 排序态下这一行只让位给行尾那三颗按钮，否则「改顺序」与「换这一步」会撞在同一只手上。
+                    // 行尾的稳定身份：长按拖动排序时库按它认「拖的是哪一行」——
+                    //  拿位次当 key 的话，松手改完顺序每一行都被当成新行、动画从头来一遍。
+                    rowKey = item.id,
+                    // 退场中的行**不吃点击**（`onClick = null` = 纯展示行，也不挂按压反馈）。
                     onClick =
-                        if (sorting || item.exiting) {
+                        if (item.exiting) {
                             null
                         } else {
                             {
@@ -170,17 +165,8 @@ internal fun SettingsPage.SerialSteps() {
                                 stepSheet = stepsIndex
                             }
                         },
-                    trailing = {
-                        // 只读态行尾与「添加命令」那一行**同一颗**选择器指示：整行可点、点了弹抽屉换这一步。
-                        // 排序态换成上移 / 下移 / 删除三颗。
-                        if (sorting) {
-                            if (!item.exiting) {
-                                StepRowButtons(index = stepsIndex, lastIndex = steps.lastIndex, tick = tick)
-                            }
-                        } else {
-                            RowEndIcon(PageIcons.Selector)
-                        }
-                    },
+                    // 行尾与「添加命令」那一行**同一颗**选择器指示：整行可点、点了弹抽屉换这一步。
+                    trailing = { RowEndIcon(PageIcons.Selector) },
                     modifier = Modifier.preciseClickAnchor(rowPreciseClick).gestureProbe(probe),
                     visible = item.state.targetState,
                     visibleState = item.state,
@@ -188,11 +174,29 @@ internal fun SettingsPage.SerialSteps() {
             }
         //  一步都没有时**不摆空卡**：`CardList` 收到空表仍会画一条带内边距的窄条。
         if (stepRows.isNotEmpty()) {
-            CardList(rows = stepRows)
+            CardList(
+                rows = stepRows,
+                //  长按任意一行拖动换顺序；退场中的行不该被拖，正在播退场时整张卡也不收新手势。
+                reorder =
+                    CardListReorder(
+                        onSettle = { from, to ->
+                            moveStep(from, to)
+                            //  **展示层当场跟上**：它平时由 `LaunchedEffect(stepsNow)` 差分同步，
+                            //  比数据慢一帧 —— 落账那一帧位移刚归零、数据已是新序，卡片却还会按
+                            //  旧顺序画一遍，就是松手后闪一下原始顺序。这里同步做掉，effect 之后
+                            //  再跑一遍时次序已经一样，`sync` 自己会什么都不动。
+                            commandDraft.stepRows.sync(
+                                commandDraft.draft.serialForm.steps
+                                    .toList(),
+                            )
+                        },
+                        enabled = !display.any { it.exiting },
+                    ),
+            )
             Spacer(Modifier.height(CARD_GAP))
         }
         CardList(
-            rows = listOf(stepAddRow(steps = steps, sorting = sorting, probe = probe) { stepSheet = STEP_PICK_APPEND }),
+            rows = listOf(stepAddRow(steps = steps, probe = probe) { stepSheet = STEP_PICK_APPEND }),
         )
     }
 
@@ -224,6 +228,11 @@ internal fun SettingsPage.SerialSteps() {
                         I18n.get(Strings.COMMAND_ADD)
                     },
                 current = currentAction,
+                //  换一步那一趟才给「删除这一步」；追加模式没有目标可删。
+                onDelete =
+                    sheetAt
+                        ?.takeIf { it >= 0 }
+                        ?.let { at -> { deleteStep(at) } },
                 //  两行关卡：都只是「收抽屉 → 压一页」，区别只在去哪一页。
                 //  压页之前把「回来要开哪一档」记在页面级（这一页的组合会被注销）——没挑成、
                 //  直接返回时抽屉原样支起来；挑成了由落盘那一路把这笔账清掉（见 `commitVarOp`）。
@@ -261,104 +270,9 @@ internal fun SettingsPage.SerialSteps() {
 private const val STEP_EXIT_SETTLE_MS = 40L
 
 /**
- * 排序态行尾三颗按钮之间的间距 —— 4dp。
- *
- *  三颗各 32dp 的圆形触达区紧挨着时，两个高亮圈会相切成一条缝，看着像一个控件的三段；
- *  4dp 足够把三颗读成三个独立按钮，又不至于把「上移 → 下移 → 删除」拆到要跨半行去点。
- *  行尾槽本身不给间距（库那层只把它们包进一条 `Row`），所以这一档只能由调用点给。
- */
-private val STEP_BUTTON_GAP = 4.dp
-
-/**
- * 三颗按钮收紧之后的下限 —— 28dp。
- *
- *  再小（24dp 以下）就低于手指能稳点的范围，误触会比「挤一点」更让人恼火。
- *  真到放不下这一步时，宁可让三颗略微贴边，也不再往下缩。
- */
-private val STEP_BUTTON_MIN_SIZE = 28.dp
-
-/**
- * 三颗按钮这一格能用的边长 —— 按**行尾槽给的实际宽度**倒推（理由见 [StepRowButtons]）。
- *
- *  可用宽度不足 `3 × 32 + 2 × 间距` 时整体收紧到「三等分扣掉间距」；
- *  下限 [STEP_BUTTON_MIN_SIZE]，再往下就不缩了（触达区太小反而点不准）。
- */
-private fun stepButtonSize(available: Dp): Dp {
-    val roomy = ICON_ACTION_SIZE * 3 + STEP_BUTTON_GAP * 2
-    //  还没量出来（首帧，见 [StepRowButtons]）按「放不下」算：先缩一档，量到之后再放开。
-    if (available <= 0.dp) return STEP_BUTTON_MIN_SIZE
-    if (available >= roomy) return ICON_ACTION_SIZE
-    val share = (available - STEP_BUTTON_GAP * 2) / 3
-    return share.coerceIn(STEP_BUTTON_MIN_SIZE, ICON_ACTION_SIZE)
-}
-
-/**
- * 一颗行尾图标键现在是什么档 —— 只决定**禁用与否**与**用哪一档颜色**（边长由调用方另给）。
- *
- *  三档互斥：一颗按钮不会同时又是禁用又是危险项（禁用的删除键不存在，删除恒可用）。
- *  合成一个枚举而不是两个布尔参数：`enabled = true, error = false` 这种调用点读不出
- *  「这颗是普通键」。
- */
-private enum class StepButtonTone {
-    /** 普通可用（上移 / 下移在能点的位置上）。 */
-    NORMAL,
-
-    /** 点不动，说清为什么由外层的 [DisabledHint] 负责。 */
-    DISABLED,
-
-    /** 危险项（删除）：走 `error` 通道，与浮层菜单里 `MenuEntry.Row(danger = true)` 同一档。 */
-    DANGER,
-}
-
-/**
- * 行尾图标键 —— 全项目就这一种「圆形高亮 + 图标居中」的小键，**边长由调用方给**。
- *
- *  三颗挤在行尾槽里时必须能一起缩，所以尺寸是参数；字号跟着尺寸按
- *  [STEP_BUTTON_GLYPH_RATIO] 一起缩，不会出现「格子小了、图标还是原样」把高亮圈撑满的样子。
- *
- *  边长用 `size()` 而不是库的 `defaultMinSize`：后者只是下限，被父级压窄时照样按内容溢出。
- *  抽屉标题行那颗（`SheetAction`）走的是另一条：它用库的最小触达尺寸、图标定死 20dp ——
- *  两者的容器语义不同（一个是「能一起缩的一排」，一个是「标题行里固定一格」），不合并。
- */
-@Composable
-private fun StepButton(
-    icon: ImageVector,
-    label: String,
-    size: Dp,
-    tone: StepButtonTone = StepButtonTone.NORMAL,
-    onClick: () -> Unit,
-) {
-    val scheme = COUITheme.colorScheme
-    val color by animateColorAsState(
-        targetValue =
-            when (tone) {
-                StepButtonTone.DISABLED -> scheme.disabledOnSecondaryVariant
-                StepButtonTone.DANGER -> scheme.error
-                StepButtonTone.NORMAL -> scheme.onSurfaceContainer
-            },
-        animationSpec = COLOR_TRANSITION_SPEC,
-        label = "StepButton",
-    )
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(size),
-        enabled = tone != StepButtonTone.DISABLED,
-        cornerRadius = size / 2,
-    ) {
-        Icon(icon, contentDescription = label, Modifier.size(size * STEP_BUTTON_GLYPH_RATIO), tint = color)
-    }
-}
-
-/**
- * 图标相对触达区的比例 —— 32 / 20 那一对约成这个数（0.625）：触达区收紧时图标跟着缩，
- * 不会出现「格子小了、图标还是原样」把高亮圈撑满的样子。
- */
-private const val STEP_BUTTON_GLYPH_RATIO = 0.625f
-
-/**
  * 「添加命令」—— 步骤卡下面那张**独立卡**里唯一的一行，同样是通用的 [CardRow.Item]。
  *
- *  满员 / 排序态两档禁用的说法走 `disabledHint`（那一行自己的限制，与 `CardRow.Item` 的读法一致），
+ *  满员时点不动的说法走 `disabledHint`（那一行自己的限制，与 `CardRow.Item` 的读法一致），
  *  点开的动作交给调用点。
  *
  * @param onAdd 点开「挑一步」抽屉（追加模式）
@@ -366,25 +280,16 @@ private const val STEP_BUTTON_GLYPH_RATIO = 0.625f
 @Composable
 private fun SettingsPage.stepAddRow(
     steps: List<String>,
-    sorting: Boolean,
     probe: GestureProbe,
     onAdd: () -> Unit,
 ): CardRow {
     val stepsFull = steps.size >= Command.MAX_STEPS
-    //  两种点不动的情形各说一句：排序态下「先退出排序」，满员时说「最多几步」。
-    //  **文案先算在 remember 外面**：它跟着语言档变，缓存在 `remember` 里会在切语言后留着旧语言那一句。
-    val blockedHint =
-        if (sorting) {
-            I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED)
-        } else {
-            I18n.format(Strings.TOAST_COMMAND_STEP_FULL, Command.MAX_STEPS)
-        }
     return CardRow.Item(
         title = I18n.get(Strings.COMMAND_ADD),
         icon = PageIcons.StepAdd,
         trailing = { RowEndIcon(PageIcons.Selector) },
-        enabled = !stepsFull && !sorting,
-        disabledHint = blockedHint,
+        enabled = !stepsFull,
+        disabledHint = I18n.format(Strings.TOAST_COMMAND_STEP_FULL, Command.MAX_STEPS),
         onClick = {
             // 诊断：这一下是点出来的还是滑出来的（见 [GestureProbe]）
             XLog.w("添加命令：行被点开 —— ${probe.describe()}")
@@ -394,124 +299,21 @@ private fun SettingsPage.stepAddRow(
     )
 }
 
-/**
- * 排序态下步骤行行尾那三颗行内按钮 —— 上移 / 下移 / 删除。
- *
- *  只在排序态出现（见 `CommandDraftState.stepEditing`）：只读态的行尾是一颗选择器指示，换命令靠轻点整行。
- *  首行 / 末行那一颗按 `enabled` 置灰，被点一下时说清为什么 —— 每颗各带一句：外层
- *  「添加命令」那层说的是「最多几步」，套在这里会答错问题。
- *
- *  ## 为什么三颗要并成一个 `Row`、还要按可用宽度收格子
- *
- *  库的 `BasicComponent` 把行尾槽限在**行宽的六成**（`endHardCap`，见 `.temp/coui-repo` 里
- *  `Component.kt` 那个 `Layout`），而且槽本身只是一条 `Row`、**不给间距**。三颗 32dp 的触达区
- *  加起来 96dp、再加两档间距就过了那条上限 —— 被压到槽宽之后每颗的 `defaultMinSize` 都撑不开，
- *  三颗叠在同一处，图标互相压住，只有最上面那颗点得到（真机口径「行尾图标重叠」）。
- *
- *  所以这一格按**实际可用宽度**倒推：先用 [ICON_ACTION_SIZE] 试，放得下就照原样；放不下就按
- *  `(可用宽 − 两档间距) / 3` 收紧边长（下限 [STEP_BUTTON_MIN_SIZE]，再小就点不准了）。
- *  三颗一起缩，不会出现「前两颗正常、最后一颗被压扁」。
- *
- *  ## 为什么这里**不能**用 `BoxWithConstraints`
- *
- *  库在量行尾槽之前会先问一次它的**最大固有宽度**（`Component.kt` 那个 `endMeasurable.maxIntrinsicWidth`，
- *  用来算 `endHardCap`）。`BoxWithConstraints` 建在 `SubcomposeLayout` 上，而 `SubcomposeLayout`
- *  被问固有尺寸时直接抛 `IllegalStateException`：「Asking for intrinsic measurements of SubcomposeLayout
- *  layouts is not supported」。于是只要切进排序态、行尾槽里长出这一格，这一帧量下去就崩
- *  （真机口径「多条命令的编辑态 crash」）。
- *
- *  换成 `Modifier.onSizeChanged` 取同一份宽度：它不参与固有尺寸计算，回调里拿到的就是库按
- *  `endHardCap` 定下来的**实际**槽宽 —— 与 `maxWidth` 同一个数，却不会在量固有宽度那一步炸掉。
- *  首帧还没回调时按「放不下」算（[STEP_BUTTON_MIN_SIZE]）：那一帧只有一次极短的收紧，看着不跳。
- */
-@Composable
-private fun SettingsPage.StepRowButtons(
-    index: Int,
-    lastIndex: Int,
-    tick: () -> Unit,
-) {
-    var slotWidth by remember { mutableStateOf(0.dp) }
-    //  画这一行时 `index` 上那一步（删除的防连点判据，见删除那颗按钮）
-    val shownStep =
-        commandDraft.draft.serialForm.steps
-            .getOrNull(index)
-    val density = LocalDensity.current
-    Row(
-        modifier =
-            Modifier.onSizeChanged {
-                val width = with(density) { it.width.toDp() }
-                //  只在这一格真的换了宽度时写回去：否则每帧量下来都是一次 `setValue` ⇒ 重组。
-                if (width != slotWidth) slotWidth = width
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val size = stepButtonSize(available = slotWidth)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(STEP_BUTTON_GAP),
-        ) {
-            //  每一颗被点不动时都说**自己那一句**：外层「添加命令」那层说的是「最多几步」，
-            //  套在这里会答错问题 —— 所以各带一句，投递口在 [DisabledHint]。
-            DisabledHint(I18n.get(Strings.TOAST_COMMAND_STEP_FIRST)) {
-                StepButton(
-                    icon = PageIcons.StepUp,
-                    label = I18n.get(Strings.COMMON_MOVE_UP),
-                    size = size,
-                    tone = if (index > 0) StepButtonTone.NORMAL else StepButtonTone.DISABLED,
-                ) {
-                    tick()
-                    moveStep(index, -1)
-                }
-            }
-            DisabledHint(I18n.get(Strings.TOAST_COMMAND_STEP_LAST)) {
-                StepButton(
-                    icon = PageIcons.StepDown,
-                    label = I18n.get(Strings.COMMON_MOVE_DOWN),
-                    size = size,
-                    tone = if (index < lastIndex) StepButtonTone.NORMAL else StepButtonTone.DISABLED,
-                ) {
-                    tick()
-                    moveStep(index, 1)
-                }
-            }
-            //  删除这颗是**危险项**：颜色走 `error` 通道（与浮层菜单里 `MenuEntry.Row(danger = true)`
-            //  同一档），而不是普通图标的次级色。
-            //  它恒可用，所以不需要 [DisabledHint]（那一支存在的意义是「禁用时说一句」）。
-            StepButton(
-                icon = PageIcons.CommandDelete,
-                label = I18n.get(Strings.COMMON_DELETE),
-                size = size,
-                tone = StepButtonTone.DANGER,
-            ) {
-                tick()
-                // 从 steps 里立即移除（数据层马上正确）；展示层这一行由差分同步标成退场，shrink 完自己摘除。
-                //
-                //  `index` 是**这一次组合**算出来的下标：越界就当场忽略并说清是哪一步 ——
-                //  抛在点击回调里就是宿主页面崩掉。
-                //  动的是**多条那一份**表单（与 `SerialSteps` 同一个口径，不跟 `draft.kind` 走）
-                //
-                //  **连点两下不能删两步**：删掉一步之后列表变短，同一格上的第二下仍落在
-                //  `steps.indices` 里，删的就是**后面那一步**了。判据用身份不用下标 ——
-                //  「这一格还是我画这一行时的那一步吗」，比时间窗可靠，也不用额外状态。
-                val steps = commandDraft.draft.serialForm.steps
-                if (shownStep == null || steps.getOrNull(index) !== shownStep) {
-                    XLog.w("多条命令：第 ${index + 1} 格已经换过内容（现在是另一条），这次点击忽略")
-                } else {
-                    steps.removeAt(index)
-                }
-            }
-        }
-    }
+/** 删掉第 [index] 步；越界不动。 */
+internal fun SettingsPage.deleteStep(index: Int) {
+    val steps = commandDraft.draft.serialForm.steps
+    if (index !in steps.indices) return
+    steps.removeAt(index)
 }
 
-/** 步骤上移 / 下移一位（[delta] 为 -1 / +1）；越界不动。 */
+/** 把第 [from] 步挪到第 [to] 步（长按拖动松手时调用）；越界 / 原地不动。 */
 internal fun SettingsPage.moveStep(
-    index: Int,
-    delta: Int,
+    from: Int,
+    to: Int,
 ) {
-    val target = index + delta
+    if (from == to) return
     //  同上：只动「多条」那一份（`draft.steps` 会跟着 `draft.kind` 的镜像走）
     val steps = commandDraft.draft.serialForm.steps
-    if (index !in steps.indices || target !in steps.indices) return
-    steps.add(target, steps.removeAt(index))
+    if (from !in steps.indices || to !in steps.indices) return
+    steps.add(to, steps.removeAt(from))
 }

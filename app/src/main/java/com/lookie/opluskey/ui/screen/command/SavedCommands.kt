@@ -98,7 +98,8 @@ import io.github.suqi8.coui.kmp.utils.PressFeedbackType
  *  注意：目标态传的是**列表本身**，不是 `isEmpty()` 那个布尔 —— `AnimatedContent` 把旧值交给
  *  退场那一侧，若只传布尔，退场侧拿到的仍是「非空」分支、而数据已经空了 ⇒ 它渲染不出任何卡片，
  *  那半场会瞬间塌成 0 高，过渡等于没有。
- *  `contentKey` 只看空 / 非空 ⇒ 改某条命令（列表内容变了、空非空没变）不会重播过渡。
+ *  `contentKey` 看每条命令的名字序列 ⇒ 删除 / 新增 / 改名会走一次交叉过渡，列表高度由
+ *  [SizeTransform] 平滑复位；只改某条命令的内容（名字不变）不会重播。
  */
 @Composable
 internal fun SettingsPage.SavedCommandsSection(
@@ -110,7 +111,7 @@ internal fun SettingsPage.SavedCommandsSection(
 ) {
     AnimatedContent(
         targetState = saved,
-        contentKey = { it.isEmpty() },
+        contentKey = { it.map { cmd -> cmd.name } },
         transitionSpec = {
             // 用 `ContentTransform` 显式给尺寸动画，而不是 `using(SizeTransform(...))`：
             // 这个 compose 版本里没有 `using` 那个中缀（实测 `Unresolved reference`）。
@@ -211,7 +212,7 @@ private fun SettingsPage.CommandTile(
     val tilePreciseClick = remember(cmd.name) { PreciseClickState() }
     // 右上角那颗「更多」另记一份：菜单要弹在**那颗字上**，不是整张卡上随便一点的位置。
     val dotsAnchor = remember(cmd.name) { PreciseClickState() }
-    //  这一页（「命令列表」）没有禁用态：排序态只属于「多条」那张表单，进这一页时已经收掉了。
+    //  这一页（「命令列表」）没有禁用态。
     Box(Modifier.fillMaxWidth()) {
         Card(
             modifier =

@@ -91,19 +91,13 @@ internal fun SettingsPage.CommandHeaderReset(
         return
     }
     val draft = commandDraft.draft
-    //  排序态里也没有可清的东西（改的是顺序，不是内容 —— 那一状态下页里别的控件也都禁用）
-    val sorting = commandDraft.stepEditing
-    val canReset = !sorting && draft.hasContent
+    val canReset = draft.hasContent
     //  文案跟着编辑态走：编一条已有命令时它是「取消」（这一下等于放弃这次修改），
     //  新建时是「重置」（清空重来）—— 与它原先在底栏时的口径一致。
     val label =
-        if (draft.editingName != null) I18n.get(Strings.COMMON_CANCEL) else I18n.get(Strings.COMMON_RESET)
+        if (draft.editingName != null) I18n.get(Strings.DIALOG_CANCEL) else I18n.get(Strings.COMMON_RESET)
     //  灰着被点一下时说清为什么（顶栏按钮不吃点击，不给这一句就成了「点了没反应」）
-    val blocked =
-        when {
-            sorting -> I18n.get(Strings.COMMAND_RESET_SORTING)
-            else -> I18n.get(Strings.COMMAND_RESET_EMPTY)
-        }
+    val blocked = I18n.get(Strings.COMMAND_RESET_EMPTY)
     //  顶栏按钮不给图标上色 ⇒ 禁用态得自己给：取全项目那一份（启用 / 禁用两档 + 统一过渡）
     val resetTint by rememberRowIconColor(enabled = canReset, label = "CommandResetIcon")
     DisabledHint(if (canReset) null else blocked) {

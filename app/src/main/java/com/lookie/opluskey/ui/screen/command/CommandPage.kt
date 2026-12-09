@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.Dp
 import com.lookie.opluskey.command.action.shell.RootGrant
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
-import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
@@ -84,8 +83,6 @@ internal fun SettingsPage.CommandPage(
     ui: CommandUiState,
     tick: () -> Unit,
 ) {
-    // 排序态（只可能出现在「多条命令」这一页）：表单与列表一律禁用，底部工具条滑出隐藏。
-    val sorting = commandDraft.stepEditing
     //  这一页绑的是**它自己**那份表单（`formOf(kind)`），不是 `draft.*` 那条按 `draft.kind` 走的捷径：
     //  `draft.kind` 是 pager 停在哪一页的镜像，翻页过渡期镜像已经指向新页、旧页还在画 ——
     //  按镜像绑的话，过渡期敲进旧页输入框的字会写进**另一份**表单（新页那一条命令里凭空多出几个字）。
@@ -109,8 +106,6 @@ internal fun SettingsPage.CommandPage(
         overlays.fullscreen = true
     }
 
-    //  排序那颗 FAB 只在**有步骤可排**时出现：列表空着没什么可排的，摆一颗「调整顺序」只是噪音。
-    //  但排序态里即使把步骤删空也要留着 —— 那时工具条是隐藏的，它是**唯一的出口**，藏了就出不来。
     Box(Modifier.fillMaxSize()) {
         PageScrollColumn(scrollBehavior = scroll.behavior, state = scroll.state) {
             // 顶栏叠在内容上，顶部这块要自己让出来；再把类型选择器固定带（`tabBlockDp`）一起让出。
@@ -130,31 +125,30 @@ internal fun SettingsPage.CommandPage(
             // 输入项用 COUI 的「卡片输入」形态（[IconInputView]）：一个输入项一张卡、无边框，
             // 行首图标会把标题与输入框一起挤开 —— 库的 `InputView` 做不到，所以自己拼。
             // 抽成独立的 composable 是为了把 `form.name` 的读取关在里面（见它的注释）。
-            CommandNameField(form, enabled = !sorting)
+            CommandNameField(form, enabled = true)
 
             // 单条命令的那几栏 —— 与「名称」同一套卡片输入；多条命令走下面那张「步骤」卡。
             if (kind == CommandKind.SINGLE) {
                 CommandDetailTitle(
                     length = form.single.length,
-                    sorting = sorting,
                     anchor = detailAnchor,
                     onFullscreen = openFullscreen,
                     onMenu = { overlays.detailMenu = true },
                 )
-                SingleCommandField(ui, scroll, form, enabled = !sorting)
+                SingleCommandField(ui, scroll, form, enabled = true)
                 //  「可用变量」紧跟在正文后面：这一档说的是「正文里能写什么值」（系统场景那几档状态），
                 //  与下面「支持的命令格式」是一对 —— 那边讲「以什么开头」，这边讲「中间能插什么」。
                 //  页面上只有一行入口、点开是一层菜单（见 `CommandVarsCard`）：十一行常驻会把
                 //  正文到「命令设置」之间撑得很长。
-                CommandVarsCard(form, ui, enabled = !sorting)
+                CommandVarsCard(form, ui, enabled = true)
                 //  「图标」只在正文是 `fluid:` 时出现（那一档决定胶囊左边画什么）：
                 //  点开是网格选择器，选中即渲染成 png 落盘，命令里只记图标 id。
-                CommandFluidIconCard(form, enabled = !sorting)
+                CommandFluidIconCard(form, enabled = true)
                 //  「命令设置」对单条只说一件事：这条命令**以什么身份**跑 —— 以 root、还是经
                 //  Shizuku（见 `ExecSwitchCard`）。它是**每条命令自己的**开关（存在命令上、随命令
                 //  一起落盘），并且**只在正文是 `shell:` 时出现** —— 那一行的小标题与卡片一起进退，
                 //  所以这里不再单独留一条。
-                ExecSwitchCard(form, enabled = !sorting)
+                ExecSwitchCard(form, enabled = true)
             }
 
             // `keyevent:` 注入同毫秒生效，而「最近任务 / 通知中心 / 控制中心」要跨四个进程、`shell:` 更
@@ -162,7 +156,7 @@ internal fun SettingsPage.CommandPage(
             //  它自己那条行标题（「命令执行间隔」）说的是**这一行是什么**，小标题说的是**这一组是什么**
             //  —— 以后这一组还会长（比如「失败后停止」），先按「命令设置」归拢。
             if (kind == CommandKind.SERIAL) {
-                CommandSettingsSection(sorting = sorting, tick = tick)
+                CommandSettingsSection(tick = tick)
             }
 
             // 「支持的命令格式」卡 —— 说的是「命令输入框里能写什么」，多条命令没有那个
@@ -179,15 +173,18 @@ internal fun SettingsPage.CommandPage(
 
             // 多条命令的步骤单独一张卡：它是一串行，塞进上面那张卡会多嵌两层内边距。
             if (kind == CommandKind.SERIAL) {
-                CommandStepListSection(anchor = listAnchor, onMenu = { overlays.listMenu = true })
+                CommandStepListSection(
+                    anchor = listAnchor,
+                    onMenu = { overlays.listMenu = true },
+                    addStepRequested = overlays.addStep,
+                    onAddStepHandled = { overlays.addStep = false },
+                )
             }
 
             //  「已保存的命令」不在这里了 —— 它是第三个页签（见 [CommandListPage]）：
             //  原先挂在两张表单的页尾、每页只列自己那一类，翻页才看得见另一半。
         }
-        //  排序态的入口在「命令列表」那条小标题的行尾（见它上面那个 `trailing`），
-        //  不再用右下角那颗 FAB —— 与「条件执行」页的场景块同一个形态。
-        CommandOverlayLayer(overlays, sorting, tick, detailAnchor, listAnchor)
+        CommandOverlayLayer(overlays, tick, detailAnchor, listAnchor)
     }
 }
 
@@ -200,7 +197,6 @@ internal fun SettingsPage.CommandPage(
 private fun SettingsPage.CommandDetailTitle(
     /** 这一条命令现在写了多少字（上限 [MAX_SINGLE_LENGTH]）。 */
     length: Int,
-    sorting: Boolean,
     anchor: PreciseClickState,
     onFullscreen: () -> Unit,
     onMenu: () -> Unit,
@@ -210,7 +206,7 @@ private fun SettingsPage.CommandDetailTitle(
         //  「点标题」这件事走 [SectionTitleClick] 那一套（与「已保存的命令」同一条）：
         //  标题自己可点，行尾那颗指示按这一档画成**全屏**（`Expand`）——
         //  它是在原地弹一层，不是跳页，所以不用跳页那颗右箭头。
-        click = if (sorting) null else SectionTitleClick.Expand(onFullscreen),
+        click = SectionTitleClick.Expand(onFullscreen),
         //  行尾那颗「更多」：与「命令列表」同一套（`MoreButton` + 一层菜单）。
         //  标题自己可点（开全屏编辑），菜单里再给一次同样的入口 + 测试命令 ——
         //  「测试」这一档只有菜单里放得下。
@@ -223,14 +219,14 @@ private fun SettingsPage.CommandDetailTitle(
                 onMenu = onMenu,
                 length = length,
                 max = MAX_SINGLE_LENGTH,
-                enabled = !sorting,
+                enabled = true,
             )
         },
     )
 }
 
 /**
- * 「命令列表」那条小标题 + 步骤卡（多条命令页）—— 行尾那颗「更多」进排序态。
+ * 「命令列表」那条小标题 + 步骤卡（多条命令页）—— 行尾那颗「更多」里有「添加命令」与「测试命令」。
  *
  *  与 [CommandDetailTitle] 同一个理由抽出来：`CommandPage` 只管「哪一栏画什么」。
  */
@@ -238,6 +234,9 @@ private fun SettingsPage.CommandDetailTitle(
 private fun SettingsPage.CommandStepListSection(
     anchor: PreciseClickState,
     onMenu: () -> Unit,
+    /** 菜单里点了「添加命令」—— 交给步骤卡那边开追加抽屉。 */
+    addStepRequested: Boolean,
+    onAddStepHandled: () -> Unit,
 ) {
     SectionTitle(
         text = I18n.get(Strings.COMMAND_LIST_TITLE),
@@ -256,7 +255,7 @@ private fun SettingsPage.CommandStepListSection(
     //  各自自带卡片、分隔线与左右 `PAGE_MARGIN`）。外面再包一层就成了「卡里还有一张卡」——
     //  观感是两层卡片、行看着一颗颗独立（真机反馈「看起来有两层 cardlist」）。
     //  加 / 删步骤的过渡仍由 `SerialSteps` 每行的 expand / shrink 驱动，不在这里。
-    SerialSteps()
+    SerialSteps(addRequest = addStepRequested, onAddRequestHandled = onAddStepHandled)
 }
 
 /**
@@ -317,7 +316,6 @@ internal fun SettingsPage.CommandListPage(
                         text = commandKindLabel(kind),
                         trailing = { TitleCounter(group.size, Command.MAX_COMMANDS) },
                     )
-                    //  这一页没有表单要禁用：排序态只属于「多条」那张表单，进这一页时已经收掉了。
                     SavedCommandsSection(saved = group, ui = ui, tick = tick, onOpen = onOpen)
                 }
             }
@@ -326,7 +324,10 @@ internal fun SettingsPage.CommandListPage(
 }
 
 /**
- * 「命令列表」那条小标题行尾那颗「更多」弹出来的菜单 —— 排序态从这里进出。
+ * 「命令列表」那条小标题行尾那颗「更多」弹出来的菜单。
+ *
+ *  旧版那个「编辑列表 / 排序态」入口已经删掉：换顺序改成在步骤行上**长按拖动**，
+ *  这里只留「添加命令」与「测试命令」。
  *
  *  与「条件执行」页的场景菜单同一种形态：一层菜单 + 一段带标题的候选
  *  （`MenuEntry.Section` 负责标题与行距，样式来源只有那一处）。
@@ -334,10 +335,10 @@ internal fun SettingsPage.CommandListPage(
 @Composable
 internal fun SettingsPage.StepListMenu(
     open: Boolean,
-    sorting: Boolean,
     anchor: PreciseClickState,
     tick: () -> Unit,
     onClose: () -> Unit,
+    onAddStep: () -> Unit,
 ) {
     PageMenu(
         entries =
@@ -347,25 +348,17 @@ internal fun SettingsPage.StepListMenu(
                         title = I18n.get(Strings.COMMAND_LIST_TITLE),
                         rows =
                             listOf(
-                                //  文案固定「编辑列表」，排序态里这一行**禁用** ——
-                                //  那种状态下要退出编辑，走右下角那颗改成了「完成」的 FAB。
                                 MenuEntry.Row(
-                                    title = I18n.get(Strings.COMMAND_STEP_SORT),
-                                    icon = PageIcons.StepReorder,
-                                    //  列表空着 / 编辑中 ⇒ 禁用；`disabledHint` 是**这一行自己**的限制，
+                                    title = I18n.get(Strings.COMMAND_ADD),
+                                    icon = PageIcons.StepAdd,
+                                    //  满员 ⇒ 点不动；`disabledHint` 是**这一行自己**的限制，
                                     //  不填就会掉到整页那句「系统侧还是旧版」上
-                                    enabled = !sorting && commandDraft.draft.steps.isNotEmpty(),
-                                    disabledHint =
-                                        if (sorting) {
-                                            I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED)
-                                        } else {
-                                            I18n.get(Strings.COMMAND_NEED_STEP)
-                                        },
+                                    enabled = commandDraft.draft.steps.size < Command.MAX_STEPS,
+                                    disabledHint = I18n.format(Strings.TOAST_COMMAND_STEP_FULL, Command.MAX_STEPS),
                                 ) {
                                     onClose()
                                     tick()
-                                    commandDraft.stepEditing = !sorting
-                                    XLog.w(if (sorting) "多条命令：退出排序态" else "多条命令：进入排序态")
+                                    onAddStep()
                                 },
                                 MenuEntry.Row(
                                     title = I18n.get(Strings.COMMAND_TEST_BUTTON),
@@ -392,12 +385,10 @@ internal fun SettingsPage.StepListMenu(
  * 「测试命令」那一行的可用判据 —— 两个菜单（「命令列表」与「命令详情」）共用这一处。
  *
  *  测试跑的是**眼前这份草稿**（`testCommand(draftCommand())`，见 `draftCommand`）：草稿没保存也能测，
- *  所以判据只剩「有没有东西可测」—— 单条要写了正文、多条要至少一步；排序态下整页控件都停着，
- *  也一并排掉。
+ *  所以判据只剩「有没有东西可测」—— 单条要写了正文、多条要至少一步。
  */
 private val SettingsPage.commandTestable: Boolean
     get() {
-        if (commandDraft.stepEditing) return false
         val draft = commandDraft.draft
         return when (draft.kind) {
             CommandKind.SINGLE -> draft.single.isNotBlank()
@@ -408,9 +399,7 @@ private val SettingsPage.commandTestable: Boolean
 /** 灰着时那句「为什么」—— 与 [commandTestable] 同源，别让两处各写一份条件。 */
 private val SettingsPage.commandTestHint: String
     get() =
-        if (commandDraft.stepEditing) {
-            I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED)
-        } else if (commandDraft.draft.kind == CommandKind.SERIAL) {
+        if (commandDraft.draft.kind == CommandKind.SERIAL) {
             I18n.get(Strings.COMMAND_NEED_STEP)
         } else {
             I18n.get(Strings.COMMAND_PAYLOAD_INCOMPLETE)
@@ -441,9 +430,6 @@ internal fun SettingsPage.DetailMenu(
                                 MenuEntry.Row(
                                     title = I18n.get(Strings.COMMAND_FULLSCREEN_EDIT),
                                     icon = PageIcons.CommandEdit,
-                                    enabled = !commandDraft.stepEditing,
-                                    disabledHint =
-                                        I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED),
                                 ) {
                                     onClose()
                                     tick()
@@ -475,27 +461,14 @@ internal fun SettingsPage.DetailMenu(
  *
  *  **步骤不足两步时整块禁用**：间隔是两条命令之间的那一段，没有下一步可等时这一根没有意义
  *  （门槛与保存同一处：`Command.MIN_STEPS`，见 `payloadBlockedReason`）。
- *  编辑列表（排序态）时它同样整块禁用，且禁用态那句话要换成本页的：页面那条
- *  （`disabledClickReason`）讲的是宿主 / 旧版（给「模块没生效」用的），
- *  与「正在编辑列表」「还没加够步骤」完全不是一回事。
- *
  */
 @Composable
-private fun SettingsPage.CommandSettingsSection(
-    sorting: Boolean,
-    tick: () -> Unit,
-) {
+private fun SettingsPage.CommandSettingsSection(tick: () -> Unit) {
     SectionTitle(I18n.get(Strings.COMMAND_SETTINGS_TITLE))
     val enoughSteps = commandDraft.draft.serialForm.steps.size >= Command.MIN_STEPS
-    if (sorting || !enoughSteps) {
-        //  整块共用一句原因 —— 投递与槽位都在 `DisabledHint` 里；排序态优先说「编辑中」
-        DisabledHint(
-            if (sorting) {
-                I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED)
-            } else {
-                I18n.get(Strings.COMMAND_NEED_TWO_STEPS)
-            },
-        ) {
+    if (!enoughSteps) {
+        //  整块共用一句原因 —— 投递与槽位都在 `DisabledHint` 里
+        DisabledHint(I18n.get(Strings.COMMAND_NEED_TWO_STEPS)) {
             StepDelayCard(tick, enabled = false)
         }
     } else {
@@ -590,7 +563,6 @@ private fun SettingsPage.ExecSwitchCard(
                         //  存的是「要 root」，**显示**还要看这次探到的结果（见上面那段 `LaunchedEffect`）：
                         //  撤了 root 的命令不该还亮着一颗勾。
                         checked = form.root && rootGranted,
-                        // 排序态下整页控件禁用（见 `CommandDraftState.stepEditing`）
                         enabled = enabled && !pendingRoot,
                         onCheckedChange = { on ->
                             if (!on) {
@@ -699,7 +671,6 @@ private fun SettingsPage.SingleCommandField(
             //  红字走输入框那一格（库的 `errorMessage`）：格式提示已并进「支持的命令格式」卡，
             //  输入框底下不再单独画提示，红字就回到库那套。
             errorMessage = singleFormatError(raw),
-            // 排序态下整页控件禁用（见 `CommandDraftState.stepEditing`）
             enabled = enabled,
             // **不再挂 `focusRequester`**：这一栏没有「从别处被叫来打字」的场景了（见函数头）。
             // 也不挂 `caretToEndOnFirstFocus`：用户自己点进来时，光标该落在点的地方。
@@ -755,7 +726,6 @@ private fun SettingsPage.StepDelayCard(
                                 //  于是拖动序列就是 100 / 150 / … / 1500
                                 step = 10,
                                 dragStep = 50,
-                                // 排序态下整页控件禁用（见 `CommandDraftState.stepEditing`）
                                 enabled = enabled,
                             ),
                     ) { v ->
@@ -800,21 +770,27 @@ internal class CommandPageOverlays {
     /** 「命令详情」小标题行尾那颗「更多」：菜单里是「全屏编辑 / 测试命令」。 */
     var detailMenu by mutableStateOf(false)
 
-    /** 「命令列表」小标题行尾那颗「更多」：排序态从菜单里进出。 */
+    /** 「命令列表」小标题行尾那颗「更多」弹出来的菜单。 */
     var listMenu by mutableStateOf(false)
+
+    /**
+     * 「添加命令」的跨页请求：菜单点下之后由步骤卡那一侧消费并复位。
+     *
+     *  用「一次性请求位」而不是直接在下标里开抽屉：菜单与步骤卡不在同一个组合里，
+     *  而这个位住在页面级、切 tab 不会丢；不复位的话，切回来那一次重新组合会把抽屉又弹一遍。
+     */
+    var addStep by mutableStateOf(false)
 }
 
 /**
  * 把这三层摆进页面那一层 `Box` —— 那边只留「哪一栏画什么」，开关与回调在这里对齐。
  *
  * @param overlays 三层浮层的开合位（本页 `remember` 的那一份）
- * @param sorting 排序态：两个菜单都跟着禁用（排序时进不去另一层菜单）
  * @param detailAnchor / @param listAnchor 两颗「更多」的锚点，浮层弹在按下的那一点
  */
 @Composable
 internal fun SettingsPage.CommandOverlayLayer(
     overlays: CommandPageOverlays,
-    sorting: Boolean,
     tick: () -> Unit,
     detailAnchor: PreciseClickState,
     listAnchor: PreciseClickState,
@@ -843,9 +819,9 @@ internal fun SettingsPage.CommandOverlayLayer(
     )
     StepListMenu(
         open = overlays.listMenu,
-        sorting = sorting,
         anchor = listAnchor,
         tick = tick,
         onClose = { overlays.listMenu = false },
+        onAddStep = { overlays.addStep = true },
     )
 }

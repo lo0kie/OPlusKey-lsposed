@@ -321,7 +321,7 @@ private fun SettingsPage.profileManageRows(
             }
         },
         MenuEntry.Row(
-            title = I18n.get(Strings.PROFILE_RENAME),
+            title = I18n.get(Strings.COMMON_COMMANDS_RENAME),
             //  与「重命名按键」「常用命令改名」同一颗（全项目所有改名共用一个记号）
             icon = PageIcons.MenuRename,
             //  默认配置的名字空着就是它的身份（见 `Config.isDefaultProfile`）：改了名之后

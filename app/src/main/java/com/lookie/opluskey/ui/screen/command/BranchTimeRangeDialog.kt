@@ -207,7 +207,7 @@ internal class BranchMenuState {
     /** 行尾「更多」菜单在说第几条；`-1` = 没开。 */
     var menuAt by mutableIntStateOf(-1)
 
-    /** 「删除」确认窗在问第几条；`-1` = 没在问（关着）。 */
+    /** 「删除整块」确认窗在问第几条；`-1` = 关着。 */
     var deleteAt by mutableIntStateOf(-1)
 
     /**
@@ -221,8 +221,9 @@ internal class BranchMenuState {
     /**
      * 正在**播退场**的那一条；`-1` = 没有。
      *
-     *  删除是「先播收缩、再动数据」：确认之后这一位先指过去，行从满高收到 0（[STEP_ROW_EXIT_MS] 左右），
-     *  播完才真的从草稿里删。反过来的话行会在同帧消失，用户只看到「上面一行跳上来」。
+     *  删除确认之后直接写盘（见 [deleteScene]），这里先指过去，行从满高收到 0
+     *  （[STEP_ROW_EXIT_MS] 左右）；写盘在前，草稿已经是新表，`BranchCards` 靠 `shownRules`
+     *  快照把这一行留到动画播完。反过来的话行会在同帧消失，用户只看到「上面一行跳上来」。
      */
     var deletingAt by mutableIntStateOf(-1)
 
@@ -257,6 +258,21 @@ internal class BranchMenuState {
     var timeCondIndex by mutableIntStateOf(-1)
 
     /**
+     * 电量阈值窗在给哪一条挑阈值 —— 与 [timeAt] 同一套取值
+     * （[AppPickerState.NOT_FOR_BRANCH] = 关着）。
+     */
+    var batteryAt by mutableIntStateOf(AppPickerState.NOT_FOR_BRANCH)
+
+    /** 电量窗要落到的**那一块里的第几条条件** —— 与 [timeCondIndex] 同一套取值。 */
+    var batteryCondIndex by mutableIntStateOf(-1)
+
+    /**
+     * 电量窗在配哪个方向（`BatteryThreshold.wire` 里 `below` / `above` 那一段）——
+     * 二级菜单选完方向就记在这里，数值窗只等那个百分比。
+     */
+    var batteryDirection by mutableStateOf("")
+
+    /**
      * 删除**一条条件**的确认窗在问「哪一行的第几条」；`null` = 关着。
      *
      *  为什么不像删整行那样用两个 `Int`（`-1` 当关着）：行号与条号各自都可以是 `-1`（新加一行是
@@ -278,7 +294,7 @@ internal class BranchMenuState {
      *
      *  新插的行要先以「不可见」组合一帧、再显出来，否则 `AnimatedVisibility` 首帧就可见、
      *  不会播进场（与 `BranchRow` 里 `MutableTransitionState(!spec.fresh)` 同一个道理）。
-     *  播完不清：留着它让那一行停在「可见」态，下一次插入自然覆盖。
+     *  播完由 `rememberFreshRow` 清掉：不清的话页面一重建，这一行会再播一遍进场。
      */
     var freshCond: CondRef? by mutableStateOf(null)
 

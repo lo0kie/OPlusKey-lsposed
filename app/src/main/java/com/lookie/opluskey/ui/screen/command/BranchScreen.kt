@@ -157,7 +157,7 @@ private fun SettingsPage.BranchSaveFab() {
     ) {
         PageFabIcon(
             PageIcons.Confirm,
-            contentDescription = I18n.get(Strings.COMMON_CONFIRM),
+            contentDescription = I18n.get(Strings.DIALOG_CONFIRM),
         )
     }
 }
@@ -192,6 +192,8 @@ private fun SettingsPage.reloadBranchDraft() {
  *
  *  为什么中间那颗菜单不当场删：这一页里「上移 / 下移」都能原样挪回来，只有删除是不可逆的，
  *  而那颗三点离右列（换动作）只隔几个 dp —— 点歪一下整块就没了。确认窗是这条路上唯一一道闸。
+ *
+ *  确认之后直接写盘（见 [deleteScene]）：不再要求回这一页点右下角 FAB。
  */
 @Composable
 internal fun SettingsPage.BranchDeleteDialog(menus: BranchMenuState) {
@@ -203,10 +205,10 @@ internal fun SettingsPage.BranchDeleteDialog(menus: BranchMenuState) {
         action = I18n.get(Strings.COMMON_DELETE),
         onDismiss = { menus.deleteAt = -1 },
         onConfirm = {
-            // 只**标出来**，不在这里删：行要先播完收缩（见 [BranchMenuState.deletingAt]），
-            // 数据由 `BranchCards` 那个 effect 在动画结束时才移除。
             menus.deleteAt = -1
-            menus.deletingAt = at
+            //  确认即落盘：只有写失败才留在原位可重试；草稿里删掉的那一块同样播退场
+            //  （见 [BranchDeleteEffect]）。
+            if (deleteScene(at) != SceneBlockSave.Failed) menus.deletingAt = at
         },
     )
 }
@@ -218,11 +220,10 @@ internal fun SettingsPage.BranchDeleteDialog(menus: BranchMenuState) {
  *  （删除是它不见了），而两行在菜单里挨着 —— 标题（停用 / 删除）与动作项两处把它分开。
  *  **不另写正文**：「将不再生效」只是把标题又说了一遍。
  *
- *  **启用不走这里**（那是把它开回来，没有可失去的东西）：菜单里直接改草稿，
+ *  **启用不走这里**（那是把它开回来，没有可失去的东西）：菜单里直接写盘，
  *  与「按键绑定」「组合键编辑」那两处同一条规矩。
  *
- *  与删除的另一个区别：删除是**立即动数据**的（配合行的收缩动画），这里是**只改草稿**，
- *  还要再点右下角那颗「确认」才落盘 —— 这一页所有改动都是这个规矩（见 `BranchSaveFab`）。
+ *  与删除的另一个区别：删除确认后直接写盘（见 [deleteScene]），这里也一样；这一页其余改动仍等 FAB。
  */
 @Composable
 internal fun SettingsPage.BranchToggleDialog(
@@ -241,9 +242,7 @@ internal fun SettingsPage.BranchToggleDialog(
             menus.toggleAt = -1
             //  按下标去改是安全的：窗开着的这段里加不了也删不了另一块（菜单都收着），
             //  仍核一次「要改的还是不是它」—— 宁可不改，不能错改。
-            draft.scenes.getOrNull(at)?.let { target ->
-                draft.update(at, target.copy(enabled = false))
-            }
+            if (draft.scenes.getOrNull(at) != null) toggleSceneEnabled(at, false)
         },
     )
 }
@@ -251,10 +250,9 @@ internal fun SettingsPage.BranchToggleDialog(
 /**
  * 「删掉一块里的**一条**条件」的确认窗（触发点在条件菜单的「删除」那一行）。
  *
- *  与 [BranchDeleteDialog] 分开：那个删的是**整块场景**（连它的三档动作一起消失、下面一行往上顶），
+ *  与专门的「删一块条件」确认窗分开：那个删的是**整块场景**，现在确认后直接写盘、不用再点 FAB；
  *  这个只摘掉一块里的一条 —— 后果差得远，标题不能共用一套说法。
- *  这一支**不另写正文**：摘掉一条之后没有第二种后果可说，「只删这一条」只是把标题重复一遍
- *  （整块那个要写，因为「动作也一起删」是标题说不出来的）。
+ *  这一支**不另写正文**：摘掉一条之后没有第二种后果可说，「只删这一条」只是把标题重复一遍。
  */
 @Composable
 internal fun SettingsPage.BranchConditionDeleteDialog(menus: BranchMenuState) {
@@ -360,7 +358,7 @@ internal fun SettingsPage.branchRulesBlockedReason(): String? {
     val scenes = branchDraftNow().scenes
     return when {
         scenes.any { !it.isReady } -> {
-            I18n.get(Strings.COMMAND_BRANCH_NEED_CONDITION)
+            I18n.get(Strings.COMMAND_BRANCH_CONDITION_PENDING)
         }
 
         //  时间区间两两不许重叠 —— 选的时候已经拦过一次，这里兜手改 / 导入来的配置：
@@ -512,6 +510,7 @@ internal fun SettingsPage.writeBranchCondition(
         //   · 这一趟明确指了槽位（从「条件 2」那一行进来的）⇒ 换那一条；
         //   · 没指（「再加一条条件」进来的）⇒ 这块**已经有「前台应用」那一条**就换它
         //     （那一条自己就能多选 `包1||包2`，两行只是把同一件事写成两处），**否则追加**一条。
+        //   · 槽位是还没配完的占位（从「添加条件」起手的那一行）⇒ 写回时按种类归位，不留在表尾。
         //  旧写法是 `appConditionIndex.coerceAtLeast(0)`，那块没有前台应用时会把**第 0 条**
         //  （可能是「屏幕状态」）替换掉 —— 用户点「再加一条条件」却丢了一条老条件。
         val explicit = picker.branchConditionIndex
@@ -521,10 +520,7 @@ internal fun SettingsPage.writeBranchCondition(
                 old.appConditionIndex(picker.branchKind) >= 0 -> old.appConditionIndex(picker.branchKind)
                 else -> -1
             }
-        branchDraftNow().update(
-            index,
-            if (slot >= 0) old.replacingCondition(slot, condition) else old.addingCondition(condition),
-        )
+        branchDraftNow().update(index, old.placingCondition(slot, condition).first)
     }
     picker.clearTarget()
     popBackStack()

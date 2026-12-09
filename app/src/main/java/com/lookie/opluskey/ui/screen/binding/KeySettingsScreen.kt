@@ -616,7 +616,8 @@ private fun ownSwitchNotice(
             switchNotice(I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE), values.stepNotice)
         }
 
-        OwnField.STRENGTH, OwnField.TEMPLATE -> {
+        //  「振动方式」是选择器那一类：按下即改、屏幕上已经能看到结果，不给回执。
+        OwnField.STRENGTH, OwnField.PATTERN, OwnField.TEMPLATE -> {
             null
         }
     }

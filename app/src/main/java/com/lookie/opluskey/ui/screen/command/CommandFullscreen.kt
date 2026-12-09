@@ -466,11 +466,96 @@ internal fun SettingsPage.saveSceneBlock(at: Int): SceneBlockSave {
     }
 }
 
+/**
+ * 停用 / 启用**一块场景** —— 菜单与确认窗的唯一落盘点，**直接写盘**，不等右下角那颗「确认」。
+ *
+ *  与 [saveSceneBlock] 同一条做法：只把这一块的 `enabled` 合进配置那一格，条件与动作原样取配置
+ *  那份 —— 这一页上**别的**未确认改动（包括同一块的条件）仍留在草稿里，不会被这一下顺手落盘。
+ *
+ *  新加的块还没有配置槽位、或配置在别处变过时写不了单块：改成只动草稿，等整表写回
+ *  （与 [saveSceneBlock] 的 [SceneBlockSave.DraftOnly] 同一档）。
+ */
+internal fun SettingsPage.setSceneEnabled(
+    at: Int,
+    enabled: Boolean,
+): SceneBlockSave {
+    val draft = branchDraftNow()
+    val block = draft.scenes.getOrNull(at) ?: return SceneBlockSave.DraftOnly
+    val base = scenesNowOf(configState.config.value, branchDraft.comboId, branchKeyNow())
+    val write = enabledWrite(base, draft.slotOf(at), draft.loadedAt(draft.slotOf(at)), enabled)
+    if (write == null) {
+        //  写不了盘也得让开关行当场翻过去：草稿才是界面读的那一份，上一页那颗「确认」会写它
+        draft.update(at, block.copy(enabled = enabled))
+        XLog.w("系统场景：第 ${at + 1} 块没有可写的配置槽位，停用位只留在草稿里")
+        return SceneBlockSave.DraftOnly
+    }
+    if (writeScenes(write.scenes) == CommandsSave.Failed) return SceneBlockSave.Failed
+    draft.update(at, block.copy(enabled = enabled))
+    //  快照换成写下去的那一块：条件 / 动作若还有未确认改动，这一块仍是脏的
+    draft.noteBlockSaved(at, write.block)
+    XLog.w("系统场景：第 ${at + 1} 块已${if (enabled) "启用" else "停用"}")
+    return SceneBlockSave.Saved
+}
+
+/**
+ * 删除**一块场景** —— 确认窗里点「删除」后的唯一落盘点，**直接写盘**，不等右下角那颗「确认」。
+ *
+ *  与 [setSceneEnabled] 同一条做法：只把这一块从配置那份表里摘掉，别的未确认改动（别块的条件）
+ *  仍留在草稿里 —— 写成之后草稿整表 `rebase` 到写下去的那张表，槽位与快照一起对齐。
+ *
+ *  新加的块还没有配置槽位、或配置在别处变过时写不了单块：只动草稿，等整表写回
+ *  （与 [saveSceneBlock] 的 [SceneBlockSave.DraftOnly] 同一档）。
+ */
+internal fun SettingsPage.deleteScene(at: Int): SceneBlockSave {
+    val draft = branchDraftNow()
+    val base = scenesNowOf(configState.config.value, branchDraft.comboId, branchKeyNow())
+    val slot = draft.slotOf(at)
+    if (base == null || slot == null || base.getOrNull(slot) != draft.loadedAt(slot)) {
+        //  这块还没落过盘（新加的）/ 配置在别处变过：删掉的只是草稿里那一行
+        draft.remove(at)
+        XLog.w("系统场景：第 ${at + 1} 块没有可写的配置槽位，删除只留在草稿里")
+        return SceneBlockSave.DraftOnly
+    }
+    val next = base.toMutableList().also { it.removeAt(slot) }
+    if (writeScenes(next) == CommandsSave.Failed) return SceneBlockSave.Failed
+    draft.rebase(next)
+    XLog.w("系统场景：第 ${at + 1} 块已删除")
+    return SceneBlockSave.Saved
+}
+
 /** 单块写回要落下去的那一份：写进配置的那一块 + 换掉这一格之后的整表。 */
 private class BlockWrite(
     val block: SceneRule,
     val scenes: List<SceneRule>,
 )
+
+/**
+ * 单块写回的两道闸 —— 槽位在、配置那一格还是载入时那一块。
+ *
+ *  过不去答 `null`：这一块写不了单块（新加的块 / 配置在别处变过），只能等整表写回。
+ */
+private fun writableSlot(
+    base: List<SceneRule>?,
+    slot: Int?,
+    loaded: SceneRule?,
+): Pair<List<SceneRule>, Int>? {
+    if (slot == null || base == null) return null
+    if (slot !in base.indices) return null
+    if (base[slot] != loaded) return null
+    return base to slot
+}
+
+/** 「只换这一块的停用位」要落下去的那一份 —— 与 [blockWrite] 同一道闸。 */
+private fun enabledWrite(
+    base: List<SceneRule>?,
+    slot: Int?,
+    loaded: SceneRule?,
+    enabled: Boolean,
+): BlockWrite? {
+    val (table, index) = writableSlot(base, slot, loaded) ?: return null
+    val written = table[index].copy(enabled = enabled)
+    return BlockWrite(written, table.toMutableList().also { it[index] = written })
+}
 
 /**
  * 算出「配置里那一格 + 草稿里那一块的动作那几格」—— [saveSceneBlock] 说的两道闸过不去就答 `null`。
@@ -483,15 +568,15 @@ private fun blockWrite(
     loaded: SceneRule?,
     block: SceneRule,
 ): BlockWrite? {
-    if (slot == null || base == null) return null
-    if (slot !in base.indices) return null
-    val old = base[slot]
-    if (old != loaded) return null
+    val (table, index) = writableSlot(base, slot, loaded) ?: return null
+    val old = table[index]
     //  这一页的东西：各档动作 + **两族松手**（长按的 `release*` 与「单击后长按」的 `chainRelease*`）
-    //  + 它们共用的「沿用按下时的场景」；`conditions` / `enabled` 归上一页，原样留着。
+    //  + 它们共用的「沿用按下时的场景」+ 卡顶那颗「整键交还系统」；
+    //  `conditions` / `enabled` 归上一页，原样留着。
     //
     //  `chainRelease*` 原先漏在这里：那一页能编它、草稿里也改了，写回时却没带上 ——
     //  点「确认」之后那一档悄悄回到旧值。松手沿用那一格同理，一并写。
+    //  `handBack` 是动作卡顶部的开关，漏了它同样会在「确认」之后悄悄弹回旧值。
     val written =
         old.copy(
             actions = block.actions,
@@ -499,6 +584,7 @@ private fun blockWrite(
             release = block.release,
             chainReleaseOn = block.chainReleaseOn,
             chainRelease = block.chainRelease,
+            handBack = block.handBack,
         )
-    return BlockWrite(written, base.toMutableList().also { it[slot] = written })
+    return BlockWrite(written, table.toMutableList().also { it[index] = written })
 }

@@ -117,7 +117,7 @@ private fun SettingsPage.LeaveListEditDialog() {
         show = CommandListEditState.confirmLeaveEdit,
         title = I18n.get(Strings.COMMAND_LEAVE_EDIT_TITLE),
         summary = I18n.format(Strings.COMMAND_LEAVE_EDIT_BODY, CommandListEditState.count),
-        action = I18n.get(Strings.COMMON_CONFIRM),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         onDismiss = { CommandListEditState.confirmLeaveEdit = false },
         onConfirm = {

@@ -2,9 +2,13 @@ package com.lookie.opluskey.ui.row
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,31 +16,45 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.lookie.opluskey.ui.feedback.DisabledHint
 import com.lookie.opluskey.ui.feedback.LocalTick
 import com.lookie.opluskey.ui.kit.rememberRowIconColor
@@ -52,6 +70,7 @@ import com.lookie.opluskey.ui.model.theme.EASING_EMPHASIZED_DECEL
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER_MS
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT
+import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
 import com.lookie.opluskey.ui.style.AnimatedColumn
 import com.lookie.opluskey.ui.style.AppDivider
 import com.lookie.opluskey.ui.style.AppHeavyDivider
@@ -71,6 +90,8 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.cardListPositionOf
 import io.github.suqi8.coui.kmp.squircle.addSquircleRect
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // 设置页那种「一张卡里一列行」的列表 —— 项目自己的一份实现（`CardRow` 是行，`CardList` 是那张卡）。
 //
@@ -265,6 +286,43 @@ internal sealed interface CardRow {
     ) : CardRow
 }
 
+/** 跨过一行时，那一排让开 / 归位的时长。 */
+private const val REORDER_SHIFT_MS = 150
+
+/** 松手后被拖行从手指位置滑进落点槽位的时长（滑完才换数据）。 */
+private const val REORDER_SETTLE_MS = 160
+
+/**
+ * 可拖的卡里所有行统一的最小高度。
+ *
+ *  COUI 的首 / 尾行把最小高度再抬 2dp（`CardListPosition` 的 `HeadOrTailPadding`，组件文档写的是
+ *  「首 / 尾行有圆角边缘上 2dp 的首 / 尾内边距」），行高于是随位置变。拖动期间行不换位、量到的
+ *  高度是稳定的；但**落账那一帧**数据换序、行换到新槽位，落进首 / 尾的行会矮 / 高 2dp，与
+ *  拖动时摆好的位置差一截。可拖的卡里把最小高度统一抬到「最小高度 + 2dp」，首 / 尾那一档就
+ *  落在同一档里，换序前后行高一致。
+ */
+private val REORDER_ROW_MIN_HEIGHT = BasicComponentDefaults.MinHeight + 2.dp
+
+/**
+ * 长按拖动排序（可选）—— 给了它，[CardList] 的行就能长按拖动换顺序。
+ *
+ *  只加在「整张卡的行可以换顺序」的地方（多条命令的步骤、系统场景的条件行）；其余卡片不传，
+ *  走的还是原来那条 `Column` 直排，零行为变化。
+ *
+ * @param onSettle 把第 from 行挪到第 to 行 —— 调用方**必须同步改数据顺序**。调用时机是松手后的
+ *  收尾动画播完那一刻：被拖行已经滑到落点槽位上，这里换数据正好和它当前位置重合
+ * @param enabled `false` = 这一帧不许起拖（行正在退场 / 页面只读）
+ * @param onMove 跨过相邻一行时回调（留作振动之类的反馈）
+ * @param fixedTail 末尾这几行**不参与拖动**（如条件卡末尾的「添加场景」）：它们仍在同一张卡里、
+ *   排在可拖区之后。`rows.size - fixedTail` 才是可以换顺序的那一段。
+ */
+internal class CardListReorder(
+    val onSettle: (fromIndex: Int, toIndex: Int) -> Unit,
+    val enabled: Boolean = true,
+    val onMove: () -> Unit = {},
+    val fixedTail: Int = 0,
+)
+
 /**
  * 一列行组成的卡片。
  *
@@ -285,11 +343,15 @@ internal fun CardList(
      *  否则面与卡片同色，卡的边界就没了。加到哪一档由调用点按自己的底色定，这里不预设。
      */
     colors: CardColors? = null,
+    /** 长按拖动排序；`null` = 这张卡的行顺序固定。 */
+    reorder: CardListReorder? = null,
 ) {
+    //  卡片底色只算一次：拖起来的那一行要拿它当自己的底，否则跟手时和下面的行叠字。
+    val cardColors = colors ?: CardDefaults.defaultColors()
     Card(
         modifier = modifier.fillMaxWidth().padding(horizontal = margin),
         cornerRadius = CARD_CORNER,
-        colors = colors ?: CardDefaults.defaultColors(),
+        colors = cardColors,
     ) {
         //  **行序按「这一行此刻还在（或正赶来）」算** —— 既不是 `rows.size`，也不是 `visible`
         //  一变就让位。两个边界各自对应一种真机上能看出来的毛病：
@@ -328,60 +390,376 @@ internal fun CardList(
         val hasIconColumn = rows.any { it.drawsStartIcon(reduceIcons) }
         val positionOf =
             shown.withIndex().associate { (order, index) -> index to cardListPositionOf(order, shown.size) }
-        rows.forEachIndexed { index, row ->
-            //  已经彻底藏好、但这一帧还挂在组合里的行（退场刚播完那一刻）取
-            //  [CardListPosition.Middle]：它一高都没有，也不该再去争首 / 末那一档内缩。
-            val position = positionOf[index] ?: CardListPosition.Middle
-            // 分隔线与行本身一起进出场（见各行的 `visible`）—— 所以它们必须同在一个块里
-            val block: @Composable ColumnScope.() -> Unit = {
-                // 首行之上不画线；其余每一行之前一条（左端从**标题最左处**起，右端与卡片内边距对齐）。
-                //  颜色与粗细不在这里定 —— 全项目只有 `ui/style/Dividers.kt` 那一处（[AppDivider]）。
-                //  这一行自己要求「加深带」时换成通栏那一档（[AppHeavyDivider]）。
-                //
-                //  **「首行」按此刻**还在场的**那几行算**（`shown`），不是按物理位次 `index`：
-                //  上面那些行藏起来之后，这一行就是卡片的第一行，再给它画一条线，卡片顶上会多出
-                //  一根悬空的细线（真机上「按住组合 → 独立设置」里那根「首键按住时长」就是这样 ——
-                //  它前面的「按键之间的等待」只对等窗口那一档出现）。
-                if (index in shown && index != shown.firstOrNull()) {
-                    if (row.wantsHeavyDivider) {
-                        AppHeavyDivider()
-                    } else {
-                        AppDivider(
-                            Modifier.padding(
-                                start = if (hasIconColumn) ROW_TITLE_INSET else DividerDefaults.CardInset,
-                                end = DividerDefaults.CardInset,
-                            ),
+        if (reorder == null) {
+            rows.forEachIndexed { index, row ->
+                CardListDivider(row = row, index = index, shown = shown, hasIconColumn = hasIconColumn)
+                CardListRow(
+                    row = row,
+                    //  已经彻底藏好、但这一帧还挂在组合里的行（退场刚播完那一刻）取
+                    //  [CardListPosition.Middle]：它一高都没有，也不该再去争首 / 末那一档内缩。
+                    position = positionOf[index] ?: CardListPosition.Middle,
+                    state = states[index],
+                )
+            }
+        } else {
+            //  长按整行起拖，落点与让位自己算 —— 不用第三方拖动库。
+            //
+            //  为什么自己写：库按「行尺寸 + 行距」算让位位移，前提是每行等高；而这里的行高
+            //  随内容变（一行 / 两行标题），首 / 尾行还会多 2dp 最小高度（COUI 的
+            //  `CardListPosition`）。行高只要不一致，换序后的落点就与库算的差一截，松手才归位。
+            //  自己实现直接量**每一行的真实槽位顶边与高度**，按它们算落点、让位与收尾位移。
+            //
+            //  几何：行在布局里的位置不随拖动变（位移画在 `graphicsLayer` 上），所以
+            //  `onGloballyPositioned` 记下的槽位顶边 / 高度在拖动期间是稳定的。
+            //
+            //  手法：被拖行**跟手指走**（位移 = 手指位置 - 起手位置），其余行走让位动画；
+            //  松手后它先滑到落点槽位，滑完那一帧才换数据 —— 换数据时它已经在最终位置上。
+            //
+            //  分隔线仍是卡片的（见 `CardListDivider`）：行位移、线不动。
+            //
+            //  末尾的固定行（`fixedTail`）不进可拖区：它们画在后面，不跟着位移，
+            //  也不会被拖起来 —— 例如条件卡末尾那颗「添加场景」。
+            val movableCount = (rows.size - reorder.fixedTail).coerceIn(0, rows.size)
+            val slotTops = remember { mutableMapOf<Int, Int>() }
+            val slotHeights = remember { mutableMapOf<Int, Int>() }
+
+            var draggedIndex by remember { mutableStateOf<Int?>(null) }
+            //  起手那一刻手指落在行内多深：跟手位移 = 手指纵坐标 - 这一格 - 行原来的顶边。
+            var grabOffset by remember { mutableFloatStateOf(0f) }
+            //  手指在卡片坐标系里的纵坐标（起拖时由行顶边 + 行内触点换算出来）。
+            var fingerY by remember { mutableFloatStateOf(0f) }
+            var targetIndex by remember { mutableIntStateOf(0) }
+            //  落点落账时抬一版：让每一行的位移动画**就地归零**（见 `shiftAnim` 的 `remember` 键）。
+            var dragSession by remember { mutableIntStateOf(0) }
+            //  松手后的收尾：被拖行正从手指位置滑向落点槽位。这一段里数据还没换 —— 滑到位那
+            //  一帧才换，换完两边位置刚好重合，所以看不见任何一次跳动。
+            var settling by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            //  长按判成拖动的这一刻振一下 —— 走页面那条通用振动通道（[LocalTick]，
+            //  与可点行同一份判据：系统静音 / 触感开关都由它决定），不另起一套。
+            val tick = LocalTick.current
+
+            /** 第 [index] 行此刻该让位多少（px）：被拖那一行走过的行，按它的高度让开。 */
+            fun shiftOf(index: Int): Float {
+                val from = draggedIndex ?: return 0f
+                if (index == from) return 0f
+                val height = (slotHeights[from] ?: 0).toFloat()
+                return when {
+                    from < targetIndex && index in (from + 1)..targetIndex -> -height
+                    from > targetIndex && index in targetIndex until from -> height
+                    else -> 0f
+                }
+            }
+
+            /**
+             * 手指落在第几行（按各行的**槽位中心**算，被拖行自己不算）。
+             *
+             *  拿的是手指的绝对纵坐标：跟手的位移是「手指位置 - 起手位置」，跟手那一行自己的
+             *  投影中心与手指同步移动，两者算出来的是同一件事，直接用手指更少一层换算。
+             */
+            fun targetOf(
+                from: Int,
+                finger: Float,
+            ): Int {
+                var count = 0
+                for (index in 0 until movableCount) {
+                    if (index == from) continue
+                    val top = slotTops[index] ?: continue
+                    val height = (slotHeights[index] ?: 0).toFloat()
+                    if (top + height / 2f < finger) count++
+                }
+                return count.coerceIn(0, movableCount - 1)
+            }
+
+            /**
+             * 落点处被拖行的位移：换序之后它在布局里的顶边减去原来的顶边。
+             *
+             *  换序用的是「取出再插到第 to 位」（与调用的 `moveStep` / `moveBranchCondition`
+             *  同一口径）：往下拖时它落在**原来第 to 行之后**，前面的行是 `0..to` 去掉自己，
+             *  所以顶边 = 第 to 行的下沿 - 自己的高度；往上拖时前面是 `0..to-1`，就是第 to 行的顶边。
+             */
+            fun settleTranslation(
+                from: Int,
+                to: Int,
+            ): Float {
+                val fromTop = slotTops[from] ?: return 0f
+                val toTop = slotTops[to] ?: return 0f
+                val fromHeight = slotHeights[from] ?: 0
+                val toHeight = slotHeights[to] ?: 0
+                val newTop = if (to > from) toTop + toHeight - fromHeight else toTop
+                return (newTop - fromTop).toFloat()
+            }
+
+            /**
+             * 被拖行此刻跟手的位移：手指纵坐标减掉起手时在行内的位置，再减掉它原来的顶边。
+             *
+             *  拖动期间**不走动画**，位移直接等于这个值 —— 跟手就是跟手，中间隔一层 `Animatable`
+             *  只会让「手指到了、行没到」，看着像拖不动。
+             */
+            fun followTranslation(index: Int): Float = fingerY - grabOffset - (slotTops[index] ?: 0)
+
+            /**
+             * 松手：先让被拖行从手指位置滑进落点槽位，滑完那一帧再换数据并把位移归零。
+             *
+             *  两件事**必须在同一帧**发生：滑到位时它的位置就是换序后它的位置，所以换数据那一帧
+             *  什么都不动。先换数据再补动画会「先弹回原位、再滑过去」；只滑不换则会停在半路。
+             *
+             *  动画的是**指尖这个变量本身**，行的位移始终按它算 —— 换成另一个「收尾位移」状态去画，
+             *  那一帧它还没被赋初值、会先按 0 画出原始顺序，就是松手时闪一下的来源。
+             *
+             *  取消（滚动手势抢走 / 页面切走）按「回原位」收尾，不写数据。
+             */
+            fun release(commit: Boolean) {
+                val from = draggedIndex ?: return
+                if (settling) return
+                val to = targetIndex
+                val move = commit && to != from
+                val fromTop = slotTops[from] ?: 0
+                //  滑到位之后指尖该在哪：反解 `followTranslation` —— 位移取落点位移，补上起手位置与行顶边。
+                val restFingerY = (if (move) settleTranslation(from, to) else 0f) + grabOffset + fromTop
+                settling = true
+                scope.launch {
+                    animate(fingerY, restFingerY, animationSpec = tween(REORDER_SETTLE_MS)) { value, _ ->
+                        fingerY = value
+                    }
+                    if (move) reorder.onSettle(from, to)
+                    draggedIndex = null
+                    settling = false
+                    fingerY = 0f
+                    grabOffset = 0f
+                    targetIndex = 0
+                    dragSession++
+                }
+            }
+
+            for (index in 0 until movableCount) {
+                val row = rows[index]
+                //  可拖的卡里线不占高度（见 `CardListDivider` 的 `overlay`）：行首尾相接，
+                //  让位位移按真实高度算，落点不会有零头。
+                CardListDivider(
+                    row = row,
+                    index = index,
+                    shown = shown,
+                    hasIconColumn = hasIconColumn,
+                    overlay = true,
+                )
+                key(row.identity ?: index) {
+                    //  让位动画：`remember(dragSession)` 让落账那一帧**直接归零**而不是再动画一次
+                    //  （那时行已经换到新槽位，再补一段位移就成了二次移动）。
+                    val shiftAnim = remember(dragSession) { Animatable(0f) }
+                    val shiftTarget = shiftOf(index)
+                    LaunchedEffect(shiftTarget, dragSession) {
+                        shiftAnim.animateTo(shiftTarget, tween(REORDER_SHIFT_MS))
+                    }
+                    val lifted = draggedIndex == index
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coordinates ->
+                                val top = coordinates.positionInParent().y.roundToInt()
+                                val height = coordinates.size.height
+                                if (slotTops[index] != top || slotHeights[index] != height) {
+                                    slotTops[index] = top
+                                    slotHeights[index] = height
+                                }
+                            }.graphicsLayer {
+                                translationY = if (lifted) followTranslation(index) else shiftAnim.value
+                                //  抬起来的那一行加一点阴影与缩放，跟手时读得出「它被拿起来了」
+                                if (lifted) {
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 12.dp.toPx()
+                                }
+                            }
+                            //  拿起来的那一行铺一层卡片底色：跟手时会压在别的行上，不铺底就叠字。
+                            //  **必须排在 `graphicsLayer` 之后**：链上它右边的部分才进这个图层，
+                            //  排在前面画出来的是一块不跟手、也不缩放的死矩形，正好盖住让位上来的那行。
+                            .background(if (lifted) cardColors.color else Color.Transparent)
+                            .zIndex(if (lifted) 1f else 0f)
+                            .pointerInput(index, reorder.enabled) {
+                                if (!reorder.enabled) return@pointerInput
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = start@{ start ->
+                                        //  收尾动画没播完之前不起新的拖：那时数据还没换，
+                                        //  再抓一行会把两套位移搅在一起。
+                                        if (draggedIndex != null || settling) return@start
+                                        draggedIndex = index
+                                        grabOffset = start.y
+                                        fingerY = (slotTops[index] ?: 0) + start.y
+                                        targetIndex = index
+                                        tick()
+                                    },
+                                    onDrag = { change, amount ->
+                                        if (draggedIndex == index) {
+                                            change.consume()
+                                            fingerY += amount.y
+                                            val next = targetOf(index, fingerY)
+                                            if (next != targetIndex) {
+                                                targetIndex = next
+                                                reorder.onMove()
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        release(commit = true)
+                                    },
+                                    onDragCancel = {
+                                        release(commit = false)
+                                    },
+                                )
+                            },
+                    ) {
+                        CardListRow(
+                            row = row,
+                            position = positionOf[index] ?: CardListPosition.Middle,
+                            state = states[index],
+                            minHeight = REORDER_ROW_MIN_HEIGHT,
                         )
                     }
                 }
-                //  行高**不做过渡**（用户口径：加上之后开关行自己的动画就没了，观感更差，去掉）。
-                //  试出来的结论留在这里，免得下次又走一遍：
-                //   · 默认 `Alignment.TopStart`：内容按最终高度摆好、只有外框在动
-                //     ⇒ 行首图标 / 行尾开关在动画第一帧就跳到最终位置（「瞬移」）；
-                //   · 改成 `Alignment.Center` + `clipToBounds()`：控件跟着动了，
-                //     但动画途中内容比外框高，上下各被裁掉半个行距，字被切一刀；
-                //   · 都不裁剪则收缩时点击波纹画到卡片外面。
-                //  根本原因是文本重排不可能逐帧渐变 —— 要么裁字，要么控件瞬移。不值得，去掉。
-                RowContent(row, position)
             }
-            //  自带状态的行按它播（规格由调用点定），其余按上面那份 `visible` 状态播
-            val ownState = row.explicitState()
-            when {
-                ownState != null -> {
-                    AnimatedVisibility(
-                        visibleState = ownState,
-                        enter = VISIBILITY_ENTER,
-                        exit = VISIBILITY_EXIT,
-                    ) {
-                        block()
-                    }
-                }
+            //  固定尾行：同一张卡、同样的分隔线与圆角，只是不参与拖动。
+            rows.drop(movableCount).forEachIndexed { offset, row ->
+                val index = movableCount + offset
+                CardListDivider(row = row, index = index, shown = shown, hasIconColumn = hasIconColumn)
+                CardListRow(
+                    row = row,
+                    position = positionOf[index] ?: CardListPosition.Middle,
+                    state = states[index],
+                    minHeight = REORDER_ROW_MIN_HEIGHT,
+                )
+            }
+        }
+    }
+}
 
-                else -> {
-                    val state = states[index]
-                    if (state == null) block() else AnimatedColumn(visibleState = state, content = block)
-                }
+/**
+ * 卡片自己画的那条分隔线 —— 在**两行之间**，不归任何一行。
+ *
+ *  画在行的外面（`CardList` 的 Column 里）：拖动时库给行加的是整块位移，线在行外就留在
+ *  槽位上，不会跟着被拖走，拖动期间也不必再把线藏起来。
+ *
+ *  归属仍跟着**下面那一行**：首行之上不画线、行进出场时线跟着收放 —— 判据与那一行自己
+ *  的可见性同源（[CardRow.visible] / 自带的 `visibleState`），不然会出现「行没了、线还在」。
+ *
+ *  **「首行」按此刻**还在场的**那几行算**（`shown`），不是按物理位次 `index`：
+ *  上面那些行藏起来之后，这一行就是卡片的第一行，再给它画一条线，卡片顶上会多出一根
+ *  悬空的细线（真机上「按住组合 → 独立设置」里那根「首键按住时长」就是这样 —— 它前面的
+ *  「按键之间的等待」只对等窗口那一档出现）。
+ */
+@Composable
+private fun CardListDivider(
+    row: CardRow,
+    index: Int,
+    shown: List<Int>,
+    hasIconColumn: Boolean,
+    /**
+     * 零高、画在槽位边界上（可拖动的卡用）。
+     *
+     *  拖动库给让位行算的位移是「行的尺寸 + 行距」，行距读的是 Column 的
+     *  `verticalArrangement.spacing`（这里是 0）。线若自己占 1dp 高度、又不在行尺寸里，
+     *  让位行就会少走这 1dp —— 松手、状态重建时才落回原位（真机表现「轻微偏差」）。
+     *  所以可拖的卡里线不占高度：行与行首尾相接，库的账正好对上，线画在边界上。
+     */
+    overlay: Boolean = false,
+) {
+    if (index !in shown || index == shown.firstOrNull()) return
+    //  与这一行同一份「还在不在场」的判据：自带状态的行按它的目标态（与行同时起播），
+    //  其余按 `visible`（`null` = 一直在）。
+    val visible = row.explicitState()?.targetState ?: (row.visible() ?: true)
+    if (overlay) {
+        //  零高容器把线**放在边界上方**（`wrapContentHeight` 底部对齐、不裁剪）：线压住上一行
+        //  的最后一像素，正是分隔线该在的位置；容器本身不占高度。进出场只淡入淡出 ——
+        //  高度本来就是 0，没有可展开的量。
+        val alpha by animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(durationMillis = if (visible) VISIBILITY_ENTER_MS else VISIBILITY_EXIT_MS),
+            label = "dividerAlpha",
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(0.dp)
+                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                .alpha(alpha),
+        ) {
+            DividerLine(row = row, hasIconColumn = hasIconColumn)
+        }
+    } else {
+        AnimatedVisibility(
+            visible = visible,
+            enter = VISIBILITY_ENTER,
+            exit = VISIBILITY_EXIT,
+        ) {
+            DividerLine(row = row, hasIconColumn = hasIconColumn)
+        }
+    }
+}
+
+/** 一条线本身（细线 / 分组带）—— 颜色与粗细只在 `ui/style/Dividers.kt` 定。 */
+@Composable
+private fun DividerLine(
+    row: CardRow,
+    hasIconColumn: Boolean,
+) {
+    Box {
+        if (row.wantsHeavyDivider) {
+            AppHeavyDivider()
+        } else {
+            AppDivider(
+                Modifier.padding(
+                    start = if (hasIconColumn) ROW_TITLE_INSET else DividerDefaults.CardInset,
+                    end = DividerDefaults.CardInset,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * 卡片里的一行 —— 只有行内容，外面套这一行自己的进出场。分隔线归卡片（见 [CardListDivider]）。
+ *
+ *  从 [CardList] 的循环里抽出来：直排与「长按拖动」两条路都要画同一行，抽出来才不会
+ *  在两条路上各写一遍 `ownState` 那一套。
+ */
+@Composable
+private fun ColumnScope.CardListRow(
+    row: CardRow,
+    position: CardListPosition,
+    state: MutableTransitionState<Boolean>?,
+    /** 非空 = 统一抬到这一档最小高度（可拖的卡用，见 [REORDER_ROW_MIN_HEIGHT]）。 */
+    minHeight: Dp? = null,
+) {
+    //  行高**不做过渡**（用户口径：加上之后开关行自己的动画就没了，观感更差，去掉）。
+    //  试出来的结论留在这里，免得下次又走一遍：
+    //   · 默认 `Alignment.TopStart`：内容按最终高度摆好、只有外框在动
+    //     ⇒ 行首图标 / 行尾开关在动画第一帧就跳到最终位置（「瞬移」）；
+    //   · 改成 `Alignment.Center` + `clipToBounds()`：控件跟着动了，
+    //     但动画途中内容比外框高，上下各被裁掉半个行距，字被切一刀；
+    //   · 都不裁剪则收缩时点击波纹画到卡片外面。
+    //  根本原因是文本重排不可能逐帧渐变 —— 要么裁字，要么控件瞬移。不值得，去掉。
+    val block: @Composable ColumnScope.() -> Unit = {
+        if (minHeight == null) {
+            RowContent(row, position)
+        } else {
+            Column(Modifier.fillMaxWidth().heightIn(min = minHeight)) { RowContent(row, position) }
+        }
+    }
+    //  自带状态的行按它播（规格由调用点定），其余按上面那份 `visible` 状态播
+    val ownState = row.explicitState()
+    when {
+        ownState != null -> {
+            AnimatedVisibility(
+                visibleState = ownState,
+                enter = VISIBILITY_ENTER,
+                exit = VISIBILITY_EXIT,
+            ) {
+                block()
             }
+        }
+
+        else -> {
+            if (state == null) block() else AnimatedColumn(visibleState = state, content = block)
         }
     }
 }

@@ -35,6 +35,8 @@ import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Config
+import com.lookie.opluskey.core.model.GlobalConfig
+import com.lookie.opluskey.core.model.VibrationPattern
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.kit.plain
 import com.lookie.opluskey.ui.model.page.APP_STATE_ICON_SIZE
@@ -104,7 +106,7 @@ internal val LocalDisabledHint = staticCompositionLocalOf<(HintText) -> Unit> { 
  *  投递口（`LocalDisabledClick`）、语义位（`HINT_SLOT_DISABLED`）与 lambda 的 `remember`
  *  都在这里，调用点只给**一句话**：
  *  ```
- *  DisabledHint(I18n.get(Strings.COMMAND_STEP_SORTING_LOCKED)) { 整块控件 }
+ *  DisabledHint(I18n.get(Strings.COMMAND_NEED_TWO_STEPS)) { 整块控件 }
  *  ```
  *  以前每个调用点自己拼 `CompositionLocalProvider(LocalDisabledClick provides remember { … })`
  *  —— 三行、还要自己记住「槽位别漏、lambda 得 `remember`」，漏一处就是连点叠一串提示条
@@ -202,7 +204,7 @@ internal fun keyStateLabel(
 ): String? =
     when {
         !enabled -> I18n.get(Strings.COMMAND_BRANCH_DISABLED)
-        comboOnly -> I18n.get(Strings.BINDING_COMBO_ONLY_BADGE)
+        comboOnly -> I18n.get(Strings.BINDING_COMBO_ONLY)
         else -> null
     }
 
@@ -304,6 +306,33 @@ internal class PageHaptics(
             )
         } catch (e: Throwable) {
             XLog.w("触觉反馈失败（忽略）：${e.message}")
+        }
+    }
+
+    /**
+     * 按一档**振动方式**播一次预览 —— 选择器点一行时用。
+     *
+     *  时间轴取 [VibrationPattern.timings]、振幅取 [GlobalConfig.vibrateAmplitude]：
+     *  预览与执行用的是同一份时长与同一档强度，试听是什么样、按下去就是什么样。
+     *  与 [tick] 同一道闸（模块界面振动 + 系统没静音），失败只记日志 —— 预览振不出来不该影响选择。
+     */
+    @SuppressLint("MissingPermission")
+    fun previewPattern(
+        pattern: VibrationPattern,
+        strength: Int,
+    ) {
+        if (!allowed()) return
+        val v = vibrator ?: return
+        try {
+            v.vibrate(
+                android.os.VibrationEffect.createWaveform(
+                    pattern.timings(),
+                    pattern.amplitudes(GlobalConfig.vibrateAmplitude(strength)),
+                    -1,
+                ),
+            )
+        } catch (e: Throwable) {
+            XLog.w("振动组合预览失败（忽略）：${e.message}")
         }
     }
 }

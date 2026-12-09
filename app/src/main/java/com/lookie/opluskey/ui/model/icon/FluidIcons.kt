@@ -20,6 +20,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsDoubleNeSw
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
 import io.github.lyxnx.compose.ui.tablericons.outline.Ban
+import io.github.lyxnx.compose.ui.tablericons.outline.BaselineDensitySmall
+import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
 import io.github.lyxnx.compose.ui.tablericons.outline.BellCog
@@ -42,6 +44,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.BrandTelegram
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandWechat
 import io.github.lyxnx.compose.ui.tablericons.outline.BrightnessAuto
 import io.github.lyxnx.compose.ui.tablericons.outline.BrightnessUp
+import io.github.lyxnx.compose.ui.tablericons.outline.BubbleText
 import io.github.lyxnx.compose.ui.tablericons.outline.Calculator
 import io.github.lyxnx.compose.ui.tablericons.outline.Camera
 import io.github.lyxnx.compose.ui.tablericons.outline.Cancel
@@ -72,7 +75,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Command
 import io.github.lyxnx.compose.ui.tablericons.outline.Contrast
 import io.github.lyxnx.compose.ui.tablericons.outline.CornerDownLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.Cpu
+import io.github.lyxnx.compose.ui.tablericons.outline.Crop
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceAirpods
+import io.github.lyxnx.compose.ui.tablericons.outline.DeviceDesktop
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileBolt
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileQuestion
@@ -109,6 +114,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.HomeCancel
 import io.github.lyxnx.compose.ui.tablericons.outline.HomeCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.HourglassHigh
 import io.github.lyxnx.compose.ui.tablericons.outline.Infinity2
+import io.github.lyxnx.compose.ui.tablericons.outline.InfoCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.LabelImportant
 import io.github.lyxnx.compose.ui.tablericons.outline.Language
 import io.github.lyxnx.compose.ui.tablericons.outline.LanguageOff
@@ -138,6 +144,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Opacity
 import io.github.lyxnx.compose.ui.tablericons.outline.Packages
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
 import io.github.lyxnx.compose.ui.tablericons.outline.PencilAi
+import io.github.lyxnx.compose.ui.tablericons.outline.PhoneCall
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.PhotoOff
 import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOn
@@ -260,6 +267,8 @@ internal object FluidIcons {
             "arrowsexchange" to TablerIcons.Outline.ArrowsExchange,
             "backspace" to TablerIcons.Outline.Backspace,
             "ban" to TablerIcons.Outline.Ban,
+            "baselinedensitysmall" to TablerIcons.Outline.BaselineDensitySmall,
+            "battery1" to TablerIcons.Outline.Battery1,
             "batteryeco" to TablerIcons.Outline.BatteryEco,
             "bell" to TablerIcons.Outline.Bell,
             "bellcog" to TablerIcons.Outline.BellCog,
@@ -282,6 +291,7 @@ internal object FluidIcons {
             "brandwechat" to TablerIcons.Outline.BrandWechat,
             "brightnessauto" to TablerIcons.Outline.BrightnessAuto,
             "brightnessup" to TablerIcons.Outline.BrightnessUp,
+            "bubbletext" to TablerIcons.Outline.BubbleText,
             "calculator" to TablerIcons.Outline.Calculator,
             "camera" to TablerIcons.Outline.Camera,
             "cancel" to TablerIcons.Outline.Cancel,
@@ -312,8 +322,10 @@ internal object FluidIcons {
             "command" to TablerIcons.Outline.Command,
             "contrast" to TablerIcons.Outline.Contrast,
             "cornerdownleft" to TablerIcons.Outline.CornerDownLeft,
+            "crop" to TablerIcons.Outline.Crop,
             "cpu" to TablerIcons.Outline.Cpu,
             "deviceairpods" to TablerIcons.Outline.DeviceAirpods,
+            "devicedesktop" to TablerIcons.Outline.DeviceDesktop,
             "devicemobile" to TablerIcons.Outline.DeviceMobile,
             "devicemobilebolt" to TablerIcons.Outline.DeviceMobileBolt,
             "devicemobilequestion" to TablerIcons.Outline.DeviceMobileQuestion,
@@ -350,6 +362,7 @@ internal object FluidIcons {
             "homecheck" to TablerIcons.Outline.HomeCheck,
             "hourglasshigh" to TablerIcons.Outline.HourglassHigh,
             "infinity2" to TablerIcons.Outline.Infinity2,
+            "infocircle" to TablerIcons.Outline.InfoCircle,
             "labelimportant" to TablerIcons.Outline.LabelImportant,
             "language" to TablerIcons.Outline.Language,
             "languageoff" to TablerIcons.Outline.LanguageOff,
@@ -379,6 +392,7 @@ internal object FluidIcons {
             "packages" to TablerIcons.Outline.Packages,
             "pencil" to TablerIcons.Outline.Pencil,
             "pencilai" to TablerIcons.Outline.PencilAi,
+            "phonecall" to TablerIcons.Outline.PhoneCall,
             "photo" to TablerIcons.Outline.Photo,
             "photooff" to TablerIcons.Outline.PhotoOff,
             "pictureinpictureon" to TablerIcons.Outline.PictureInPictureOn,

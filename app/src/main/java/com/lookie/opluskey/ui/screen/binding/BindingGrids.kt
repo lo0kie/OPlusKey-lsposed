@@ -370,12 +370,13 @@ internal fun SettingsPage.BindingTileMenu(st: BindingGridState) {
         //  不靠「选中项变了再由 effect 收回来」（那条路真机上没跑起来，见 `bindingSelect`）。
         onPick = { spec ->
             tileToken?.let { st.focusOn(it) }
-            // 「应用控制」那一层：两行都**不是取值**，选完进下一页（打开 / 结束都进挑应用页），
-            //  真正的落盘在那一页上（`app:` / `proc:stop:`）。
-            when (spec.token) {
-                ActionCatalog.APP_CONTROL_OPEN -> st.onAppControl(st.target, false)
-                ActionCatalog.APP_CONTROL_STOP -> st.onAppControl(st.target, true)
-                else -> pick(spec, st.target)
+            // 「应用控制」那一层：前两行**不是取值**，选完进下一页（打开 / 结束都进挑应用页），
+            //  真正的落盘在那一页上（`app:` / `proc:stop:`）；第三行的 token 就是动作本身，
+            //  交给下面的 `pick` 当场落成 `proc:stop:foreground`。哪一行是哪一种由模型答。
+            when (ActionCatalog.appPickOf(spec)) {
+                ActionCatalog.AppPick.Open -> st.onAppControl(st.target, false)
+                ActionCatalog.AppPick.Stop -> st.onAppControl(st.target, true)
+                null -> pick(spec, st.target)
             }
         },
         onDismiss = { st.tileMenu = null },

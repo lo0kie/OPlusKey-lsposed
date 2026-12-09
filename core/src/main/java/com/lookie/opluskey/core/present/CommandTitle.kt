@@ -280,8 +280,10 @@ private val timerTitle =
  *
  *  `应用控制: 打开应用 - 微信(小窗 扫一扫)`
  *
- *  动词只有两个：打开应用（含小窗、快捷方式三档）/ 结束应用。目标由调用方拼好
+ *  动词只有三个：打开应用（含小窗、快捷方式三档）/ 结束应用 / 结束前台应用。目标由调用方拼好
  *  （应用名 + 括号注记，见 [appTargetLabel]）—— token 里没有名字，这一层查不到。
+ *  「结束前台应用」**没有目标那一段**（目标是按下那一刻才定的），那一档的 `appName` 回调
+ *  返回空串，`state` 因此为 `null`，整句就是 `应用控制: 结束前台应用`。
  */
 private fun targetSegments(
     verbKey: String,
@@ -323,6 +325,15 @@ private val openAppTitle =
 private val stopAppTitle =
     CommandTitle(targetSegments(Strings.TOOL_STOP_APP, "结束应用"))
 
+/**
+ * `结束前台应用`（`proc:stop:foreground`）—— 与 [stopAppTitle] 同一支拼法，只是**没有目标那一段**。
+ *
+ *  目标（谁在最前面）按下那一刻才知道，配置里存不下，界面上也不该编一个 —— 所以 `state` 恒空，
+ *  整句是 `应用控制: 结束前台应用`。
+ */
+private val stopForegroundTitle =
+    CommandTitle(targetSegments(Strings.TOOL_STOP_FOREGROUND_APP, "结束前台应用"))
+
 /** 自定义变量。 */
 private val variableTitle = CommandTitle(variableSegments)
 
@@ -338,6 +349,8 @@ fun commandTitleOf(action: Action): CommandTitle =
         is Action.App, is Action.AppWindow, is Action.AppShortcut -> openAppTitle
 
         is Action.Process -> stopAppTitle
+
+        is Action.ProcessForeground -> stopForegroundTitle
 
         is Action.VarSet -> variableTitle
 
@@ -356,6 +369,7 @@ fun commandTitleOf(action: Action): CommandTitle =
         is Action.MiniWindow,
         is Action.Shortcut,
         is Action.Flashlight,
+        is Action.Screenshot,
         is Action.Ringer,
         is Action.Brightness,
         is Action.Volume,

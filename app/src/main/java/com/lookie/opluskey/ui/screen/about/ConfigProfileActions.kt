@@ -267,7 +267,7 @@ internal fun SettingsPage.ProfileResetConfirmDialog() {
                 //  按身份取名（默认 / 未命名 / 真名），不按「名字空不空」判 —— 见 `currentProfileName`
                 escapeEmphasis(currentProfileName()),
             ),
-        action = I18n.get(Strings.DIALOG_CLEAR_CONFIG_CONFIRM),
+        action = I18n.get(Strings.COMMON_RESET),
         onDismiss = { overlays.confirmReset = false },
         onConfirm = {
             overlays.confirmReset = false
@@ -312,7 +312,7 @@ internal fun SettingsPage.ProfileNamingDialog(ui: AboutUiState) {
         title =
             when (naming?.kind) {
                 ProfileNaming.Kind.NEW -> I18n.get(Strings.PROFILE_NEW)
-                else -> I18n.get(Strings.PROFILE_RENAME)
+                else -> I18n.get(Strings.COMMON_COMMANDS_RENAME)
             },
         label = I18n.get(Strings.PROFILE_NAME),
         //  行首取**配置那一块**的图标（与「更多选项」里那一行同一个记号）：

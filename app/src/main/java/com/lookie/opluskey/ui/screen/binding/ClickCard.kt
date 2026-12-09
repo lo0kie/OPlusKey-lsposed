@@ -95,7 +95,7 @@ internal fun SettingsPage.ClickDelayCard(source: ClickParamSource) {
         rows =
             listOf(
                 CardRow.Switch(
-                    title = I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW),
+                    title = I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
                     summaryOn =
                         I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW_ON),
                     summaryOff =

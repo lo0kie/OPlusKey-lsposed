@@ -3,8 +3,10 @@ package com.lookie.opluskey.ui.screen.command
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -23,7 +25,6 @@ import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.present.ActionCatalog
-import com.lookie.opluskey.core.present.ClockCatalog
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.dialog.LocalSheetBringIntoView
 import com.lookie.opluskey.ui.dialog.ModeMenuPopups
@@ -261,6 +262,11 @@ internal class StepSheetSpec(
      *  同一个动作了（那一行此刻由 [current] 打勾，本来就表示「现在就是它」）。
      */
     val added: Set<String> = emptySet(),
+    /**
+     * 「删除这一步」—— 只有「多条命令」换一步那一趟给（排在候选下面，危险色）；
+     * `null` = 这一趟没有可删的那一步（追加 / 场景动作 / 按键绑定）。
+     */
+    val onDelete: (() -> Unit)? = null,
 )
 
 /**
@@ -327,13 +333,9 @@ internal fun SettingsPage.StepPickerSheet(
                     //  这一趟没有「挑变量」那条去路（见 `StepSheetFilter.excludeTiles`）：
                     //  变量那一格剔掉，点了只会关抽屉、什么都不发生。
                     //  「应用控制」**留着** —— 额外动作也能挑应用 / 组件
-                    //  （写回见 `PickTarget.Release`，两档都走 `openAppPickerForRelease`）；
-                    //  它旁边那个 `APP_TILE`（「选择应用」）是同一件事的另一个入口，留一个就够。
+                    //  （写回见 `PickTarget.Release`，两档都走 `openAppPickerForRelease`）。
                     base.map { (groupTitle, specs) ->
-                        groupTitle to
-                            specs.filter {
-                                it.token != ActionCatalog.APP_TILE && it.token != ActionCatalog.VARS_TILE
-                            }
+                        groupTitle to specs.filter { it.token != ActionCatalog.VARS_TILE }
                     }
                 }
             }
@@ -382,46 +384,34 @@ internal fun SettingsPage.StepPickerSheet(
         anchor: PreciseClickState,
     ) {
         tick()
-        when {
-            // 「选择应用」不能落成一个空的 `app:`：交给挑应用页（去哪儿由调用点说）
-            spec.token == ActionCatalog.APP_TILE -> {
+        //  点下去干什么**只问清单**（`clickKind`），与网格那一格同一份判据：
+        //  · 换页的两族（挑应用 / 变量操作）收抽屉、压一页；
+        //  · 直接落成一步的就落；
+        //  · 其余（弹菜单 / 状态弹窗 / 开关三态 / 问一个数）一律交给 `subTile` ——
+        //    弹窗自己再按清单认「这一格是列菜单还是直接弹选择器 / 滑杆」。
+        //  以前这里是一串 token 判断（`app:` / `vars:` / 有没有菜单 / 是不是计时器），
+        //  与 `clickKind` 是同一个决定写了两遍：那边加了新的一档，这里不会报错、只会静默走错支。
+        when (ActionCatalog.clickKind(spec)) {
+            ActionCatalog.ClickKind.PAGE_APP -> {
                 sheet.onDismiss()
                 sheet.onOpenPicker(StepPickerPage.App)
             }
 
-            // 「自定义变量」同理：它代表的是一整族 `setvar:` 写法，落成一步只会写出一个
-            //  `Action.parse` 认不出的废串 —— 交给「变量操作」页挑（挑变量 → 挑操作 → 落盘）
-            spec.token == ActionCatalog.VARS_TILE -> {
+            ActionCatalog.ClickKind.PAGE_VARS -> {
                 sheet.onDismiss()
                 sheet.onOpenPicker(StepPickerPage.Vars)
             }
 
-            // 入口格 → 弹它那一层菜单（抽屉原地留着，与锚点浮层那套一致）
-            //  判据是「这一档有没有一层菜单」而不是「是不是入口格」：入口格里「选择应用」那一格
-            //  早在上一支就被接走了，剩下的正好是「点开还有一层」的那些。
-            //  「应用控制」也落在这一支 —— 它的打开 / 结束两档就在那层菜单里（见下面 `onPick`）。
-            ActionCatalog.modeMenu(spec.token) != null -> {
-                XLog.w("抽屉：点 ${spec.label} → 开二级菜单")
-                subAnchor = anchor
-                subTile = spec
-            }
-
-            //  「计时器」那一格**没有菜单**，点它要弹的是时长弹窗 —— 但通道相同：把它当
-            //  `subTile` 交下去，`ModeMenuPopups` 认这一格就只弹弹窗、不列菜单（与网格那边
-            //  同一个分支）。直接落 `sheet.onPick(spec.token)` 会把标记 `clock:` 写进命令，
-            //  那是一条 `Action.parse` 认不出的废串。
-            ClockCatalog.isTimerTile(spec.token) -> {
-                XLog.w("抽屉：点 ${spec.label} → 挑时长")
-                subAnchor = anchor
-                subTile = spec
-            }
-
-            //  普通一行：**选中即确认**（用户口径「去掉确认按钮」）—— 这一下就落盘并收抽屉。
-            //  抽屉里不再有「点了但没生效」的中间态，所以也不需要那颗「确定」。
-            else -> {
+            ActionCatalog.ClickKind.DIRECT -> {
                 XLog.w("抽屉：选中 ${spec.label} → 应用 ${spec.token}")
                 sheet.onPick(spec.token)
                 sheet.onDismiss()
+            }
+
+            else -> {
+                XLog.w("抽屉：点 ${spec.label} → 开下一层")
+                subAnchor = anchor
+                subTile = spec
             }
         }
     }
@@ -465,6 +455,26 @@ internal fun SettingsPage.StepPickerSheet(
             if (savedSpecs.isNotEmpty()) {
                 SavedCommandsGroup(savedSpecs, savedCtx)
             }
+            //  删除这一步：排在所有候选之后，危险色 —— 它不是「挑一条命令」，是这一格的另一个出路。
+            sheet.onDelete?.let { onDelete ->
+                Spacer(Modifier.height(12.dp))
+                CardList(
+                    margin = 0.dp,
+                    colors = sheetCardColors(),
+                    rows =
+                        listOf(
+                            CardRow.Item(
+                                title = I18n.get(Strings.COMMAND_STEP_DELETE),
+                                icon = PageIcons.CommandDelete,
+                                danger = true,
+                                onClick = {
+                                    onDelete()
+                                    sheet.onDismiss()
+                                },
+                            ),
+                        ),
+                )
+            }
         }
     }
 
@@ -481,20 +491,21 @@ internal fun SettingsPage.StepPickerSheet(
             XLog.w("抽屉二级菜单：选中 ${spec.label} → 应用 ${spec.token}")
             subTile = null
             subAnchor = null
-            //  「应用控制」那一层菜单的两行**都不是取值**：打开 / 结束都还要再挑一个
-            //  东西，与网格那一格走同一支（收抽屉 → 压一页 → 挑完落一步）。
-            when (spec.token) {
-                ActionCatalog.APP_CONTROL_OPEN -> {
+            //  「应用控制」那一层菜单的前两行**不是取值**：打开 / 结束都还要再挑一个
+            //  东西，与网格那一格走同一支（收抽屉 → 压一页 → 挑完落一步）；
+            //  第三行的 token 就是动作本身，直接落一步。哪一行是哪种由模型答（[AppPick]）。
+            when (ActionCatalog.appPickOf(spec)) {
+                ActionCatalog.AppPick.Open -> {
                     sheet.onDismiss()
                     sheet.onOpenPicker(StepPickerPage.App)
                 }
 
-                ActionCatalog.APP_CONTROL_STOP -> {
+                ActionCatalog.AppPick.Stop -> {
                     sheet.onDismiss()
                     sheet.onOpenPicker(StepPickerPage.AppStop)
                 }
 
-                else -> {
+                null -> {
                     sheet.onPick(spec.token)
                     sheet.onDismiss()
                 }

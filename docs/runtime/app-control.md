@@ -1,16 +1,34 @@
 # 十、应用控制（快捷功能 › 应用控制 + `proc:stop:` 动作）
 
-**一格两档、一张页面**：网格里那一格叫「应用控制」，点它先弹一层菜单（打开应用 / 结束应用），
-两档进的是**同一张**「选择应用」页 —— 差别只有一个：确认之后写成 `app:<包名>` 还是 `proc:stop:<包名>`。
-页面、搜索、定位、确认键、空态全部是「选择应用」那一份实现，没有第二套。
+**一格三档、一张页面加一条直落动作**：网格里那一格叫「应用控制」，点它先弹一层菜单
+（打开应用 / 结束应用 / 结束前台应用）。前两档进的是**同一张**「选择应用」页 —— 差别只有一个：
+确认之后写成 `app:<包名>` 还是 `proc:stop:<包名>`；第三档不挑应用，点一下直接写成
+`proc:stop:foreground`，执行那一刻才读前台包名。页面、搜索、定位、确认键、空态全部是
+「选择应用」那一份实现，没有第二套。
+
+- **第三档为什么是独立动作而不是特殊包名**：包名在配置里是身份，界面要按它念应用名、查图标。
+  放一个占位串进去，取名字与图标的地方就得各自加「是不是占位」的判断；独立成
+  `Action.ProcessForeground` 之后，编译器会在每一处 `when` 上点名漏掉的分支。
 
 - **入口那一格**（`ActionCatalog.APP_CONTROL_TILE` = `appctl:`）**永不写进配置**：它是关卡标记，
-  那一层菜单的两行（`appctl:open` / `appctl:stop`）也都不是取值。`STEP_GROUPS` /
-  `BRANCH_GROUPS` 都**原样保留这一格**：点开菜单后，打开 / 结束两行各自可以成为一步，
-  分别落成 `app:<包名>` 与 `proc:stop:<包名>`。
+  下面菜单的前两行（`appctl:open` / `appctl:stop`）也只是「去挑什么」的标记；第三行的 token
+  直接就是 `proc:stop:foreground`。`STEP_GROUPS` / `BRANCH_GROUPS` 都**原样保留这一格**：
+  点开菜单后，三行各自可以成为一步，分别落成 `app:<包名>`、`proc:stop:<包名>` 与
+  `proc:stop:foreground`。
 - **菜单里的勾**由 `ActionCatalog.isBound` 判：打开那行认 `app:` / `window:` / 快捷方式，
-  结束那行认 `proc:stop:`（两行都是标记 token，比的是「绑的是哪一族」）。
-- **唯一的动作是 `proc:stop:<包名>`**（`Action.Process`，只存包名）。原来那一档 `proc:start:`
+  结束那行认 `proc:stop:`，结束前台那行只认 `proc:stop:foreground` —— 三行互斥，同一颗键的
+  同一档只会亮一行。前两行比的是「绑的是哪一族」，第三行按整串比较。
+  **第三档行尾没有右箭头**：点它就是完整动作，不换页（另两档进「选择应用」页）。
+- **三行各有独立的图标身份**：随机图标配色按 `ImageVector.name` 取色，第三行用
+  `apps-off`，不再与「结束应用」的 `category-minus` 同色。
+- **前台那一档的写法** `proc:stop:foreground`（`Action.ProcessForeground`）：它不存包名。
+  执行时由宿主读前台包名（`MiniWindowLauncher.foregroundPackage()`，取 `getAllTopAppInfos()`
+  的第 0 项，和 `zoom:mini` 同一份表），再交给既有的 `platform.stopPackage(pkg)` —— 注入侧
+  `ProcessBridge` 一行没改，也没有新增平台方法。读不到前台、或前台是默认桌面
+  （`resolveActivity(ACTION_MAIN + CATEGORY_HOME)`，不写死包名）时，报
+  `NO_FOREGROUND_APP`「桌面上没有可结束的应用」；**读不到**与**那一刻没有对象**分开，
+  前者归 `UNKNOWN`。
+- **带包名的动作是 `proc:stop:<包名>`**（`Action.Process`，只存包名）。原来那一档 `proc:start:`
   已删：它与「打开应用」（`app:`）做的是同一件事，两格并排只会让人以为两者有区别。
   老配置里残留的 `proc:start:` 由 `parseProcess` 按「认不出」处理（落 `None`，不凭空执行）。
 - **写盘只有一处**：两张页面共用的那颗确认键（`onAppPicked`）。它按 `AppPickerState.stopApp`

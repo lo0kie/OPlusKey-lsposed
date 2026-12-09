@@ -416,7 +416,7 @@ internal fun SettingsPage.setKeyEnabledFromMenu(
         chips = { listOf(id.label) },
     ) {
         I18n.get(
-            if (on) Strings.TOAST_KEY_ENABLED else Strings.TOAST_KEY_DISABLED,
+            if (on) Strings.COMBO_ENABLED else Strings.COMBO_DISABLED,
         )
     }
 }

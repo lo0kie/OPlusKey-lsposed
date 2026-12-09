@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
+import com.lookie.opluskey.core.model.BatteryComparison
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommonCommand
@@ -104,6 +105,18 @@ internal fun conditionValueText(
             orientationLabel(condition.value)
         }
 
+        ConditionKind.CALL -> {
+            callLabel(condition.effectiveValue)
+        }
+
+        ConditionKind.NETWORK -> {
+            networkLabel(condition.effectiveValue)
+        }
+
+        ConditionKind.BATTERY -> {
+            batteryLabel(condition.effectiveValue)
+        }
+
         //  时间区间的「取值」就是那一段本身（`22:00-07:00`）—— 不再过任何模板，
         //  它在两级之间已经是一句完整的话。
         ConditionKind.TIME -> {
@@ -114,6 +127,7 @@ internal fun conditionValueText(
         //  分四支写只是把同一句话抄了四遍，连带把这一处 `when` 的复杂度顶到上限。
         ConditionKind.BLUETOOTH, ConditionKind.CELLULAR,
         ConditionKind.AIRPLANE, ConditionKind.FLASHLIGHT,
+        ConditionKind.DND, ConditionKind.POWERSAVE, ConditionKind.LOCATION,
         -> {
             switchLabel(condition.effectiveValue)
         }
@@ -154,6 +168,18 @@ internal fun conditionKindLabel(kind: ConditionKind): String =
 
         ConditionKind.RINGER -> I18n.get(Strings.COMMAND_COND_RINGER_NAME)
 
+        ConditionKind.CALL -> I18n.get(Strings.COMMAND_COND_CALL_NAME)
+
+        ConditionKind.NETWORK -> I18n.get(Strings.COMMAND_COND_NETWORK_NAME)
+
+        ConditionKind.BATTERY -> I18n.get(Strings.COMMAND_COND_BATTERY_NAME)
+
+        ConditionKind.DND -> I18n.get(Strings.SYS_SETTING_DND)
+
+        ConditionKind.POWERSAVE -> I18n.get(Strings.SYS_SETTING_POWERSAVE)
+
+        ConditionKind.LOCATION -> I18n.get(Strings.SYS_SETTING_LOCATION)
+
         ConditionKind.ORIENTATION -> I18n.get(Strings.COMMAND_COND_ORIENTATION_NAME)
 
         // 这两档的名字与「格子里那句话」不是一回事：格子里要带取值（WIFI 开 / 媒体 播放中），
@@ -187,33 +213,89 @@ internal fun conditionChoiceLabel(
     value: String,
 ): String =
     when (kind) {
-        ConditionKind.RINGER -> ringerLabel(value)
+        ConditionKind.RINGER -> {
+            ringerLabel(value)
+        }
 
-        ConditionKind.ORIENTATION -> orientationLabel(value)
+        ConditionKind.ORIENTATION -> {
+            orientationLabel(value)
+        }
 
-        ConditionKind.WIFI -> wifiLabel(value)
+        ConditionKind.CALL -> {
+            callLabel(value)
+        }
 
-        ConditionKind.MEDIA -> mediaLabel(value)
+        ConditionKind.NETWORK -> {
+            networkLabel(value)
+        }
 
-        ConditionKind.SCREEN -> screenLabel(value)
+        //  二级菜单里只选方向（低于 / 高于 / 等于）；数值在下一层的滑杆里
+        ConditionKind.BATTERY -> {
+            when (BatteryComparison.fromId(value)) {
+                BatteryComparison.BELOW -> I18n.get(Strings.COMMAND_COND_BATTERY_BELOW)
+                BatteryComparison.ABOVE -> I18n.get(Strings.COMMAND_COND_BATTERY_ABOVE)
+                BatteryComparison.EQUAL -> I18n.get(Strings.COMMAND_COND_BATTERY_EQUAL)
+                null -> value
+            }
+        }
 
-        ConditionKind.CHARGING -> chargingLabel(value)
+        ConditionKind.WIFI -> {
+            wifiLabel(value)
+        }
 
-        ConditionKind.HEADSET -> headsetLabel(value)
+        ConditionKind.MEDIA -> {
+            mediaLabel(value)
+        }
+
+        ConditionKind.SCREEN -> {
+            screenLabel(value)
+        }
+
+        ConditionKind.CHARGING -> {
+            chargingLabel(value)
+        }
+
+        ConditionKind.HEADSET -> {
+            headsetLabel(value)
+        }
 
         // 三个「开 / 关」型系统开关：二级菜单就两行，文案都是「开」「关」
-        ConditionKind.BLUETOOTH -> switchLabel(value)
+        ConditionKind.BLUETOOTH -> {
+            switchLabel(value)
+        }
 
-        ConditionKind.CELLULAR -> switchLabel(value)
+        ConditionKind.CELLULAR -> {
+            switchLabel(value)
+        }
 
-        ConditionKind.AIRPLANE -> switchLabel(value)
+        ConditionKind.AIRPLANE -> {
+            switchLabel(value)
+        }
 
-        ConditionKind.FLASHLIGHT -> switchLabel(value)
+        ConditionKind.FLASHLIGHT -> {
+            switchLabel(value)
+        }
+
+        ConditionKind.DND -> {
+            switchLabel(value)
+        }
+
+        ConditionKind.POWERSAVE -> {
+            switchLabel(value)
+        }
+
+        ConditionKind.LOCATION -> {
+            switchLabel(value)
+        }
 
         // 时间区间没有二级菜单（点它直接弹时间选择器），走不到这里
-        ConditionKind.TIME -> value
+        ConditionKind.TIME -> {
+            value
+        }
 
-        else -> value
+        else -> {
+            value
+        }
     }
 
 // 条件**取值**那半句话（「锁屏」「振动」「开」）—— **实现只有一份**，在
@@ -225,6 +307,12 @@ internal fun conditionChoiceLabel(
 //  于是这里每条只留一行转发 —— 别在这里写分支，加一档取值请去 core 那份。
 
 internal fun ringerLabel(mode: String): String = conditionValueLabel(ConditionKind.RINGER, mode)
+
+internal fun callLabel(value: String): String = conditionValueLabel(ConditionKind.CALL, value)
+
+internal fun networkLabel(value: String): String = conditionValueLabel(ConditionKind.NETWORK, value)
+
+internal fun batteryLabel(value: String): String = conditionValueLabel(ConditionKind.BATTERY, value)
 
 internal fun orientationLabel(value: String): String = conditionValueLabel(ConditionKind.ORIENTATION, value)
 
@@ -264,21 +352,29 @@ internal fun tileSubtitle(
     appLabel: String?,
 ): String? =
     when {
-        // 「应用控制」那一格 / 抽屉里的「应用控制」那一行：小字**只写应用名**（`微信`）。
+        //  「应用控制」那一格绑的是「结束前台应用」：没有应用名可写（目标是按下那一刻才定的），
+        //  这一格就写**动作名本身** —— 否则它既没有小字、行首字形又与「结束应用」同一颗，
+        //  隔着网格看不出绑的是哪一档。
+        ActionCatalog.isAppFamilyTile(spec) && current is Action.ProcessForeground -> {
+            I18n.get(Strings.TOOL_STOP_FOREGROUND_APP)
+        }
+
+        // 「应用控制」那一格（网格里那格 / 抽屉里那一行）：小字**只写应用名**（`微信`）。
         //
         //  **不加「打开应用:」前缀、也不带括号注记**（用户口径「只要应用名，不用打开应用
         // 和细节之类的」）：这一行只有一格宽，前缀一占、名字就只剩一半；而「打开 / 结束」这件事
         //  行首那颗字形已经说了（`PageIcons.AppOpen` / `AppStop`），再写一遍就是把同一句说两次。
         //  所以这一支**不走** `CommandTitle` 的任何出口，直接取应用名 —— 那一族的三段材料里
         //  「名字」是动词（`打开应用`）、「状态」是目标，哪一段都不是这一格要的。
-        spec.token == ActionCatalog.APP_CONTROL_TILE || spec.token == ActionCatalog.APP_TILE -> {
+        //  哪一格属于这一族由模型答（`isAppFamilyTile`），界面不比 token。
+        ActionCatalog.isAppFamilyTile(spec) -> {
             appLabel?.takeIf { it.isNotBlank() }
         }
 
         //  「计时器」那一格：小字只写**时长**（`5 分钟`）—— 格子名已经在标题上。
         //  它没有下一层菜单（格子本身就是那个动作），所以 `modeHitOf` 查不到它，
-        //  这里按格子的标记 token 认领；不认识这一格就是「没绑」。
-        spec.token == ClockCatalog.TILE -> {
+        //  这里按模型那一份判据认领；不认识这一格就是「没绑」。
+        ClockCatalog.isTimerTile(spec.token) -> {
             ClockCatalog.durationOf(current)
         }
 
@@ -365,7 +461,7 @@ internal fun actionRowView(
 }
 
 /**
- * 「应用控制」（网格那一格）与「选择应用」（抽屉那一行）绑成什么样，就画什么样 ——
+ * 「应用控制」那一格（网格 / 抽屉里都是它）绑成什么样，就画什么样 ——
  * 分**两族**：打开族一颗、结束一颗。
  *
  *  「打开」这一族含整个应用、应用里的某个界面、以及应用注册的快捷方式（`appshortcut:`）——
@@ -382,10 +478,12 @@ private fun boundAppIcon(
     current: Action?,
 ): ImageVector? {
     if (current == null) return null
-    if (spec.token != ActionCatalog.APP_CONTROL_TILE && spec.token != ActionCatalog.APP_TILE) return null
+    if (!ActionCatalog.isAppFamilyTile(spec)) return null
     return when (current) {
-        //  结束那一档：「停掉」的方块 —— 与菜单「结束应用」那一行同一颗
-        is Action.Process -> {
+        //  结束那一档：「停掉」的方块 —— 与菜单「结束应用」那一行同一颗。
+        //  「结束前台应用」同一颗：两者是同一件事的两个目标，而这一格只有一格宽，
+        //  区别由小字说（见 [tileSubtitle]）。
+        is Action.Process, is Action.ProcessForeground -> {
             PageIcons.AppStop
         }
 
@@ -405,7 +503,7 @@ private fun boundAppIcon(
  * 点一下就落成一步的不给。
  *
  *  判据只有 `ActionCatalog.clickKind` —— 那是「这一行点下去会发生什么」的唯一答案。
- *  以前这里自己判 `APP_TILE` 与 `popsSelector`，与网格 `BindingTile` 那份判出了两个结果：
+ *  以前这里自己按 token 与「有没有菜单」判，与网格 `BindingTile` 那份判出了两个结果：
  *  「应用控制」在网格里是选择器（它弹原地菜单，对的），在抽屉里是右箭头（说它跳页，错的）。
  *  同一个格子两种指示，用户只能猜哪个是真的。
  */

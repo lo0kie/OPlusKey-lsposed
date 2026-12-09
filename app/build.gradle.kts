@@ -403,11 +403,11 @@ dependencies {
     // 栈用 navBackStackOf（纯内存、不要求 @Serializable）—— 页面进程死了本来也不该恢复栈。
     implementation("io.github.suqi8.coui.kmp:coui-nav-android:1.1.0")
     // Tabler 图标（lyxnx 分支，版本号跟 Tabler 本体；R8 裁掉未引用字形）。
-    // 3.50.0 是下限：`opacity` 到 3.50 才进 Tabler（「原版动画」那一行的行首用它）；
+    // 当前 3.52.0；3.50.0 是下限：`opacity` 到 3.50 才进 Tabler（「原版动画」那一行的行首用它）；
     // 3.49 那一档的下限是 `circle-play` / `circle-pause` / `circle-stop`，之前拿 `player-play` 顶过 ——
     // 那颗是**光秃秃一个三角**、不带圆圈，不是同一个字形。
     // （旧注释里「镜像源缺 3.45.0+ 的 AAR」已不成立：3.45.0 起的 aar 现在都在 Maven Central。）
-    implementation("io.github.lyxnx.compose.ui:tabler-icons-android:3.50.0")
+    implementation("io.github.lyxnx.compose.ui:tabler-icons-android:3.52.0")
     // ComposeView 需要 ViewTreeLifecycleOwner / ViewModelStoreOwner，宿主树里没有，自建挂载
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.0")

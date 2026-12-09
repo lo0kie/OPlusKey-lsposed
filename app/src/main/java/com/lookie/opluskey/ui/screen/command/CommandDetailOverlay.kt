@@ -302,9 +302,6 @@ internal fun SettingsPage.resetCommandDraft() {
  * 多条页的 FAB **不走这里**：它按「步数 / 是否在改一条已存的」判（见 `CommandFloatingButton`，
  * 新写一条只有一步时干脆不画），「重置」仍按本判据。
  *
- *  排序态（`stepEditing`）下 FAB 仍在，只是换了文案（「完成」，见 `CommandFloatingButton`）：
- *  那时改的是步骤顺序、不是命令内容，保存没有意义，出路只有那一颗。顶栏那颗「重置」不画。
  */
 internal fun SettingsPage.commandDraftHasContent(): Boolean =
-    !commandDraft.stepEditing &&
-        (commandDraft.draft.editingName != null || commandDraft.draft.name.isNotBlank() || payloadBlockedReason() == null)
+    commandDraft.draft.editingName != null || commandDraft.draft.name.isNotBlank() || payloadBlockedReason() == null

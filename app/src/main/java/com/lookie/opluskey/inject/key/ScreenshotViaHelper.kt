@@ -1,6 +1,7 @@
 package com.lookie.opluskey.inject.key
 
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -54,6 +55,19 @@ internal object ScreenshotViaHelper {
     @Volatile
     private var signaturesLogged = false
 
+    /** 「区域截屏」那条 ColorOS 服务入口。 */
+    private const val SCREENSHOT_SOURCE_KEY = "screenshot_source"
+
+    /**
+     * 区域截屏的来源值 —— `OplusScreenshotArgs.SOURCE_AREA_SCREENSHOT` 之外，真机实测
+     * `systemQuickTileArea` 才会打开区域选择界面（见 `docs/device/actions/capture.md` 三十七）。
+     */
+    private const val AREA_SCREENSHOT_SOURCE = "systemQuickTileArea"
+
+    /** 区域截屏签名的日志只打一遍。 */
+    @Volatile
+    private var areaSignaturesLogged = false
+
     fun take(
         loader: ClassLoader?,
         contextProvider: () -> Context?,
@@ -82,6 +96,56 @@ internal object ScreenshotViaHelper {
             XLog.w("截图（Helper）：失败（${e.javaClass.simpleName}）：${e.message}")
             false
         }
+    }
+
+    /**
+     * 打开 ColorOS 的**区域截屏** —— 没有按键可注入，只能调系统截屏服务。
+     *
+     *  真机（PJD110 / ColorOS 17）实测：`OplusScreenshotManager.takeScreenshot(Bundle)` 带上
+     *  `screenshot_source = "systemQuickTileArea"` 会拉起截屏 App 的区域选择界面
+     *  （「拖动画出矩形」）。`ThreeFingersPress` 虽然也是区域来源，但在这台机器上会被
+     *  `RejectStartArea` 拒掉。
+     *
+     *  失败一律返回 false、不抛：调用点在 AMS 的广播入口，漏一个异常出去就是 system_server 崩。
+     */
+    fun takeArea(loader: ClassLoader?): Boolean {
+        val cls =
+            try {
+                Reflect.findClass(loader, Framework.Calls.OPLUS_SCREENSHOT_MANAGER)
+            } catch (e: Throwable) {
+                XLog.w("区域截屏（系统服务）：找不到类时抛错（${e.javaClass.simpleName}）：${e.message}")
+                null
+            } ?: run {
+                XLog.w("区域截屏（系统服务）：${Framework.Calls.OPLUS_SCREENSHOT_MANAGER} 找不到，这条走不通")
+                return false
+            }
+        logAreaSignaturesOnce(cls)
+        return try {
+            val manager =
+                cls.getMethod(Framework.Calls.GET_INSTANCE).invoke(null) ?: run {
+                    XLog.w("区域截屏（系统服务）：getInstance() 返回 null，这条走不通")
+                    return false
+                }
+            val method = cls.getMethod(Framework.Calls.TAKE_SCREENSHOT, Bundle::class.java)
+            val extras =
+                Bundle().apply {
+                    putString(SCREENSHOT_SOURCE_KEY, AREA_SCREENSHOT_SOURCE)
+                }
+            method.invoke(manager, extras)
+            XLog.w("区域截屏（系统服务）：已发起（source=$AREA_SCREENSHOT_SOURCE）")
+            true
+        } catch (e: Throwable) {
+            XLog.w("区域截屏（系统服务）：失败（${e.javaClass.simpleName}）：${e.message}")
+            false
+        }
+    }
+
+    /** 把区域截屏入口的签名打一行 —— 换 ROM 时能看出方法名 / 参数有没有变。 */
+    private fun logAreaSignaturesOnce(cls: Class<*>) {
+        if (areaSignaturesLogged) return
+        areaSignaturesLogged = true
+        val methods = cls.declaredMethods.filter { it.name == Framework.Calls.TAKE_SCREENSHOT }
+        XLog.w("区域截屏（系统服务）：takeScreenshot = ${methods.joinToString(" | ") { it.toGenericString() }}")
     }
 
     /**

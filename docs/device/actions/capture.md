@@ -104,6 +104,34 @@
 - 注入**不要放在 `system_server` 主线程上**：`WAIT_FOR_FINISH` 会等事件被处理完，那一下等于把整机挂住；
 - 全程不抛：调用点在 AMS 的广播入口，漏一个异常出去就是 `system_server` 崩。
 
+## 三十七、区域截屏：`OplusScreenshotManager` + `screenshot_source = systemQuickTileArea`（实测，2026-12-09，PJD110 / ColorOS 17）
+
+**结论**
+
+区域截屏没有对应的按键可注入，走 ColorOS 自己的截屏服务入口：
+
+| 入口 | 结果 |
+| --- | --- |
+| `service call color_screenshot 1`（Bundle 为 null） | 直接截一张全屏图，进截图预览 |
+| `OplusScreenshotManager.takeScreenshot(Bundle)`，`screenshot_source = "ThreeFingersPress"` | 截屏 App 记 `RejectStartArea: isReject: true`，不进入区域选择 |
+| 同上，`screenshot_source = "systemQuickTileArea"` | **正常进入区域选择**（截屏 App 的 `EditorActivity`，屏上提示「拖动画出矩形」） |
+
+`ThreeFingersPress` 是 `OplusScreenshotArgs.SOURCE_AREA_SCREENSHOT` 的取值，但这条取值还带着三指手势的上下文
+（`pointers` / `startSequence` 等）；只传 source 时会被截屏 App 拒掉。**区域截屏用
+`systemQuickTileArea`** —— 这是系统快捷开关里「区域截屏」那一项的来源，不依赖手势参数。
+
+**不要用 `ScreenshotHelper.takeScreenshot(5, …)` 代替**：`OplusDisplayPolicy` 里的 `5` 是
+`takeScreenshot(int source, …)` 的 **source 参数**，不是「区域截屏」类型；那一条仍会按 handler 的
+`getSource()` 走三指截图。区域截屏只认 Bundle 里的来源字符串。
+
+**模块侧落点**
+
+- 宿主进程不直接调：区域截屏请注入侧执行（`ModuleWire.ACTION_SCREENSHOT_AREA`）；
+- 注入侧在 `system_server` 里反射 `com.oplus.screenshot.OplusScreenshotManager.getInstance()`，
+  再调 `takeScreenshot(Bundle)`，Bundle 只放 `screenshot_source = "systemQuickTileArea"`；
+- 类名登记在 `bridge/Framework.kt` 的候选表里，签名第一次调用时打进日志；
+- 失败只记日志、不抛（AMS 广播入口，漏异常就是 system_server 崩）。
+
 ## 17.7 录音的三态：切换在意图里、停止只有 AIDL（2026-11-08，PLK110 / ColorOS 17）
 
 `oplus:recording` 原来只是一条意图（`oplus.intent.action.START_RECORD_FROM_CUBE_BUTTON` →

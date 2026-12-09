@@ -705,6 +705,9 @@ internal object Framework {
         /** `ScreenshotHelper.takeScreenshot(int, Handler, Consumer)`。 */
         const val TAKE_SCREENSHOT = "takeScreenshot"
 
+        /** `com.oplus.screenshot.OplusScreenshotManager` —— ColorOS 的截屏服务入口（区域截屏用它）。 */
+        const val OPLUS_SCREENSHOT_MANAGER = "com.oplus.screenshot.OplusScreenshotManager"
+
         /** `android.view.KeyEvent` —— 只为 `injectInputEvent` 拿它的 `ACTION_*` 常量。 */
         const val KEY_EVENT = "android.view.KeyEvent"
 

@@ -112,6 +112,47 @@ enum class ConditionKind(
     /** 响铃状态等于取值（`normal` / `vibrate` / `silent`）。 */
     RINGER("ringer", choices = listOf("normal", "vibrate", "silent")),
 
+    /**
+     * **通话状态**：`in_call`（通话中）/ `ringing`（来电响铃）/ `idle`（不在通话）。
+     *
+     *  蜂窝通话读 `TelephonyManager.getCallState()` —— 宿主 uid 已有 `READ_PHONE_STATE`（本项目按
+     *  uid 判权限，模块自己的清单不参与）；VoIP（微信 / QQ 通话）不走蜂窝状态，另用
+     *  `AudioManager.mode` 的 `MODE_IN_CALL` / `MODE_IN_COMMUNICATION` 兜住，算进 `in_call`。
+     *  `ringing` 只认蜂窝来电：音频模式分不出「响铃」与「正在通话」。
+     *
+     *  读不到（没有权限 / 系统服务拿不到）按「判不出」处理：三档都不成立，与
+     *  `ConditionProbe` 头部那条契约一致。`in_call` 在响铃那一刻不成立（让 `ringing` 单独成立），
+     *  否则 `${sys.call}` 会在来电时念成「通话中」。
+     */
+    CALL("call", choices = listOf("in_call", "ringing", "idle")),
+
+    /**
+     * **网络连接**：`online`（有网）/ `offline`（没网）。
+     *
+     *  判的是「此刻能不能上网」，不是某个开关：当前活动网络要同时具备
+     *  `NET_CAPABILITY_INTERNET` 与 `NET_CAPABILITY_VALIDATED`（系统联网检查通过）才算 `online`。
+     *  所以「连着 Wi-Fi 但上不了网」「移动数据开着但没信号」都算 `offline` —— 与
+     *  [CELLULAR] / [WIFI] 那两个**开关**条件不是一回事。
+     *
+     *  没有活动网络是明确的 `offline`；读不到系统服务 / 没有 `ACCESS_NETWORK_STATE` 时按
+     *  「判不出」处理，两档都不成立（不能把读失败当成「没网」，那会让规则凭空命中）。
+     */
+    NETWORK("network", choices = listOf("online", "offline")),
+
+    /**
+     * **电量阈值**：`below:20`（低于 20%）/ `above:80`（高于 80%）/ `equal:50`（等于 50%），
+     *  取值与解析见 [BatteryThreshold]。
+     *
+     *  判定读 sticky `ACTION_BATTERY_CHANGED` 的 `level` / `scale`（宿主 uid 拿得到，不需要额外
+     *  权限）；低于 / 高于是**严格不等**（正好等于阈值不算命中），等于按精确相等。
+     *  读不到电量广播按「判不出」处理。
+     *
+     *  这一档也是系统变量 `${sys.battery}`：输出值是此刻的电量数（`57`），`.text` 念成「57%」。
+     *
+     *  取值是「方向 + 数值」，界面在二级菜单里先选方向（低于 / 高于 / 等于），再弹一次数值滑杆。
+     */
+    BATTERY("battery", choices = listOf(BATTERY_BELOW, BATTERY_ABOVE, BATTERY_EQUAL)),
+
     /** 屏幕方向等于取值（`portrait` / `landscape`）。 */
     ORIENTATION("orientation", choices = listOf("portrait", "landscape")),
 
@@ -151,6 +192,15 @@ enum class ConditionKind(
      *  （见 `ConditionProbe` 头部那条契约）。
      */
     FLASHLIGHT("flashlight", choices = listOf("on", "off")),
+
+    /** **免打扰**：`on` / `off`。读 `Settings.Global.zen_mode`（0 = 关，其余都算开着）。 */
+    DND("dnd", choices = listOf("on", "off")),
+
+    /** **省电模式**：`on` / `off`。读 `Settings.Global.low_power`。 */
+    POWERSAVE("powersave", choices = listOf("on", "off")),
+
+    /** **定位服务**：`on` / `off`。读 `Settings.Secure.location_mode`（0 = 关，1/2/3 都算开着）。 */
+    LOCATION("location", choices = listOf("on", "off")),
     ;
 
     /**

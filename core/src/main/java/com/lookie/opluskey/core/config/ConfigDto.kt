@@ -120,6 +120,7 @@ internal data class ConfigDto(
                 .ofFields(global.toValues())
                 .copy(
                     commonCommands = global.commonCommands.parsed(),
+                    vibrationPattern = global.vibrationPattern,
                     toastFluid =
                         if (version < ConfigCodec.VERSION_FLUID_DEFAULT) true else global.toastFluid,
                 )
@@ -306,6 +307,8 @@ internal data class SceneRuleDto(
     /** 「单击后长按」的松手 —— 与 [releaseOn] / [release] 同一对，挂在另一档上。 */
     val chainReleaseOn: Boolean = false,
     val chainRelease: String = Action.NONE,
+    /** 「整键交还系统」开关（`SceneRule.handBack`）。 */
+    val handBack: Boolean = false,
     val enabled: Boolean = true,
 ) {
     /**
@@ -330,6 +333,7 @@ internal data class SceneRuleDto(
             release = Action.parse(release),
             chainReleaseOn = chainReleaseOn,
             chainRelease = Action.parse(chainRelease),
+            handBack = handBack,
             enabled = enabled,
         )
     }
@@ -380,6 +384,7 @@ internal data class SceneRuleDto(
                 release = scene.release.token,
                 chainReleaseOn = scene.chainReleaseOn,
                 chainRelease = scene.chainRelease.token,
+                handBack = scene.handBack,
                 enabled = scene.enabled,
             )
     }
@@ -578,6 +583,9 @@ internal data class GlobalDto(
     /** 无操作时振动 —— 老文件没有这一项，退回默认（关）。 */
     @SerialName("vibrate_on_none")
     val vibrateOnNone: Boolean = GlobalConfig.DEFAULT_VIBRATE_ON_NONE,
+    /** 公共设置的振动方式 id —— 老文件没有这一项，退回默认一下短振。 */
+    @SerialName("vibration_pattern")
+    val vibrationPattern: String = "",
     val toastOnRun: Boolean = GlobalConfig.DEFAULT_TOAST_ON_RUN,
     /** 执行时提示走流体云 —— 老文件没有这一项，退回默认（开，见 v63 那次语义迁移）。 */
     @SerialName("toast_fluid")
@@ -737,6 +745,7 @@ internal data class GlobalDto(
                 vibrate = g.vibrate,
                 vibrateStrength = g.vibrateStrength,
                 vibrateOnNone = g.vibrateOnNone,
+                vibrationPattern = g.vibrationPattern,
                 toastOnRun = g.toastOnRun,
                 toastFluid = g.toastFluid,
                 toastNotify = g.toastNotify,

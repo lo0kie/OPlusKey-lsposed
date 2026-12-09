@@ -784,6 +784,28 @@ object ModuleWire {
     const val EXTRA_SENT_AT = "sent_at"
 
     /**
+     * 宿主进程 → 注入侧：**场景状态机算好的「整键交还」位**（`host/SceneWatch` 发，`inject/wire/HandBackChannel` 收）。
+     *
+     *  为什么要有这一条：判定手势必须先吞掉 DOWN，命中场景后主机再决定「不认领」已经晚了 ——
+     *  ROM 的原生动作就在被吞掉的原方法里，注入侧不认领救不回来。所以交还必须**在按下之前**
+     *  就算好：宿主常驻状态机盯着场景条件，把「此刻哪些键要整键交还」推给注入侧；
+     *  注入侧在拦截点只读这一位，置位就放行原方法（系统原生动作直接发生，不需要重注入）。
+     *
+     *  与配置广播同一套信任边界（只有宿主 / 同 uid 的设置页能发，见 `KeyHooks` 的来源校验）。
+     */
+    const val ACTION_SCENE_HAND_BACK = "com.lookie.opluskey.SCENE_HAND_BACK"
+
+    /** 交还位里那几颗键的 `KeyId.id`，换行分隔；空串 = 此刻没有键要交还。 */
+    const val EXTRA_SCENE_KEYS = "scene_keys"
+
+    /**
+     * 算这一份交还位时配置的指纹（`ConfigBroadcast.tag`）—— 注入侧只认与手上那份配置相同的位。
+     *
+     *  防止「配置刚落盘、状态机还用旧表算出来的位」在切换的那几毫秒里生效。
+     */
+    const val EXTRA_SCENE_TAG = "scene_tag"
+
+    /**
      * 宿主进程 → 设置页：**宿主侧的模块已经加载**（由 `host/GestureReceiver` 在拿到 Context 后发出，
      * 那一步只有模块注入成功才跑得到）。
      *
@@ -917,6 +939,19 @@ object ModuleWire {
 
     /** [ACTION_INJECT_KEY] 里带「要注入的键码」（`KeyId.KEYCODE_SYSRQ` 之类）。 */
     const val EXTRA_INJECT_CODE = "inject_code"
+
+    /**
+     * 宿主 → 注入侧：**打开区域截屏**（ColorOS 的区域选择界面）。
+     *
+     *  区域截屏没有对应的按键可注入，只能由注入侧（`system_server`）调
+     *  `OplusScreenshotManager.takeScreenshot(Bundle)`，Bundle 里放
+     *  `screenshot_source = "systemQuickTileArea"`。真机实测它会打开系统截屏 App 的
+     *  区域选择界面（「拖动画出矩形」）。
+     *
+     *  与 [ACTION_INJECT_KEY] 同一条广播通道：收方是 `inject/KeyHooks` 的 AMS 广播入口，
+     *  发送侧仍然 `setPackage(宿主包名)` 定向。
+     */
+    const val ACTION_SCREENSHOT_AREA = "com.lookie.opluskey.SCREENSHOT_AREA"
 
     /**
      * 宿主 → 注入侧：**替它弹一条提示**（[EXTRA_TOAST_TEXT]）。

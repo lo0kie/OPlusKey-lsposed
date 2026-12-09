@@ -168,6 +168,13 @@ interface OwnSettings {
      */
     val vibrateOnNone: Boolean
 
+    /**
+     * 这一档自己的「**振动方式**」（`VibrationPattern.id`，空串 = 默认一下短振）。
+     *
+     *  只在 [useOwnSettings] 开着时算数；与 [vibrate] 同一组 —— 振动关着时它不参与取值。
+     */
+    val vibrationPattern: String
+
     /** 这一档自己的「执行时提示」—— 只在 [useOwnSettings] 开着时算数。 */
     val toastOnRun: Boolean
 

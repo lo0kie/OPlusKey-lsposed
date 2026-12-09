@@ -22,12 +22,14 @@ import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.Gesture
 import com.lookie.opluskey.core.model.GestureTrigger
+import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.NoticeSpec
 import com.lookie.opluskey.core.model.OwnSettings
 import com.lookie.opluskey.core.model.ToastNotice
+import com.lookie.opluskey.core.model.VibrationPattern
 import com.lookie.opluskey.core.model.gestureOrNull
 import com.lookie.opluskey.core.model.isReleasePhase
 import com.lookie.opluskey.core.model.sceneIndexOf
@@ -104,9 +106,6 @@ internal object GestureExec {
      */
     private const val STALE_MS = 2000L
 
-    /** 触觉反馈的时长（毫秒）—— 与最初宿主侧那路同一档（30ms 短振）。 */
-    private const val HAPTIC_MS = 30L
-
     /**
      * 组合场景快照的**保质期**（毫秒）。
      *
@@ -115,19 +114,6 @@ internal object GestureExec {
      *  同一量级：都只用来兜「积压 / 丢事件」，不是正常路径。
      */
     private const val COMBO_SCENE_MAX_AGE_MS = 3000L
-
-    /**
-     * 三档强度对应的振幅（0..255，见 `VibrationEffect.createOneShot`）。
-     *
-     *  三档都写成**具体值**、不用 `DEFAULT_AMPLITUDE`：那一档交给设备自己决定（各家 128~255 不等），
-     *  真机上可能出现「中」比「强」还重。档次是本模块自己的语义，不该由 ROM 的默认值定义。
-     */
-    private val HAPTIC_AMPLITUDES =
-        intArrayOf(
-            60, // 弱
-            140, // 中（默认）
-            255, // 强
-        )
 
     /**
      * 装配：执行器、Context，以及「刚执行完一个动作」的回执。
@@ -452,7 +438,9 @@ internal object GestureExec {
         //  整段按住就是完全静默的 —— 与单键那条（`runAction` 里同一处）一字不差。
         if (!action.isBound) {
             XLog.w("$subject：这一档是无操作，不执行")
-            if (!repeat || comboRepeatVibrate(combo, trigger)) haptic(config, combo, force = true)
+            if (!repeat || comboRepeatVibrate(combo, trigger)) {
+                haptic(config, combo, force = true, usePattern = !repeat)
+            }
             return
         }
         val log =
@@ -468,7 +456,9 @@ internal object GestureExec {
         //  「独立设置」开着才看这一组自己那份）；传给 `run` 的第二位也是同一份结论。
         val own = config.effectiveFor(combo)
         val colorOsApi = own.colorOsApi
-        if (comboShouldVibrate(action, colorOsApi) && (!repeat || comboRepeatVibrate(combo, trigger))) haptic(config, combo)
+        if (comboShouldVibrate(action, colorOsApi) && (!repeat || comboRepeatVibrate(combo, trigger))) {
+            haptic(config, combo, usePattern = !repeat)
+        }
         val pending = if (repeat) null else noticeIfNeeded(config, action, keyLabel, gestureLabel, combo)
         //  执行结果只有成功才算数：失败回执已经由执行器那边弹过（`notifyFailure`），
         //  这里不再补报；而 `lastActionAt` / 报活是「真的做成了」的凭证，失败时置位就是假绿灯。
@@ -590,7 +580,9 @@ internal object GestureExec {
                     //  「这一档没绑」与「模块没生效」在手上完全一样。
                     //  **连发的重复也看那颗键的「每次触发都振动」**：这一档本来就没有动作，
                     //  按住不放时那几十下重复若也不振，整段按住就是完全静默的（用户报过）。
-                    if (!repeat || repeatVibrate(keyConfig, trigger)) haptic(config, keyConfig, force = true)
+                    if (!repeat || repeatVibrate(keyConfig, trigger)) {
+                        haptic(config, keyConfig, force = true, usePattern = !repeat)
+                    }
                     return
                 }
         val r =
@@ -610,7 +602,9 @@ internal object GestureExec {
         // 链路自检那一笔必须在 `run` **之后**，且「无操作」不算执行过：
         //  `run` 内部吞掉执行异常，绑了个解析不出来的 token 也走同一条路 —— 提前置位会让
         //  「关于模块」的「使用验证」在什么都没发生时显示已生效（假绿灯）。
-        if (shouldVibrate(repeat, keyConfig, trigger, fired, colorOsApi)) haptic(config, keyConfig)
+        if (shouldVibrate(repeat, keyConfig, trigger, fired, colorOsApi)) {
+            haptic(config, keyConfig, usePattern = !repeat)
+        }
         // 提示只在第一次派发时说：连续触发的重复是同一次按压（按住不放），弹几十条没有意义。
         //  返回值 = 这一句要等命令跑完才能拼（「用输出代替命令名」那一档），交给执行侧发。
         val pending = if (repeat) null else announceOnce(config, keyConfig, id, trigger, fired)
@@ -903,6 +897,13 @@ internal object GestureExec {
          *  时仍然振（用户报过）。界面上那颗现在也只在振动反馈开着时出现，两处同一条口径。
          */
         force: Boolean = false,
+        /**
+         * `false` = 这一次是**连发的重复**，只给默认一下短振。
+         *
+         *  振动方式是「这一档执行了」的完整节奏；按住不放每 100ms 重放一遍整段会把
+         *  短振连成一条长鸣，反而分不出「又触发了一次」。
+         */
+        usePattern: Boolean = true,
     ) {
         //  一次解析，振不振与振多强都读它（判据见 `Config.effectiveFor`）
         val own = config.effectiveFor(owner)
@@ -914,9 +915,22 @@ internal object GestureExec {
             val ctx = appContext ?: return
             val v = ctx.getSystemService(android.os.Vibrator::class.java) ?: return
             // 越界的强度在 `GlobalConfig.ofFields` 那一层已经钳过（手改文件也能进来），
-            //  这里再兜一次：索引越界会抛 IndexOutOfBounds，而这段跑在按键路径上。
-            val amplitude = HAPTIC_AMPLITUDES[own.vibrateStrength.coerceIn(HAPTIC_AMPLITUDES.indices)]
-            v.vibrate(android.os.VibrationEffect.createOneShot(HAPTIC_MS, amplitude))
+            //  `vibrateAmplitude` 里再兜一次：索引越界会抛 IndexOutOfBounds，而这段跑在按键路径上。
+            val amplitude = GlobalConfig.vibrateAmplitude(own.vibrateStrength)
+            val pattern = if (usePattern) VibrationPattern.ofId(own.vibrationPattern) else null
+            if (pattern != null) {
+                //  振动方式：时间轴与选择器里的试听同源（`VibrationPattern.timings`），
+                //  振幅仍按这一档的「振动强度」。
+                v.vibrate(
+                    android.os.VibrationEffect.createWaveform(
+                        pattern.timings(),
+                        pattern.amplitudes(amplitude),
+                        -1,
+                    ),
+                )
+            } else {
+                v.vibrate(android.os.VibrationEffect.createOneShot(VibrationPattern.SHORT_MS, amplitude))
+            }
         } catch (e: Throwable) {
             XLog.w("触觉反馈失败（忽略）：${e.message}")
         }

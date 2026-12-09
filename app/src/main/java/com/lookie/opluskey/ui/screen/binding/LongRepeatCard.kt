@@ -721,7 +721,7 @@ internal fun SettingsPage.RepeatVibrateBlockedDialog() {
         show = RepeatVibrateBlocked.open,
         title = I18n.get(Strings.BINDING_REPEAT_VIBRATE_BLOCKED_TITLE),
         summary = I18n.get(Strings.BINDING_REPEAT_VIBRATE_BLOCKED_BODY),
-        action = I18n.get(Strings.COMMON_GOT_IT),
+        action = I18n.get(Strings.DIALOG_CONFIRM),
         positiveDanger = false,
         //  这一窗没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { RepeatVibrateBlocked.clear() },

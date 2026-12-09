@@ -351,7 +351,7 @@ internal fun SettingsPage.ActionTile(
                     //    那里要说的是「这一格就是当前绑的」，不是「点了还有一层」。
                     //
                     //  **只问 `clickKind`**：这一格点下去干什么，清单里已经答了。这里再列一遍 token
-                    //  的话，`APP_TILE`（弹原地菜单）就会被写成右箭头 —— 抽屉那边原先正是这么错的。
+                    //  的话，弹原地菜单的格子就会被写成右箭头 —— 抽屉那边原先正是这么错的。
                     //  尺寸与配色逐档对齐（[ENTRY_INDICATOR_SIZE] / [entryIndicatorColor]），
                     // 换掉之后占位与观感不变。
                     if (trailingDot) {
