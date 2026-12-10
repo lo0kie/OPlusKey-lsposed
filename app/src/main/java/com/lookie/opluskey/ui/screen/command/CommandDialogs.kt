@@ -97,7 +97,7 @@ private fun SettingsPage.DeletePickedDialog() {
         onDismiss = { CommandListEditState.confirmDeletePicked = false },
         onConfirm = {
             CommandListEditState.confirmDeletePicked = false
-            val targets = configState.commands.value.filter { it.name in picked }
+            val targets = configState.commands.value.filter { it.token in picked }
             targets.forEach { removeCommand(it) }
             CommandListEditState.clearPicked()
             CommandListEditState.editing = false

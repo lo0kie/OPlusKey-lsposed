@@ -41,6 +41,9 @@ internal object ConfigTransfer {
     /** 「导入配置」的请求码 —— 这条是**打开**文件（`ACTION_OPEN_DOCUMENT`），不是保存。 */
     private const val REQ_IMPORT_CONFIG = 0x4943
 
+    /** 导出轮次附在 Intent 的 clipData 里，区分「这一轮」与超时后迟到的旧回调。 */
+    private const val EXTRA_EXPORT_ROUND = "opluskey.export_round"
+
     /** 导出文件的**内容**时间戳（精确到秒，方便对齐别处的记录）。 */
     private val HEADER_STAMP: java.time.format.DateTimeFormatter =
         java.time.format.DateTimeFormatter
@@ -145,6 +148,9 @@ internal object ConfigTransfer {
      */
     private var pendingExport: String? = null
 
+    /** 与 [pendingExport] 配套的轮次；结果回来时和 Intent 上带的轮次比对。 */
+    private var pendingExportRound = 0
+
     /**
      * 导出是否正等着「保存到」的结果。
      *
@@ -178,8 +184,7 @@ internal object ConfigTransfer {
                     XLog.w("导出：上一轮的看门狗到点（新一轮已经开始），跳过")
                 } else if (exportInFlight) {
                     XLog.w("导出：${EXPORT_TIMEOUT_MS}ms 内没等到「保存到」的结果 ⇒ 解除占用（下次可以再点）")
-                    exportInFlight = false
-                    pendingExport = null
+                    abandonExport(round)
                 }
             },
             EXPORT_TIMEOUT_MS,
@@ -188,6 +193,19 @@ internal object ConfigTransfer {
 
     /** 导出的轮次（见 [armExportWatchdog]）—— 每次挂看门狗 +1，只有最新那一轮能清占用。 */
     private var exportRound = 0
+
+    /**
+     * 超时时把这一轮作废，而不只是清占用。
+     *
+     *  SAF 回调还可能迟到；旧回调必须带着旧轮次被认出来并丢弃，不能拿新一轮的正文写进旧 uri。
+     */
+    private fun abandonExport(round: Int) {
+        if (round != exportRound || !exportInFlight) return
+        exportRound++
+        exportInFlight = false
+        pendingExport = null
+        pendingExportRound = 0
+    }
 
     /**
      * “导出日志”：弹系统的“保存到”选择器（SAF），用户挑完位置再把文本写进那个 uri。
@@ -264,6 +282,7 @@ internal object ConfigTransfer {
         // —— 写 `.log` 也会被对话框换成 `.txt`（同 [EXPORT_MIME] 注释里那条实测）。
         val name = "OPlusKey-" + now.format(FILE_STAMP) + ".txt"
         pendingExport = body
+        pendingExportRound = exportRound
         exportInFlight = true
         armExportWatchdog.invoke()
         val intent =
@@ -271,6 +290,7 @@ internal object ConfigTransfer {
                 addCategory(android.content.Intent.CATEGORY_OPENABLE)
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TITLE, name)
+                clipData = android.content.ClipData.newPlainText(EXTRA_EXPORT_ROUND, exportRound.toString())
             }
         try {
             FileResultHook.arm(activity) { chain -> handleFileResult(chain) }
@@ -278,6 +298,7 @@ internal object ConfigTransfer {
             XLog.w("导出日志：已弹出保存位置选择器（${body.length} 字符）")
         } catch (e: Throwable) {
             pendingExport = null
+            pendingExportRound = 0
             exportInFlight = false
             XLog.w("导出日志：拉不起选择器：${e.message}")
             HostSession.page?.hint(
@@ -371,6 +392,7 @@ internal object ConfigTransfer {
         }
         val now = java.time.LocalDateTime.now()
         pendingExport = text
+        pendingExportRound = exportRound
         exportInFlight = true
         armExportWatchdog.invoke()
         val intent =
@@ -381,6 +403,7 @@ internal object ConfigTransfer {
                     android.content.Intent.EXTRA_TITLE,
                     "OPlusKey-" + now.format(FILE_STAMP) + ".bin",
                 )
+                clipData = android.content.ClipData.newPlainText(EXTRA_EXPORT_ROUND, exportRound.toString())
             }
         try {
             FileResultHook.arm(activity) { chain -> handleFileResult(chain) }
@@ -388,6 +411,7 @@ internal object ConfigTransfer {
             XLog.w("导出配置：已弹出保存位置选择器（${text.length} 字符）")
         } catch (e: Throwable) {
             pendingExport = null
+            pendingExportRound = 0
             exportInFlight = false
             XLog.w("导出配置：拉不起选择器：${e.message}")
             page.hint(I18n.getOr(ExportKind.CONFIG.failKey, ExportKind.CONFIG.failDefault))
@@ -579,6 +603,14 @@ internal object ConfigTransfer {
                     uri = uri,
                     ok = resultCode == android.app.Activity.RESULT_OK,
                     kind = if (requestCode == REQ_EXPORT_LOG) ExportKind.LOG else ExportKind.CONFIG,
+                    round =
+                        (chain.args.getOrNull(2) as? android.content.Intent)
+                            ?.clipData
+                            ?.getItemAt(0)
+                            ?.text
+                            ?.toString()
+                            ?.toIntOrNull()
+                            ?: -1,
                 )
                 null
             }
@@ -603,9 +635,15 @@ internal object ConfigTransfer {
         uri: android.net.Uri?,
         ok: Boolean,
         kind: ExportKind,
+        round: Int,
     ) {
+        if (round != pendingExportRound) {
+            XLog.w("${kind.what}：旧轮次的迟到结果（$round / 当前 $pendingExportRound），忽略")
+            return
+        }
         val text = pendingExport
         pendingExport = null
+        pendingExportRound = 0
         exportInFlight = false
         if (!ok || uri == null || text == null) {
             XLog.w("${kind.what}：用户取消")

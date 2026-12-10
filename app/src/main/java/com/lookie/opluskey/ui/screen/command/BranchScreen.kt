@@ -121,7 +121,7 @@ internal fun SettingsPage.branchWritableHint(): String? = if (pageWritable()) nu
 /**
  * 右下角那颗「确认」—— **有改动时才出现**，点下去那一刻才检查、才落盘。
  *
- *  页内的改动（加一块 / 换条件 / 换某一档的动作 / 上移下移删除）全是在改草稿：配置一个字节都不动。
+ *  页内的改动（加一块 / 换条件 / 换某一档的动作 / 拖动换序 / 删除）全是在改草稿：配置一个字节都不动。
  *  按这颗才把整张表写回去；**写成之后留在这一页**，只报一句「已保存系统场景」——
  *  落盘完草稿重载、`dirty` 归零，这颗自己滑出去。写盘失败也留在原地（否则用户以为存好了、
  *  其实一个字节都没写）。
@@ -190,7 +190,7 @@ private fun SettingsPage.reloadBranchDraft() {
 /**
  * 「删掉这一块」的确认窗（触发点在行尾那颗「更多」菜单里，这里只负责画）。
  *
- *  为什么中间那颗菜单不当场删：这一页里「上移 / 下移」都能原样挪回来，只有删除是不可逆的，
+ *  为什么中间那颗菜单不当场删：这一页里拖动换序都能原样挪回来，只有删除是不可逆的，
  *  而那颗三点离右列（换动作）只隔几个 dp —— 点歪一下整块就没了。确认窗是这条路上唯一一道闸。
  *
  *  确认之后直接写盘（见 [deleteScene]）：不再要求回这一页点右下角 FAB。
@@ -490,6 +490,8 @@ internal fun SettingsPage.branchTimesOverlap(): Boolean =
 internal fun SettingsPage.writeBranchCondition(
     packages: List<String>,
     index: Int,
+    conditionIndex: Int = -1,
+    kind: ConditionKind = picker.branchKind,
 ): Boolean {
     //  一条「前台应用」条件可以**多选**（`包1||包2`，任一在前台即通过）：这里收的是整组，
     //  空表 / 全空串说明这一趟什么都没选，不写。
@@ -501,7 +503,7 @@ internal fun SettingsPage.writeBranchCondition(
     //  同一个应用可以当**不同块**的条件：`[微信 + 充电]` 与 `[微信 + 耳机]` 是两条不同的场景，
     //  拿「整张表里用过没有」去拦，第二块就配不出来了（跨块不禁，见 `blockKindsOf`）。
     //  一条条件内部仍去重（上面那句 `distinct()`）。
-    val condition = BranchCondition.apps(picker.branchKind, pkgs)
+    val condition = BranchCondition.apps(kind, pkgs)
     val old = branchDraftNow().scenes.getOrNull(index)
     if (old == null) {
         branchDraftNow().add(SceneRule(conditions = listOf(condition)))
@@ -513,11 +515,11 @@ internal fun SettingsPage.writeBranchCondition(
         //   · 槽位是还没配完的占位（从「添加条件」起手的那一行）⇒ 写回时按种类归位，不留在表尾。
         //  旧写法是 `appConditionIndex.coerceAtLeast(0)`，那块没有前台应用时会把**第 0 条**
         //  （可能是「屏幕状态」）替换掉 —— 用户点「再加一条条件」却丢了一条老条件。
-        val explicit = picker.branchConditionIndex
+        val explicit = conditionIndex
         val slot =
             when {
                 explicit in old.conditions.indices -> explicit
-                old.appConditionIndex(picker.branchKind) >= 0 -> old.appConditionIndex(picker.branchKind)
+                old.appConditionIndex(kind) >= 0 -> old.appConditionIndex(kind)
                 else -> -1
             }
         branchDraftNow().update(index, old.placingCondition(slot, condition).first)

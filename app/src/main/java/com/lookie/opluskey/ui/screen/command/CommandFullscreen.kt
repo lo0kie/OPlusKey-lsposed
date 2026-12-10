@@ -518,7 +518,9 @@ internal fun SettingsPage.deleteScene(at: Int): SceneBlockSave {
     }
     val next = base.toMutableList().also { it.removeAt(slot) }
     if (writeScenes(next) == CommandsSave.Failed) return SceneBlockSave.Failed
-    draft.rebase(next)
+    //  `.rebase` 会重新 load 整表，抹掉其它块未确认的改动与新增块；删这一块只从草稿里摘这一行，
+    //  快照同步到刚好写下去的那一张表，其余草稿改动原样保留。
+    draft.removeWithoutRebase(at, next)
     XLog.w("系统场景：第 ${at + 1} 块已删除")
     return SceneBlockSave.Saved
 }

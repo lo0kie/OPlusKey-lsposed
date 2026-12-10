@@ -56,6 +56,22 @@ private const val COLLECT_SWALLOW_TAIL_MS = 5_000L
 private const val HAND_BACK_TAIL_MS = 5_000L
 
 /**
+ * 「这一下归不归模块管」的唯一判据 —— 主拦截路径与按键观察者旁路共用。
+ *
+ * 只回答认不认领，不决定吞 / 补发 / 手势分档，也不改变收集期与合成事件的口径：
+ * 合成事件与保留码不归模块；配置认得出、这颗键开着、且宿主没判整键交还时才归模块。
+ */
+internal fun claimedByModule(event: KeyEvent): Boolean {
+    val keyCode = event.keyCode
+    if (keyCode in KeyId.INJECTABLE_CODES && event.deviceId < 0) return false
+    if (keyCode in KeyId.RESERVED_CODES) return false
+    val keyConfig = ConfigChannel.config.keyForCode(keyCode) ?: return false
+    if (!ConfigChannel.enabledOf(keyConfig.id)) return false
+    if (HandBackChannel.handBackOf(keyConfig.id.id) && HandBackChannel.hostAlive()) return false
+    return true
+}
+
+/**
  * 一次按键的判定：这个键是不是侧键、该判成什么手势。
  */
 internal class SideKeyInterceptor(
@@ -1249,7 +1265,8 @@ internal class ComboOnlyNative(
         //  · 还按着 ⇒ 补 DOWN，记进 holding，等真实抬手收尾。
         var outcome = 0
         synchronized(lock) {
-            if (pending.remove(id.id) == downAt) {
+            if (pending[id.id] == downAt) {
+                pending.remove(id.id)
                 when {
                     combo.comboCovers(keyRefOf(id)) -> {
                         swallowed.remove(id.id)

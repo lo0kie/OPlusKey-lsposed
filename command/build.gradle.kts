@@ -39,11 +39,6 @@ android {
         // 「No matching variant」。这一档与 release 同形态，只是日志没被折掉。
         create("releaseLog")
     }
-
-    testOptions {
-        // 与 `:core` 同一档：本机 JVM 单测里 `android.jar` 的方法返回默认值而不是抛 `Stub!`
-        unitTests.isReturnDefaultValues = true
-    }
 }
 
 kotlin {
@@ -65,7 +60,4 @@ dependencies {
     //  `provider` 不能省：权限申请要经它注册的 ContentProvider 走 binder（清单在 `:app`）。
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
-
-    // 单测只测本层的纯函数（命令文本 → 步骤表那一类）
-    testImplementation("junit:junit:4.13.2")
 }

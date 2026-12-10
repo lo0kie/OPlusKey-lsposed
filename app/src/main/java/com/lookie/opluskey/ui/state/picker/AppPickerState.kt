@@ -544,7 +544,7 @@ internal class AppPickerState {
         when (val current = intent) {
             is PickIntent.Branch -> {
                 intent = null
-                PickTarget.Branch(current.index)
+                PickTarget.Branch(current.index, current.conditionIndex, current.kind)
             }
 
             is PickIntent.Step -> {
@@ -903,6 +903,10 @@ internal sealed interface PickTarget {
     /** 条件执行的某一支：[AppPickerState.NEW_BRANCH] = 新加一支。写的是那一支的**条件**（包名）。 */
     data class Branch(
         val index: Int,
+        /** 这一块里的第几条条件：`-1` = 追加。 */
+        val conditionIndex: Int = -1,
+        /** 写正面还是反面条件。 */
+        val kind: ConditionKind = ConditionKind.APP,
     ) : PickTarget
 
     /**

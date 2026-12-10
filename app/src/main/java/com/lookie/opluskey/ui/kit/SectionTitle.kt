@@ -188,7 +188,7 @@ internal val SECTION_TITLE_TRAILING_END = PAGE_MARGIN + SECTION_TITLE_TRAILING_G
  * @param anchor 触点锚点：浮层菜单弹在按下那一点（只看不消费，见 [preciseClickAnchor]）
  * @param flushEnd 字形贴住**内容右边线**而不是在那一格里居中 —— 卡片右上角那颗用；行尾那一格
  *   由 [SectionTitle] 的内缩负责，传 `true` 时字形正好落在小标题那条行尾线上。
- * @param enabled `false` = 置灰且**不吃点击**（卡片在排序态时整片禁用）
+ * @param enabled `false` = 置灰且**不吃点击**（页面只读 / 这一块不可编辑时整片禁用）
  *
  *   实现见 [MORE_BUTTON_END_SHIFT]：移动的是**整个点击区**，不是格子里的字形。
  */
@@ -209,7 +209,7 @@ internal fun MoreButton(
     //  漏这一下时这颗是**唯一**点了不响的控件：它挂在标题行尾，与旁边那颗可点标题挨着，
     //  同一行两种手感（真机口径「小标题菜单点击时没有通用振动」）。
     val tick = LocalTick.current
-    //  置灰 / 恢复带过渡（卡片排序态、整页闸门关着时这颗会变灰）：与旁边那些行首图标同一档。
+    //  置灰 / 恢复带过渡（整页闸门关着时这颗会变灰）：与旁边那些行首图标同一档。
     val dotsTint by animateColorAsState(
         targetValue =
             if (enabled) {
@@ -260,7 +260,7 @@ internal fun MoreButton(
  *
  *  @param length 计数里的当前值
  *  @param max 上限；`null` = 只报个数（见 [TitleCounter]）
- *  @param enabled 这颗「更多」能不能点（排序态整片关掉）
+ *  @param enabled 这颗「更多」能不能点（页面只读时整片关掉）
  */
 @Composable
 internal fun SectionTitleTrailingMore(

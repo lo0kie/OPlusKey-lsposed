@@ -645,6 +645,8 @@ internal class GestureDetector(
         // 否则第 1 次排下的枪会在第 N 次按住期间醒来，凭空判出一次长按。
         val p0 = pending(id)
         val downAt = p0.pressAt
+        val shotClicks = p0.clicks
+        cancelLongPressShot(id)
         //  按**截止时刻**排枪，不是按「现在 + 阈值」：参与组合的那一按由 `HeldPresses` 带着
         //  真实按下时刻补发进来（`onKeyDown` 的 `now` 早于现在），这一刻距截止可能已经不足一个
         //  阈值 —— 按现在排会把长按整体推后一个窗口。截止已经过去（窗口比阈值长）就取 0：
@@ -657,6 +659,10 @@ internal class GestureDetector(
                     p.longPressRunnable = null
                     if (p.pressAt != downAt) {
                         XLog.w("${id.name}：这一枪属于上一次按下（已作废），不判长按")
+                        return@Runnable
+                    }
+                    if (shotClicks != p.longShotClicks) {
+                        XLog.w("${id.name}：这一枪属于上一击（已作废），不判后长按")
                         return@Runnable
                     }
                     // 到点了还没抬手 → 长按。

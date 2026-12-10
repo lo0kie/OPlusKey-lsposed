@@ -312,14 +312,12 @@ private val REORDER_ROW_MIN_HEIGHT = BasicComponentDefaults.MinHeight + 2.dp
  * @param onSettle 把第 from 行挪到第 to 行 —— 调用方**必须同步改数据顺序**。调用时机是松手后的
  *  收尾动画播完那一刻：被拖行已经滑到落点槽位上，这里换数据正好和它当前位置重合
  * @param enabled `false` = 这一帧不许起拖（行正在退场 / 页面只读）
- * @param onMove 跨过相邻一行时回调（留作振动之类的反馈）
  * @param fixedTail 末尾这几行**不参与拖动**（如条件卡末尾的「添加场景」）：它们仍在同一张卡里、
  *   排在可拖区之后。`rows.size - fixedTail` 才是可以换顺序的那一段。
  */
 internal class CardListReorder(
     val onSettle: (fromIndex: Int, toIndex: Int) -> Unit,
     val enabled: Boolean = true,
-    val onMove: () -> Unit = {},
     val fixedTail: Int = 0,
 )
 
@@ -594,10 +592,7 @@ internal fun CardList(
                                             change.consume()
                                             fingerY += amount.y
                                             val next = targetOf(index, fingerY)
-                                            if (next != targetIndex) {
-                                                targetIndex = next
-                                                reorder.onMove()
-                                            }
+                                            if (next != targetIndex) targetIndex = next
                                         }
                                     },
                                     onDragEnd = {

@@ -35,6 +35,7 @@ import com.lookie.opluskey.ui.model.page.SLIDER_ICON_INSET
 import com.lookie.opluskey.ui.model.page.SLIDER_ICON_SINK
 import com.lookie.opluskey.ui.model.page.SLIDER_INSIDE_MARGIN
 import com.lookie.opluskey.ui.model.page.SLIDER_ROW_TAP_TRACK
+import com.lookie.opluskey.ui.model.page.SLIDER_ROW_TAP_TRACK_NO_ICON
 import com.lookie.opluskey.ui.model.page.SLIDER_TOP_TUCK
 import com.lookie.opluskey.ui.model.page.SLIDER_TRACK_HEIGHT
 import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
@@ -231,7 +232,10 @@ private fun SettingsPage.SliderRowBody(
         //  注意：传**稳定的那份回调**（见上面 `seekLatest` 的注释）：`tick()` / `commit()` 每次重组
         //  都是新实例，直接捕获就停在首次组合那一刻了。
         modifier =
-            Modifier.tapSliderToSeek(spec, SLIDER_ROW_TAP_TRACK) { v ->
+            Modifier.tapSliderToSeek(
+                spec,
+                if (reduceIcons) SLIDER_ROW_TAP_TRACK_NO_ICON else SLIDER_ROW_TAP_TRACK,
+            ) { v ->
                 seekLatest(v)
             },
     ) {

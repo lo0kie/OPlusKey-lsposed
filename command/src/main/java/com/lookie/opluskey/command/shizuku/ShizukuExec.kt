@@ -56,7 +56,7 @@ internal object ShizukuExec {
      *  `ShellRunner.awaitProcess` 同一笔账）。
      */
     private val readers =
-        Executors.newFixedThreadPool(2) { r ->
+        Executors.newCachedThreadPool { r ->
             Thread(r, "shizuku-io").apply { isDaemon = true }
         }
 

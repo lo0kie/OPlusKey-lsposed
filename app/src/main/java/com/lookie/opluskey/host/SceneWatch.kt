@@ -7,7 +7,6 @@ import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.config.ConfigStore
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.BranchCondition
-import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KeyId
@@ -34,14 +33,17 @@ import java.util.concurrent.TimeUnit
  *    一个 [TICK_MS]。时间 / 屏幕 / 各系统开关同样按这一拍更新。
  *  - 只在真有交还场景时跑；没有候选就停表（配置变化时由 `GestureReceiver` 再叫醒）。
  *  - 状态机自己出错就把位清空（[purge]）：交还暂停、回到吞键，绝不拿算了一半的表出去。
- *  - 组合键没有原生的「整键」可交还：一组组合的块命中时，把它的**成员键**一起放进交还位
- *    —— 那几颗键按下就归系统，这组组合自然也不会成立（开关那一行的副标题已经这么写）。
+ *  - 只服务单键场景：组合键没有原生的「整键」可交还，也不把成员键放给系统（那会顺带放行别的键）。
  *
  * 线程：所有计算在一条单线程 executor 上，配置读取与条件判定（binder / 反射）都不碰主线程。
  */
 internal object SceneWatch {
     /** 条件刷新间隔。前台应用那一项只能轮询（宿主拿不到它的变更回调），这一拍就是它的精度上限。 */
     private const val TICK_MS = 1_000L
+
+    /** 交还位清空广播失败后的重试间隔与次数。 */
+    private const val PURGE_RETRY_MS = 1_000L
+    private const val PURGE_RETRIES = 3
 
     private val executor =
         Executors.newSingleThreadScheduledExecutor { r ->
@@ -66,11 +68,14 @@ internal object SceneWatch {
     private var planConfig: Config? = null
     private var planTag: String? = null
     private var planKeys: List<KeyId> = emptyList()
-    private var planCombos: List<ComboKey> = emptyList()
 
     /** 上一次成功推给注入侧的那一份 —— 只在真的变了时才发，避免每秒一条广播。 */
     private var sentKeys: Set<String>? = null
     private var sentTag: String? = null
+
+    /** [purge] 清空失败后的重试；只在 executor 线程上读写。 */
+    private var purgeRetry: ScheduledFuture<*>? = null
+    private var purgeRetriesLeft = 0
 
     /** 宿主拿到 Context 后调用一次；之后配置变化由 [refresh] 再叫醒。 */
     fun start(ctx: Context) {
@@ -94,6 +99,8 @@ internal object SceneWatch {
     }
 
     private fun refreshNow() {
+        //  新的一轮刷新比任何清空重试都权威：先撤掉待重试，避免它随后把刚发出去的新位清掉。
+        cancelPurgeRetry()
         val ctx = appContext ?: return
         val config = ConfigStore.read()
         val changed = config != planConfig
@@ -104,11 +111,7 @@ internal object SceneWatch {
                     config.allKeys.filter { id ->
                         config.isLive(id) && config.key(id).scenes.any { it.enabled && it.handBack }
                     }
-                planCombos =
-                    config.combos.filter { combo ->
-                        combo.enabled && combo.scenes.any { it.enabled && it.handBack }
-                    }
-                XLog.w("场景状态机：配置更新 —— 跟踪 ${planKeys.size} 颗键、${planCombos.size} 组组合")
+                XLog.w("场景状态机：配置更新 —— 跟踪 ${planKeys.size} 颗键")
             }
             //  指纹只在配置变化或显式刷新（配置广播）时重算：它要读命令库，不能塞进每秒那一拍
             planTag = tagOf(config)
@@ -122,7 +125,7 @@ internal object SceneWatch {
                 sentTag = tag
             }
         }
-        val needed = config.global.enabled && (planKeys.isNotEmpty() || planCombos.isNotEmpty())
+        val needed = config.global.enabled && planKeys.isNotEmpty()
         if (needed) ensureTick() else stopTick()
     }
 
@@ -139,12 +142,6 @@ internal object SceneWatch {
         if (!config.global.enabled) return out
         for (id in planKeys) {
             if (config.key(id).scenes.any { it.handsBack(::matches) }) out += id.id
-        }
-        for (combo in planCombos) {
-            //  只判组合**自己的**块：成员键的块由上面那颗键自己的循环负责（那一颗进了交还位，
-            //  这组组合自然凑不成）。把成员键的块也并进来会顺带把**别的**成员键一起放给系统 ——
-            //  场景只说了那一颗，不能替它做决定。
-            if (combo.scenes.any { it.handsBack(::matches) }) out += combo.keys
         }
         return out
     }
@@ -170,15 +167,55 @@ internal object SceneWatch {
     private fun purge() {
         stopTick()
         planKeys = emptyList()
-        planCombos = emptyList()
         planConfig = null
         tagDirty = true
+        cancelPurgeRetry()
+        purgeRetriesLeft = PURGE_RETRIES
+        try {
+            tryPurgeSend()
+        } catch (e: Throwable) {
+            XLog.w("场景状态机：交还位清空失败，重试也排不上", e)
+        }
+    }
+
+    /**
+     * 尽力把交还位清空；广播失败时 1 秒后重试，最多 [PURGE_RETRIES] 次。
+     *
+     *  失败时不能把 [sentKeys] 记成空 —— 注入侧那份旧位还在，而状态机已经停表，没有人会再改它。
+     */
+    private fun tryPurgeSend() {
+        purgeRetry = null
         val ctx = appContext ?: return
         val tag = sentTag ?: return
         if (sentKeys?.isNotEmpty() != true) return
         if (send(ctx, tag, emptySet())) {
             sentKeys = emptySet()
+            purgeRetriesLeft = 0
+            return
         }
+        if (purgeRetriesLeft <= 0) {
+            XLog.w("场景状态机：交还位清空重试已用尽，注入侧仍保留旧位（下一次刷新会再清）")
+            return
+        }
+        purgeRetriesLeft--
+        purgeRetry =
+            executor.schedule(
+                {
+                    try {
+                        tryPurgeSend()
+                    } catch (e: Throwable) {
+                        XLog.w("场景状态机：交还位清空重试失败，放弃这一轮", e)
+                    }
+                },
+                PURGE_RETRY_MS,
+                TimeUnit.MILLISECONDS,
+            )
+    }
+
+    private fun cancelPurgeRetry() {
+        purgeRetry?.cancel(false)
+        purgeRetry = null
+        purgeRetriesLeft = 0
     }
 
     private fun send(

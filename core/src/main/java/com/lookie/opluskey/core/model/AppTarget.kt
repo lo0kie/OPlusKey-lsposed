@@ -292,7 +292,7 @@ interface ClickChainParams : LongPressParams {
      * 「双击后长按」（第 3 击按住）与「三击后长按」（第 4 击按住）—— 与 [clickThenLongOn] 同一条
      *  口径的另外两档，只按击数区分（[GestureTrigger.ClickThenLong] 的 `count`）。
      *
-     *  成员连击没有这两档（那里只有一颗成员键、也没有第 3 击的概念），实现方恒给 `false`。
+     *  单键与成员连击两边都实现：成员连击按成员键自己的第 3 / 4 击算。
      */
     val doubleThenLongOn: Boolean
     val tripleThenLongOn: Boolean
@@ -403,7 +403,7 @@ internal class MemberChainView(
     override val doubleClickOn: Boolean get() = combo.memberDoubleOn
     override val clickThenLongOn: Boolean get() = combo.memberClickThenLongOn
 
-    /** 成员连击只有「单击后长按」一档，第 3 / 4 击按住不成立。 */
+    /** 成员连击同样有三档：成员第 2 / 3 / 4 击按住对应单击后 / 双击后 / 三击后长按。 */
     override val doubleThenLongOn: Boolean get() = combo.memberDoubleThenLongOn
     override val tripleThenLongOn: Boolean get() = combo.memberTripleThenLongOn
 

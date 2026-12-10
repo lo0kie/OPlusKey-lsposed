@@ -488,7 +488,7 @@ private fun SettingsPage.LongPressDelayRow(
  * @param disabledHint 灰着被点一下时**这一行自己的说法**（`null` = 用整页那句，见 [DisabledHint]）。
  *   与 `CardRow.Item.disabledHint` / `CardRow.Switch.disabledHint` 同一个意思、同一套判据：
  *   整页那条答的是「这一页为什么改不了」（主开关 / 链路 / 只读），有些滑杆是**因为它自己
- *   这一行的条件不够**才灰的（「使用独立设置」没开、长按动作不支持连发、排序中整页锁住），
+ *   这一行的条件不够**才灰的（「使用独立设置」没开、长按动作不支持连发），
  *   拿整页那句回答它，等于答了另一个问题。只在 `enabled = false` 时生效。
  * @param valueText 主标题**右侧**那个「当前值」怎么写（毫秒那几档默认走 [durationText]）；
  *   `null` = **不画**（档位那种一眼看得出当前值的滑杆，再写一遍是重复）

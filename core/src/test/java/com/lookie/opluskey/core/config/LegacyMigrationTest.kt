@@ -67,7 +67,8 @@ class LegacyMigrationTest {
     @Test
     fun `v98 的逐字段格式读回来一分不差`() {
         val expected = sample()
-        val text = json.encodeToString(LegacyConfigDto.from(expected, ConfigCodec.VERSION - 1, md5 = ""))
+        //  固定 98：v99 起已经是新格式，拿旧 DTO 写一个更大的版本号不是这份迁移的输入
+        val text = json.encodeToString(LegacyConfigDto.from(expected, 98, md5 = ""))
         val read = ConfigCodec.parseOrNull(text)
         assertNotNull("v98 文件读不出来（Legacy 那条路断了）", read)
         assertEquals(expected, read)

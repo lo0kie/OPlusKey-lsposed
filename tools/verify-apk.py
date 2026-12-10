@@ -143,7 +143,12 @@ def check_apk(apk, checks):
         #   **这个文件只带 LSPosed 那几项**（min / target / staticScope）—— `id` / `name` /
         #   `version` / `versionCode` 在根 `module.prop` 里，别在这里要求它们。
         #   只查「键在不在」时，`minApiVersion=`（空值）照样全绿，而 LSPosed 读到空值会拒绝加载。
-        prop = entry(XPOSED + 'module.prop').replace('\r', '')
+        prop_path = XPOSED + 'module.prop'
+        if prop_path not in names:
+            checks.bad(f'{disp(apk)} 缺 {prop_path}（跳过 API 档位校验）')
+            prop = ''
+        else:
+            prop = entry(prop_path).replace('\r', '')
         prop_map = {}
         for line in prop.split('\n'):
             if '=' in line:
@@ -223,8 +228,15 @@ def check_apk(apk, checks):
         #  直接在字节流里找（类名是纯 ASCII）：`strings` 是 binutils 的东西，精简镜像与
         #  Windows 的 Git Bash 上不一定有 —— 缺了它这条会变成**假红灯**。
         dexes = [n for n in names if fnmatch.fnmatch(n, 'classes*.dex')]
+        if not dexes:
+            checks.bad(f'{disp(apk)} 里没有 classes*.dex（入口类没法校验）')
         blob = b''.join(z.read(n) for n in dexes)
-        entry_cls = entry(XPOSED + 'java_init.list').replace('\r', '').split('\n')[0]
+        init_path = XPOSED + 'java_init.list'
+        if init_path not in names:
+            checks.bad(f'{disp(apk)} 缺 {init_path}（跳过入口类校验）')
+            entry_cls = ''
+        else:
+            entry_cls = entry(init_path).replace('\r', '').split('\n')[0]
         if not entry_cls:
             checks.bad(f'{disp(apk)} 的 java_init.list 是空的')
         else:

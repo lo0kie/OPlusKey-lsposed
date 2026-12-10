@@ -274,6 +274,9 @@ object ComboWire {
          */
         val releaseOn: Boolean = false,
         val release: String = Action.NONE,
+        /** 「单击后长按松手」那一格 —— 与 [release] 同属表外独立槽位。 */
+        val chainReleaseOn: Boolean = false,
+        val chainRelease: String = Action.NONE,
         val enabled: Boolean = true,
     ) {
         /** 认不出（空表 / 有一条条件读不懂）就整块丢掉 —— 与落盘那条同一口径。 */
@@ -289,6 +292,8 @@ object ComboWire {
                 actions = slotActions(),
                 releaseOn = releaseOn,
                 release = Action.parse(release),
+                chainReleaseOn = chainReleaseOn,
+                chainRelease = Action.parse(chainRelease),
                 enabled = enabled,
             )
         }
@@ -327,6 +332,8 @@ object ComboWire {
                     long = scene.actionOf(Gesture.LONG.trigger()).token,
                     releaseOn = scene.releaseOn,
                     release = scene.release.token,
+                    chainReleaseOn = scene.chainReleaseOn,
+                    chainRelease = scene.chainRelease.token,
                     enabled = scene.enabled,
                 )
         }

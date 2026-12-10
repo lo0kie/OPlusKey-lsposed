@@ -39,7 +39,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 private fun SettingsPage.CommandHeaderSelectAll(canEdit: Boolean) {
     val all =
         configState.commands.value
-            .map { it.name }
+            .map { it.token }
             .toSet()
     val every = all.isNotEmpty() && CommandListEditState.picked == all
     //  勾满那一档用强调色：只看图标分不出两档，文案在无障碍里，眼睛看不到。
@@ -126,7 +126,9 @@ internal fun SettingsPage.CommandHeaderReset(
 @Composable
 private fun SettingsPage.CommandHeaderEdit() {
     val editing = CommandListEditState.editing
-    val canEdit = configState.commands.value.isNotEmpty() && pageWritable()
+    val writable = configState.commands.value.isNotEmpty() && pageWritable()
+    //  「完成」只是退出编辑态，不需要写盘：只读态与链路未就绪时也必须按得动。
+    val canEdit = editing || writable
     //  字形随编辑态换（编辑 与 完成）：同位置替换**不做淡入淡出**（用户口径），直接换这颗字形；
     //  颜色仍是状态驱动的过渡（`animateColorAsState`），字形与底色同一次到位。
     val iconTint by animateColorAsState(
@@ -145,6 +147,10 @@ private fun SettingsPage.CommandHeaderEdit() {
     DisabledHint(
         when {
             canEdit -> {
+                null
+            }
+
+            editing -> {
                 null
             }
 

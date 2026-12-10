@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import com.lookie.opluskey.command.CommandFailure
@@ -56,17 +57,38 @@ import java.io.File
  */
 object FluidAction {
     /**
-     * 「侧键流体云」管理器的类名候选（8.6.0 实测就是第一个）。
+     * 「侧键流体云」入口候选 —— 每个版本自带类名、取实例方法名与发送方法名。
      *
-     *  换一版 ROM 时加一行即可；全落空只表现为「找不到类」，不影响按键接管。
+     *  两份入口不共用方法名：17.0.0 是 `k(Context)` + `q(String, String, boolean)`，
+     *  17.0.2 改成 `b(Context)` + `e(String, String, Object, boolean)`。按版本隔离之后，
+     *  后续某一档改名不会顺带改变另一档的落点。17.0.2 的反编译描述符是 `Le9/u;`，
+     *  但 `Class.forName` 收的是二进制名，所以这里写 `e9.u`。
      */
-    private val MANAGERS = listOf("i9.e0")
+    private val ENTRIES =
+        listOf(
+            FluidEntry(
+                label = "17.0.0",
+                manager = "i9.e0",
+                accessor = "k",
+                send = "q",
+                sendParams = listOf(String::class.java, String::class.java, Boolean::class.javaPrimitiveType!!),
+            ),
+            FluidEntry(
+                label = "17.0.2",
+                manager = "e9.u",
+                accessor = "b",
+                send = "e",
+                sendParams = listOf(String::class.java, String::class.java, Any::class.java, Boolean::class.javaPrimitiveType!!),
+            ),
+        )
 
-    /** 取实例的静态入口：`k(Context)`。 */
-    private const val ACCESSOR = "k"
-
-    /** 发送入口：`q(String logoPath, String text, boolean showA)`。 */
-    private const val SEND = "q"
+    private class FluidEntry(
+        val label: String,
+        val manager: String,
+        val accessor: String,
+        val send: String,
+        val sendParams: List<Class<*>>,
+    )
 
     /**
      * 胶囊左侧那颗图标 —— 就是卡片模板里的 `{{logo}}`（模板见 `docs/device/actions/feedback.md`
@@ -160,12 +182,21 @@ object FluidAction {
         try {
             val entry = resolve(ctx)
             if (entry == null) {
-                XLog.w("弹流体云失败：宿主里没找到 ${MANAGERS.joinToString()} 的 $ACCESSOR/$SEND（ROM 改过名？）")
+                XLog.w("弹流体云失败：宿主里没找到任何一档流体云入口（ROM 改过名？）")
                 onFailure(CommandFailure.UNKNOWN)
                 return
             }
             val logo = if (logoFile.isEmpty()) "" else iconUri(ctx, logoFile) ?: LOGO
-            entry.send.invoke(entry.instance, logo, text, SHOW_ANIM)
+            val args = entry.buildArgs(logo, text, ctx, logoFile)
+            //  反射调用失败不能抛到宿主进程：这一档只是提示，最坏结果是这一句不显示。
+            val sent =
+                runCatching { entry.send.invoke(entry.instance, *args) }
+                    .onFailure { XLog.w("弹流体云失败：${entry.label} 入口调用抛异常", it) }
+                    .isSuccess
+            if (!sent) {
+                onFailure(CommandFailure.UNKNOWN)
+                return
+            }
             //  判据级：胶囊到底弹没弹，下一步看宿主自己那行
             //  `ActionKeyFluidCloudManager: showSendling onIntentResultCodeCallBack--:… i:…`
             //  （那是卡服务的回执码，`i` 非 0 就是被拒）。
@@ -177,11 +208,37 @@ object FluidAction {
         }
     }
 
-    /** 宿主那边的入口四件套：实例，以及那个 `q` 方法。 */
+    /** 宿主那边的入口：实例，以及当前版本那一档的发送方法。 */
     private class Entry(
         val instance: Any,
         val send: java.lang.reflect.Method,
+        val label: String,
+        val legacy: Boolean,
     )
+
+    private fun Entry.buildArgs(
+        logo: String,
+        text: String,
+        ctx: Context,
+        logoFile: String,
+    ): Array<Any?> =
+        if (legacy) {
+            arrayOf(logo, text, SHOW_ANIM)
+        } else {
+            //  17.0.2 的第三位是 Object，但宿主只会从 `Bitmap` / `Drawable` / 资源名里取图；
+            //  直接传 `content://` 会被当成资源名，图标因此变空。传已写进宿主共享目录的 png
+            //  解码结果，让宿主按它自己的 ImageSlot 流程再共享一次。
+            val bitmap =
+                if (logoFile.isEmpty()) {
+                    null
+                } else {
+                    runCatching {
+                        BitmapFactory.decodeFile(File(File(ctx.filesDir, FluidCard.SHARE_DIR), logoFile).path)
+                    }.getOrNull()
+                }
+            if (bitmap == null) XLog.w("流体云图标解码失败：$logoFile")
+            arrayOf(logo, text, bitmap, SHOW_ANIM)
+        }
 
     /**
      * 把图标放进宿主那个 provider 的共享目录，返回它的 `content://` uri。
@@ -220,32 +277,39 @@ object FluidAction {
      *  用 `firstNotNullOfOrNull` 而不是手写循环 + `continue`：候选表变长时那一串 `continue`
      *  会撞上 detekt 的跳转上限，而这里本来就只是「第一个能用的」。
      */
-    private fun resolve(ctx: Context): Entry? = MANAGERS.firstNotNullOfOrNull { name -> entryOf(ctx, name) }
+    private fun resolve(ctx: Context): Entry? {
+        val loaders = listOf(javaClass.classLoader, ctx.classLoader).distinct()
+        return ENTRIES.firstNotNullOfOrNull { entry ->
+            loaders.firstNotNullOfOrNull { loader -> entryOf(ctx, entry, loader) }
+        }
+    }
 
     /**
      * 一个候选 → 入口；缺哪一环只记一行 W（AGENTS 五、2：说清断在类、还是方法、还是取实例）。
      */
     private fun entryOf(
         ctx: Context,
-        name: String,
+        candidate: FluidEntry,
+        loader: ClassLoader?,
     ): Entry? {
-        val cls = Reflect.findClass(ctx.classLoader, name) ?: return null
-        val accessor = Reflect.method(cls, ACCESSOR, Context::class.java)
+        val cls = Reflect.findClass(loader, candidate.manager) ?: return null
+        val accessor = Reflect.method(cls, candidate.accessor, Context::class.java)
         val send =
             Reflect.method(
                 cls,
-                SEND,
-                String::class.java,
-                String::class.java,
-                Boolean::class.javaPrimitiveType!!,
+                candidate.send,
+                *candidate.sendParams.toTypedArray(),
             )
         val instance = accessor?.let { runCatching { it.invoke(null, ctx) }.getOrNull() }
         if (instance == null || send == null) {
-            XLog.w("$name 上取不到实例或缺 $SEND(String, String, boolean) —— 换 ROM 之后这一档改名了")
+            XLog.w(
+                "${candidate.label} 的 ${candidate.manager} 上取不到实例或缺 " +
+                    "${candidate.send}(${candidate.sendParams.joinToString { it.name }})",
+            )
             return null
         }
         send.isAccessible = true
-        return Entry(instance, send)
+        return Entry(instance, send, label = candidate.label, legacy = candidate.label == "17.0.0")
     }
 }
 

@@ -413,15 +413,28 @@ internal object OriginalLaunch {
         }
         //  兜底（换 ROM / 入口改名）：自己建一份，但**写回**那个静态字段 —— 回调与我们配的
         //  是同一份这件事不能靠运气，写不进去就当这次转交失败（宁可退回自己起界面，也不崩宿主）。
-        val created = cls.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-        val field = staticField(cls) ?: return created
+        val created =
+            runCatching { cls.getDeclaredConstructor().apply { isAccessible = true }.newInstance() }
+                .getOrElse {
+                    XLog.w("控制器构造失败（转交放弃）：${it.javaClass.simpleName}: ${it.message}")
+                    failController()
+                }
+        val field = staticField(cls) ?: failController()
         field.isAccessible = true
-        runCatching { field.set(null, created) }
-            .onFailure {
-                XLog.w("控制器写回静态字段失败（转场会把配置读成未初始化）：${it.javaClass.simpleName}")
-            }
-        return created
+        return runCatching { field.set(null, created) }
+            .fold(
+                onSuccess = { created },
+                onFailure = {
+                    XLog.w("控制器写回静态字段失败（转场会把配置读成未初始化）：${it.javaClass.simpleName}")
+                    failController()
+                },
+            )
     }
+
+    /** [controllerOf] 的失败哨兵 —— 外层 `launch` 的统一 catch 不会把它当成「已转交」。 */
+    private fun failController(): Nothing = throw ControllerSetupFailed
+
+    private object ControllerSetupFailed : RuntimeException("原版启动控制器没能建好或写回")
 
     /** `d` 上那个「存着单例」的静态字段（类型就是 `d` 自己）。 */
     private fun staticField(cls: Class<*>): java.lang.reflect.Field? =

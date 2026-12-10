@@ -1680,8 +1680,10 @@ object Strings {
 
     /** 振动方式选择器弹窗。 */
     const val PATTERN_PICKER_TITLE = "pattern.picker_title"
-    const val PATTERN_PICKER_DESC = "pattern.picker_desc"
     const val PATTERN_PICKER_NONE = "pattern.none"
+
+    /** 当前值不是内置预设时，选择器里保留原值的那一行。 */
+    const val PATTERN_KEEP_CUSTOM = "pattern.keep_custom"
 
     /** 振动方式那几档的名字（界面行 / 选择器）。 */
     const val PATTERN_LABEL_1_0 = "pattern.label_1_0"
@@ -2201,8 +2203,6 @@ object Strings {
     const val COMMAND_NEED_TWO_STEPS = "command.need_two_steps"
 
     const val COMMAND_BRANCH_HAND_BACK_MATCHED = "command.branch_hand_back_matched"
-
-    const val COMMAND_BRANCH_HAND_BACK_COMBO_LOST = "command.branch_hand_back_combo_lost"
 
     const val COMMAND_COND_CALL_NAME = "command.cond_call_name"
 

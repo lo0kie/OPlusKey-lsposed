@@ -77,9 +77,21 @@ internal class HeldPresses(
         config: ChainSpec,
         windowMs: Long,
     ): Boolean {
-        held.remove(id)?.let { prev ->
-            handler.removeCallbacks(prev.shot)
-            deliver(id, prev)
+        while (true) {
+            val prev = held[id] ?: break
+            synchronized(prev) {
+                if (held.remove(id, prev)) {
+                    handler.removeCallbacks(prev.shot)
+                    prev.longShot?.let { handler.removeCallbacks(it) }
+                    prev.longShot = null
+                    prev.revoked = true
+                    if (!prev.dispatching) {
+                        prev.dispatching = true
+                        deliver(id, prev)
+                    }
+                }
+            }
+            if (held[id] !== prev) break
         }
         //  **配了多击的键一律不压窗**（不只是「第二击」那一下）。
         //
@@ -187,9 +199,8 @@ internal class HeldPresses(
             if (id == except) return@forEach
             val press = held[id] ?: return@forEach
             synchronized(press) {
-                if (press.revoked || press.dispatching) return@synchronized
+                if (press.revoked || press.dispatching || !held.remove(id, press)) return@synchronized
                 press.dispatching = true
-                held.remove(id, press)
                 handler.removeCallbacks(press.shot)
                 press.longShot?.let { handler.removeCallbacks(it) }
                 deliver(id, press)

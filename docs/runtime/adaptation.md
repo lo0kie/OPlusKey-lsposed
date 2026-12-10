@@ -7,7 +7,8 @@
 - **ROM 版本从 `Build.DISPLAY` 取**，不读 `ro.build.version.oplusrom` —— 后者是 hidden 接口，
   界面进程会被非 SDK 限制拦下（与 `ro.vendor.oplus.market.enname` 同一类）。
 - 机型名照抄真机属性 `ro.vendor.oplus.market.enname`（`OnePlus 15`），同样不在运行时读。
-- 当前清单只有一档：`PLK110` + `Android 17` / `ColorOS 17.0.0`。
+- 当前清单只有一台机型 `PLK110`；系统侧两档：`Android 17` / `ColorOS 17.0.0` 与 `17.0.1`
+  （后者的接管点与 17.0.0 同形，内置命令的落点未逐条实测）。
 - **任何机型、任何系统版本都照常注入**：system_server 里的按键接管、宿主侧的手势劫持与接收器、
   设置页替换全都装。清单外只意味着「没验过」，不是「不能用」。
 - 提示只有一处：**「更多选项」页那张卡里的「本机」行**。三档措辞分别是「已适配」/

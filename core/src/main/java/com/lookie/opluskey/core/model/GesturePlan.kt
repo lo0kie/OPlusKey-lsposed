@@ -137,6 +137,13 @@ sealed interface GestureTrigger {
         const val MAX_CLICKS = ConfigFields.MAX_JUDGE_CLICKS
 
         /**
+         * 「后长按」只到**三击**（`clickThenLong` 的 1 / 2 / 3 档对应按下第 2 / 3 / 4 击）。
+         *
+         *  再往后的击数没有动作槽位：解析时放进来只会得到一档永远不执行的配置。
+         */
+        private const val MAX_THEN_LONG_COUNT = 3
+
+        /**
          * 一颗键**默认就有**的几档 —— 不依赖 `KeyConfig.extraClicksOn`，永远在界面上。
          *
          *  顺序即页序的前三页；[HIGHER_CLICKS] 里开着的接在它后面。
@@ -294,8 +301,8 @@ sealed interface GestureTrigger {
                 } ?: return null
             val digits = text.removePrefix(CLICK_ID_PREFIX).removeSuffix(suffix)
             val count = digits.toIntOrNull() ?: return null
-            //  只认规范写法（`click02_then_long` 这类不认）+ 上限按 [MAX_CLICKS] 收，理由同 [clickOf]。
-            if (count !in 2..MAX_CLICKS || digits != count.toString()) return null
+            //  只认规范写法（`click02_then_long` 这类不认）+ 上限按 [MAX_THEN_LONG_COUNT] 收。
+            if (count !in 2..MAX_THEN_LONG_COUNT || digits != count.toString()) return null
             return if (release) {
                 GestureTrigger.ClickThenLongRelease(count)
             } else {
@@ -491,25 +498,14 @@ data class KeyGesturePlan(
  *  「哪几档算绑了」的判据是**动作不是无操作**：绑了 `none` 的档不该让判定多等一个窗。
  */
 fun KeyConfig.gesturePlan(): KeyGesturePlan {
+    //  档位清单与「绑没绑」各走一处权威：`slotsOn` 按开关拼出能用的档，`actionOf` 回答
+    //  这一档有没有动作（无操作 = 没绑）。三档「后长按」因此按 `thenLongClicks` 一起展开，
+    //  不再只投影第一档。
     val slots =
-        buildSet<GestureTrigger> {
-            if (single.isBound) add(GestureTrigger.Click(1))
-            //  **双击要看开关**（与 `boundClicks` 同一条）：`doubleClickOn` 关着时执行侧对它回
-            //  「无操作」，排进计划只会让判定侧按 2 击封顶、单击白等一个窗口。
-            if (doubleClickOn && double.isBound) add(GestureTrigger.Click(2))
-            if (long.isBound) add(GestureTrigger.LongPress)
-            //  「单击后长按」与双击互斥（第二击按住 vs 快速抬起），但它**不延长**连击链：
-            //  判定仍然只数到第 2 击，这一档是在第 2 击按住时另判的。
-            if (clickThenLongOn && clickThenLong.isBound) add(GestureTrigger.ClickThenLong(1))
-            //  第 3 击起的额外档位（`click3` / `click4` …，见 `KeyConfig.extraClicks`）——
-            //  **那一档自己没开时不算**：执行侧对它回「无操作」，排进计划只会让单击白等
-            //  （见 `KeyConfig.extraClicksOn`）。
-            extraClicks
-                .filterKeys { it in extraClicksOn }
-                .filterValues { it.isBound }
-                .keys
-                .forEach { add(GestureTrigger.Click(it)) }
-        }
+        GestureTrigger
+            .slotsOn(extraClicksOn, doubleClickOn, thenLongClicks)
+            .filter { actionOf(it).isBound }
+            .toSet()
     //  与判定器**同一个数**（[judgeCap]）：那个数按**档位开关**算 —— 双击开着时即使还没绑
     //  动作，判定也数到第 2 击、单击照样等满窗口，这里跟着它才对得上。
     //  计划里另算一遍 `maxOf(slots, clicksForJudge)` 的话，页面上写的「单击最多等 Xms」

@@ -59,6 +59,11 @@ private fun SettingsPage.commandsToSave(
     next: List<Command>,
     what: String,
 ): List<Command>? {
+    if (configState.readOnly) {
+        XLog.w("配置处在只读态（这次没读成功），拒绝写命令库：$what")
+        hint(I18n.get(Strings.TOAST_CONFIG_READ_FAILED))
+        return null
+    }
     if (configState.commandsReadOnly) {
         XLog.w("命令库处在只读态（这次没读成功），拒绝写回：$what")
         hint(I18n.get(Strings.TOAST_COMMANDS_READ_FAILED))

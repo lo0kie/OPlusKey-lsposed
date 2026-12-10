@@ -366,31 +366,40 @@ private fun SettingsPage.BranchRow(
                         conditions = rule.conditions.size,
                         actions = actionLines,
                         handBack = rule.handBack,
+                        handBackVisible = branchDraft.comboId == null,
                     ),
                 cells =
                     RuleCells(
                         anchors = spec.anchors,
                         //  点的是**第几条**条件那一行 —— 菜单随后就改那一条
                         onCondition = { condIndex ->
+                            if (menus.deletingAt >= 0) return@RuleCells
                             menus.condIndexAt = condIndex
                             menus.condAnchor = spec.anchors.conditionAt(condIndex)
                             menus.condAt = spec.index
                         },
                         //  条件行长按拖动松手换顺序 —— 只改这一块的草稿，确认才落盘
-                        onMoveCondition = { from, to -> moveBranchCondition(spec.index, from, to) },
+                        onMoveCondition = { from, to ->
+                            if (menus.deletingAt < 0) moveBranchCondition(spec.index, from, to)
+                        },
                         //  点的是**哪一档**动作那一行 → 进「场景动作」页编那一档（不再弹抽屉：
                         //  那一页与「按键绑定」页同一张网格 + 同一条手势带，
                         //  场景块的一档本来就该像一颗键的一档那样挑动作）。
                         onAction = { trigger ->
+                            if (menus.deletingAt >= 0) return@RuleCells
                             openSceneBinding(spec.index, trigger)
                         },
                         //  这一颗是整块的属性（不是哪一档动作），拨动只改草稿 —— 与条件行同一趟确认。
                         onHandBack = { on ->
+                            if (menus.deletingAt >= 0) return@RuleCells
+                            //  整键交还只服务单键；组合键没有入口，这里再挡一道，避免残留写回。
+                            if (branchDraft.comboId != null) return@RuleCells
                             branchDraftNow().scenes.getOrNull(spec.index)?.let {
                                 branchDraftNow().update(spec.index, it.copy(handBack = on))
                             }
                         },
                         onMenu = {
+                            if (menus.deletingAt >= 0) return@RuleCells
                             menus.menuAnchor = spec.anchors.menu
                             menus.menuAt = spec.index
                         },
@@ -611,6 +620,8 @@ private class RuleText(
     val actions: List<ActionLine>,
     /** 动作卡顶部那颗开关 —— 这一块命中时整颗键交还系统（见 [SceneRule.handBack]）。 */
     val handBack: Boolean,
+    /** 整键交还只在单键场景显示；组合键不提供这个入口。 */
+    val handBackVisible: Boolean = true,
 )
 
 /**
@@ -640,7 +651,7 @@ internal class ActionLine(
  *  两格各自可点（上面换条件、下面换动作），所以是两个独立的触点，各挂一份
  *  [preciseClickAnchor]：菜单弹在**被点的那一格**旁边，而不是整块。
  *
- *  这一条自己的菜单（上移 / 下移 / 删除）挪到小标题那一行右端：两张卡都通栏之后，
+ *  这一条自己的菜单（停用 / 启用、删除）挪到小标题那一行右端：两张卡都通栏之后，
  *  中间没有位置再放那颗三点了；挂在标题行也不会和两格的点击区抢。
  *
  *  @param text 两张卡写什么、各配哪颗字形（见 [RuleText]）
@@ -764,23 +775,26 @@ private fun RuleActionRows(
     cells: RuleCells,
 ) {
     val disabled = COUITheme.colorScheme.disabledOnSecondaryVariant
-    val handBackSummary = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_COMBO_LOST)
+    //  副标题与标题同义，不再提组合键（整键交现已只服务单键）。
+    val handBackSummary = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED)
     CardList(
         margin = 0.dp,
         rows =
             buildList {
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED),
-                        icon = PageIcons.HandBack,
-                        checked = text.handBack,
-                        //  标题与副标题都固定：开 / 关同一句，先看到「会失去什么」再拨
-                        summaryOn = handBackSummary,
-                        summaryOff = handBackSummary,
-                        enabled = cells.enabled,
-                        onCheckedChange = cells.onHandBack,
-                    ),
-                )
+                if (text.handBackVisible) {
+                    add(
+                        CardRow.Switch(
+                            title = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED),
+                            icon = PageIcons.HandBack,
+                            checked = text.handBack,
+                            //  标题与副标题都固定：开 / 关同一句，先看到「会失去什么」再拨
+                            summaryOn = handBackSummary,
+                            summaryOff = handBackSummary,
+                            enabled = cells.enabled,
+                            onCheckedChange = cells.onHandBack,
+                        ),
+                    )
+                }
                 //  始终给 `visible`（不写 `null`）：`null` 与布尔值是两条不同分支，
                 //  从一条切到另一条会重建整行、生硬闪一下（与条件行同一条理由）。
                 text.actions.forEach { line ->
@@ -1041,7 +1055,7 @@ internal fun BranchDeleteEffect(
  * （`exitingCond` 驱动行上的 `visible`），播完再从草稿里摘掉。
  *
  *  **不能按「确认那一刻的下标」删**：这几百毫秒里菜单虽然关了，行上的「更多」仍然可点
- *  （上移 / 下移 / 删另一条），下标会漂移 —— 按旧下标删就是删掉了另一条条件。
+ *  （改另一条 / 删另一条 / 再加一条），下标会漂移 —— 按旧下标删就是删掉了另一条条件。
  *  所以确认那一刻先把**那一条条件本身**记下来，播完之后按身份重新定位；找不到、或者那一位
  *  已经不是它了就不删（宁可不删，不能错删）。
  */
@@ -1063,7 +1077,8 @@ internal fun SettingsPage.BranchConditionDeleteEffect(
         delay(VISIBILITY_EXIT_MS + ROW_EXIT_SETTLE_MS)
         if (menus.exitingCond != target) return@LaunchedEffect
         val now = draft.scenes.getOrNull(target.at)?.conditions ?: emptyList()
-        val at = now.indexOf(cond).takeIf { it >= 0 } ?: target.index
+        val at =
+            findLastIndexOf(now, cond).takeIf { it >= 0 } ?: target.index
         if (now.getOrNull(at) != cond) {
             XLog.w("删除条件：那一行在动画期间被改过（位置已变），这一条不删")
         } else {
@@ -1071,6 +1086,17 @@ internal fun SettingsPage.BranchConditionDeleteEffect(
         }
         menus.exitingCond = null
     }
+}
+
+/** 从后往前找同一条条件 —— 重复条件按值相等，删后一次不能误删前一次。 */
+private fun <T> findLastIndexOf(
+    list: List<T>,
+    value: T,
+): Int {
+    for (index in list.indices.reversed()) {
+        if (list[index] == value) return index
+    }
+    return -1
 }
 
 /**

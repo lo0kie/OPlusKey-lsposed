@@ -50,6 +50,16 @@ object ConfigFields {
     //  落盘用的是 `custom_keys` 那段数组（见 `ConfigDto.customKeys`），只有广播才用这种扁平写法。
     const val KEY_IDS_EXTRA = "key_ids"
 
+    /**
+     * 新键清单：用 [KEY_IDS_SEPARATOR] 分隔。
+     *
+     *  [KEY_IDS_EXTRA] 留给还没重启的旧注入侧读逗号清单；新注入侧优先读这一项。
+     */
+    const val KEY_IDS_V2_EXTRA = "key_ids_v2"
+
+    /** [KEY_IDS_EXTRA] 的分隔符 —— 自定义键 id 由生成器产生，不含这一字符。 */
+    const val KEY_IDS_SEPARATOR = "\u001f"
+
     /** 每颗键一条，实际 extra 名 = `<id>_code`。 */
     const val KEY_CODE_EXTRA = "code"
 
@@ -1260,6 +1270,10 @@ fun Config.mapActions(transform: (Action) -> Action): Config =
                     //  指向旧名的 `cmd:`，删命令时 `bindsToken` 也数不到它们（库删了、引用留着）。
                     clickThenLong = transform(key.clickThenLong),
                     clickThenLongRelease = transform(key.clickThenLongRelease),
+                    doubleThenLong = transform(key.doubleThenLong),
+                    doubleThenLongRelease = transform(key.doubleThenLongRelease),
+                    tripleThenLong = transform(key.tripleThenLong),
+                    tripleThenLongRelease = transform(key.tripleThenLongRelease),
                     extraClicks = key.extraClicks.mapValues { transform(it.value) },
                     scenes = key.scenes.map { it.mapActions(transform) },
                 )
@@ -1276,6 +1290,11 @@ fun Config.mapActions(transform: (Action) -> Action): Config =
                     memberDouble = transform(combo.memberDouble),
                     memberClicks = combo.memberClicks.mapValues { transform(it.value) },
                     memberClickThenLong = transform(combo.memberClickThenLong),
+                    memberClickThenLongRelease = transform(combo.memberClickThenLongRelease),
+                    memberDoubleThenLong = transform(combo.memberDoubleThenLong),
+                    memberDoubleThenLongRelease = transform(combo.memberDoubleThenLongRelease),
+                    memberTripleThenLong = transform(combo.memberTripleThenLong),
+                    memberTripleThenLongRelease = transform(combo.memberTripleThenLongRelease),
                     scenes = combo.scenes.map { it.mapActions(transform) },
                 )
             },
@@ -1311,6 +1330,10 @@ fun Config.actionTokens(): List<String> =
             add(key.longRelease.token)
             add(key.clickThenLong.token)
             add(key.clickThenLongRelease.token)
+            add(key.doubleThenLong.token)
+            add(key.doubleThenLongRelease.token)
+            add(key.tripleThenLong.token)
+            add(key.tripleThenLongRelease.token)
             key.extraClicks.values.forEach { add(it.token) }
             key.scenes.forEach { it.actionTokens().forEach(::add) }
         }
@@ -1322,6 +1345,10 @@ fun Config.actionTokens(): List<String> =
             combo.memberClicks.values.forEach { add(it.token) }
             add(combo.memberClickThenLong.token)
             add(combo.memberClickThenLongRelease.token)
+            add(combo.memberDoubleThenLong.token)
+            add(combo.memberDoubleThenLongRelease.token)
+            add(combo.memberTripleThenLong.token)
+            add(combo.memberTripleThenLongRelease.token)
             combo.scenes.forEach { it.actionTokens().forEach(::add) }
         }
         //  「常用命令」那几条同样是动作位（见 [mapActions]）：删变量前的反查要能看进去，

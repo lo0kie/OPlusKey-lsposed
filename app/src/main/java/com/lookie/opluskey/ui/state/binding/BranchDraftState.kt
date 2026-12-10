@@ -124,6 +124,23 @@ internal class BranchDraft {
         load(owner ?: return, scenes)
     }
 
+    /** 单块删除成功后的收尾：摘掉草稿这一行，并把快照换成刚写下去的整表。 */
+    fun removeWithoutRebase(
+        index: Int,
+        saved: List<SceneRule>,
+    ) {
+        if (index !in scenes.indices) return
+        val slot = slots.getOrNull(index)
+        remove(index)
+        if (slot != null && slot in saved.indices) {
+            for (i in slots.indices) {
+                val current = slots[i]
+                if (current != null && current >= slot) slots[i] = current - 1
+            }
+        }
+        loaded = saved
+    }
+
     /**
      * 只写了**一块**之后的收尾：把快照里那一格换成**刚写下去的那一块**，[scenes] 与行身份原样不动。
      *

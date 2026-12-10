@@ -344,6 +344,15 @@ object ConfigCodec {
     const val VERSION = 101
 
     /**
+     * 最后一版「逐字段」格式 —— v98。
+     *
+     *  **这条边界不能写成 `< VERSION`**：v99 起已经是新格式（`actions` + `params`），
+     *  拿 [LegacyConfigDto] 去读只会把每颗键读成「全默认」—— 结构完整、解析成功，绑定静默丢失。
+     *  v99..[VERSION]-1 走 [ConfigDto] 的「不校验 md5」那一支。
+     */
+    private const val LEGACY_LAST_VERSION = 98
+
+    /**
      * 「提示走流体云」由「可选增强」变成「默认落点」的那一版 —— 迁移只看「文件是不是比它旧」。
      *
      *  **不能写成 `< VERSION`**：那样下一次抬版本会把 v63 用户自己关掉的那一位又翻回来
@@ -386,21 +395,20 @@ object ConfigCodec {
         try {
             //  **v98 及更早的文件整份按旧类型读**：新 DTO 只有 `actions` + `params` 两层，
             //  拿它读老文件会把每颗键读成「全默认」—— 那是静默丢配置，比判「读不懂」危险得多。
-            val headVersion =
-                runCatching {
-                    json
-                        .parseToJsonElement(text)
-                        .jsonObject["version"]
-                        ?.jsonPrimitive
-                        ?.intOrNull
-                }.getOrNull() ?: 0
-            if (headVersion < VERSION) {
+            val root =
+                runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+                    ?: return null
+            //  缺 `version` 不能当作 v0：新格式文件被手改掉这一格时，按旧 DTO 读会静默丢掉
+            //  `actions` / `params`。缺号按「比本版更新」走新 DTO，只保留结构完整判据。
+            val headVersion = root["version"]?.jsonPrimitive?.intOrNull ?: Integer.MAX_VALUE
+            if (headVersion <= LEGACY_LAST_VERSION) {
                 val legacy = json.decodeFromString<LegacyConfigDto>(text)
                 if (legacy.isStructurallySound()) legacy.toConfig() else null
             } else {
                 val dto = json.decodeFromString<ConfigDto>(text)
                 when {
-                    // 老文件（v0..VERSION-1）：md5 口径按当前 DTO 算，老文件重编码必然不同 —— 不校验
+                    //  v99..VERSION-1 的旧格式（新 DTO、但不含本版新增字段）：md5 口径按当前 DTO 算，
+                    //  重编码必然不同 —— 不校验
                     dto.version < VERSION -> {
                         if (dto.isStructurallySound()) dto.toConfig() else null
                     }
@@ -423,8 +431,8 @@ object ConfigCodec {
 
                     !digestMatches(dto) -> {
                         // 把版本一起报出来：md5 对不上有两种来路，报出版本才能立刻分辨 ——
-                        //  · `dto.version < VERSION`：压根进不来这里（上面那条拦住了），所以只要走到这一支，
-                        //    版本就一定是**相等**的。相等还对不上，只可能是这两件之一：
+                        //  走到这一支时版本一定是**相等**的（更旧 / 更新的两支已在上面拦住），还对不上
+                        //  只可能是这两件之一：
                         //      ① 正文真被改过（手改 / 写到一半被杀 / 编码变了）；
                         //      ② **加了 DTO 字段却没抬 VERSION** —— 校验口径是「拿当前 DTO 重新编码再算 md5」，
                         //         多一个键，重编码的字节就与旧文件不同，于是存量配置整批判死。
@@ -467,6 +475,9 @@ object ConfigCodec {
         return json.encodeToString(body.copy(md5 = digest))
     }
 
+    /** 只给纯函数测试用：把一份 DTO 按写盘同一套规则规范化。 */
+    internal fun canonicalForTest(dto: ConfigDto): ConfigDto = canonical(dto)
+
     /**
      * 摘要用的**规范形态**：把 map 段落按键名排序，其余保持原样。
      *
@@ -484,10 +495,25 @@ object ConfigCodec {
                     //  值包与动作表也要排序：bag 那一层的书写顺序同样不能被当成内容
                     //  （否则「只把两行参数换个位置」也会让 md5 失配，正是这一支要消灭的）。
                     .mapValues { (_, key) ->
-                        key.copy(params = key.params.toSortedMap(), actions = key.actions.toSortedMap())
+                        key.copy(
+                            params = key.params.toSortedMap(),
+                            actions = key.actions.toSortedMap(),
+                            scenes = key.scenes.map(::canonical),
+                        )
                     },
             appNames = dto.appNames.toSortedMap(),
+            combos =
+                dto.combos.map { combo ->
+                    combo.copy(
+                        actions = combo.actions.toSortedMap(),
+                        params = combo.params.toSortedMap(),
+                        scenes = combo.scenes.map(::canonical),
+                    )
+                },
+            global = dto.global.copy(commonCommands = dto.global.commonCommands.sortedBy { it.token }),
         )
+
+    private fun canonical(scene: SceneRuleDto): SceneRuleDto = scene.copy(actions = scene.actions.toSortedMap())
 
     /**
      * 「这份配置够不够格算一份配置」—— 缺键段 / 自定义键少了条目都算读不懂。

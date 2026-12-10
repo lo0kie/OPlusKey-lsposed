@@ -73,7 +73,7 @@ internal class StepRowDisplay {
     /**
      * 「换一步」在下标几 —— 判据是**同长度、恰好一个位置对不上、其余按 token 完全对上**。
      *
-     *  只认这一个形态：多出 / 少掉一行、或顺序变了（上移下移）都仍然走差分那条路，
+     *  只认这一个形态：多出 / 少掉一行、或顺序变了（拖动换序）都仍然走差分那条路，
      *  那些要的是进 / 出场与位移动画，不是就地换字。
      *
      *  @return 那个下标；不是「换一步」时 `null`
@@ -379,7 +379,7 @@ internal object CommandListEditState {
     /** 现在是不是编辑态。 */
     var editing by mutableStateOf(false)
 
-    /** 勾中的命令名（只有编辑态下才有意义；退出即清空）。 */
+    /** 勾中的命令 token（只有编辑态下才有意义；退出即清空）。 */
     var picked by mutableStateOf<Set<String>>(emptySet())
         private set
 
@@ -394,8 +394,8 @@ internal object CommandListEditState {
     val count: Int get() = picked.size
 
     /** 点一张卡：加进选中 / 从选中里去掉。 */
-    fun toggle(name: String) {
-        picked = if (name in picked) picked - name else picked + name
+    fun toggle(token: String) {
+        picked = if (token in picked) picked - token else picked + token
     }
 
     /**
@@ -403,8 +403,8 @@ internal object CommandListEditState {
      *
      *  集合由调用方现算：清单随时在变（加一条 / 删一条 / 改名），「全选」的含义也跟着变。
      */
-    fun toggleAll(names: Set<String>) {
-        picked = if (names.isNotEmpty() && picked == names) emptySet() else names
+    fun toggleAll(tokens: Set<String>) {
+        picked = if (tokens.isNotEmpty() && picked == tokens) emptySet() else tokens
     }
 
     /** 顶栏那颗按钮：编辑 ⇄ 完成。退出编辑时选中一起清掉。 */

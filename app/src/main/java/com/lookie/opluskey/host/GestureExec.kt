@@ -331,7 +331,12 @@ internal object GestureExec {
         val combo =
             liveCombo(config, comboId)
                 ?.takeIf {
-                    !staleOrDuplicate("combo:${it.id}", phaseId, sentAt, keepLate = trigger is GestureTrigger.Release)
+                    !staleOrDuplicate(
+                        "combo:${it.id}",
+                        phaseId,
+                        sentAt,
+                        keepLate = trigger is GestureTrigger.Release || trigger is GestureTrigger.ClickThenLongRelease,
+                    )
                 } ?: return
         //  「这一下归模块」那一笔（`PressTrace`）同样不在这里记 —— 与 [handle] 同一条理由，
         //  它记在广播到达那一刻（见 [GestureReceiver]）。

@@ -272,6 +272,15 @@ object CommandLibrary {
                     //  [ModuleFiles.read] 那边只有一句 d（它在按键路径上，w 会刷屏），
                     //  这一层知道「是命令库这一份」，说清楚是谁读不懂。
                     XLog.w("读命令库失败（文件在但读不出来）⇒ 按读不懂处理")
+                    val previous = ConfigStore.files().readPrevious(ConfigStore.SLOT_COMMANDS)
+                    if (previous != null) {
+                        val unwrapped = FileObfuscation.unwrap(FileObfuscation.MAGIC_RUNTIME, previous)
+                        val restored = unwrapped?.let(::parseState)
+                        if (restored is Load.Ok) {
+                            XLog.w("读命令库：主文件读不懂，已从 .prev 恢复 ${restored.commands.size} 条命令")
+                            return restored
+                        }
+                    }
                     Load.Unreadable
                 }
 
@@ -281,6 +290,15 @@ object CommandLibrary {
                     val text = FileObfuscation.unwrap(FileObfuscation.MAGIC_RUNTIME, r.text)
                     if (text == null) {
                         XLog.w("读命令库：外皮解不开（文件可能被截断）⇒ 按读不懂处理")
+                        val previous = ConfigStore.files().readPrevious(ConfigStore.SLOT_COMMANDS)
+                        val restored =
+                            previous
+                                ?.let { FileObfuscation.unwrap(FileObfuscation.MAGIC_RUNTIME, it) }
+                                ?.let(::parseState)
+                        if (restored is Load.Ok) {
+                            XLog.w("读命令库：主文件外皮坏了，已从 .prev 恢复 ${restored.commands.size} 条命令")
+                            return restored
+                        }
                         Load.Unreadable
                     } else {
                         // 解析这一层也分「读得懂」与「读不懂」：`parse` 兜底成空表，但外皮剥开了、

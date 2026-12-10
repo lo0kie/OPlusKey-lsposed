@@ -77,6 +77,7 @@ import com.lookie.opluskey.ui.state.signal.BandHeight
 import com.lookie.opluskey.ui.style.pageBackgroundColor
 import com.lookie.opluskey.ui.style.systemNight
 import com.lookie.opluskey.ui.wire.appNameOf
+import com.lookie.opluskey.ui.wire.appTargetLabelOf
 import com.lookie.opluskey.ui.wire.linkReady
 import com.lookie.opluskey.ui.write.BindingTarget
 import com.lookie.opluskey.ui.write.addStep
@@ -567,9 +568,17 @@ internal fun SettingsPage.rememberPagePagers(): PagePagers {
         val last = combos.pageCount - 1
         if (last >= 0 && combos.currentPage > last) combos.scrollToPage(last)
     }
+    LaunchedEffect(gestures.pageCount) {
+        val last = gestures.pageCount - 1
+        if (last >= 0 && gestures.currentPage > last) gestures.scrollToPage(last)
+    }
     //  场景动作页的档数**跟当前那张表走**：一颗键三档、一组组合两档（见 `sceneGesturePages`）。
     //  读的是 `branchDraft.comboId` 这个页面级状态 —— 换了一份表，页数当场跟着变。
     val scenes = rememberPagerState(pageCount = { sceneGesturePages().size })
+    LaunchedEffect(scenes.pageCount) {
+        val last = scenes.pageCount - 1
+        if (last >= 0 && scenes.currentPage > last) scenes.scrollToPage(last)
+    }
     //  **这个包本身也要 remember**：`PagePagers` 是普通类（按引用相等），每次重组新建一个实例
     //  就等于「分页器包换了」—— 凡是拿它当 `remember` 键的地方（路由 DSL 那一份）都会跟着重建，
     //  而库那边的路由表是按 lambda 引用记的 ⇒ 整页内容被销毁重建。包里的四个分页器本来就是
@@ -624,8 +633,8 @@ internal fun SettingsPage.writeToken(
             //  只传 index 会让 branchConditionIndex 退回 -1，落到 `old.appConditionIndex(kind)`
             //  或追加，把同一块里另一条条件覆盖掉。**档位（正 / 反）也一起放回** —— 少了它，
             //  写失败重挑一次就悄悄变成「前台应用」。
-            if (!writeBranchCondition(pkgs, target.index)) {
-                picker.openForBranch(target.index, picker.branchConditionIndex, picker.branchKind)
+            if (!writeBranchCondition(pkgs, target.index, target.conditionIndex, target.kind)) {
+                picker.openForBranch(target.index, target.conditionIndex, target.kind)
                 false
             } else {
                 true
@@ -906,7 +915,12 @@ internal fun SettingsPage.addCommonCommand(action: Action): Boolean {
     }
     val ok =
         write(
-            cfg.copy(global = cfg.global.copy(commonCommands = list + CommonCommand(token = action.token))),
+            cfg.copy(
+                global =
+                    cfg.global.copy(
+                        commonCommands = list + CommonCommand(token = action.token, name = appTargetLabelOf(action)),
+                    ),
+            ),
             "common_commands=add",
         ) != CommandsSave.Failed
     XLog.w("常用命令：← ${action.token}（${if (ok) "已落盘" else "没写进去"}）")
@@ -998,7 +1012,10 @@ internal fun SettingsPage.replaceCommonCommand(
             cfg.copy(
                 global =
                     cfg.global.copy(
-                        commonCommands = list.map { row -> if (row.token == from) row.copy(token = action.token) else row },
+                        commonCommands =
+                            list.map { row ->
+                                if (row.token == from) row.copy(token = action.token, name = appTargetLabelOf(action)) else row
+                            },
                     ),
             ),
             "common_commands=replace",

@@ -316,7 +316,7 @@ internal fun ChipSentence(
     //  名字与句子**同一份样式**（连字重都不改）：占位框按这个名字自己的字宽与行盒量，
     //  框高与这一行的行盒同高，`Center` 之后名字的行盒与句子那段完全重合，基线不会错开。
     val inline =
-        remember(names, style, density) {
+        remember(names, style, density, color) {
             names
                 .mapIndexed { at, name ->
                     val measured = measurer.measure(AnnotatedString(name), style = style)

@@ -83,10 +83,11 @@ def main():
     print()
     print('== 改动')
     c.run(['git', '--no-pager', 'diff', '--stat',
-           'app/gradle.lockfile', 'core/gradle.lockfile', 'gradle/verification-metadata.xml'],
+           'app/gradle.lockfile', 'core/gradle.lockfile', 'command/gradle.lockfile',
+           'gradle/verification-metadata.xml'],
           capture=False)
     print()
-    print('两处 diff 必须一起提交；只提交一半，CI 会在另一半上红。')
+    print('四处 diff 必须一起提交；只提交一半，CI 会在另一半上红。')
     return 0
 
 

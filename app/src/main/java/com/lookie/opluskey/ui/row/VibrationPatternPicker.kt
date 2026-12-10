@@ -41,26 +41,38 @@ internal fun SettingsPage.VibrationPatternDialog(
     val labels = listOf(I18n.get(Strings.PATTERN_PICKER_NONE)) + presets.map(::patternLabel)
     //  **只在窗打开 / 当前值变了时重新对齐**：点一行只改本层的选中态，不关窗。
     var selected by remember(show, current) {
-        mutableStateOf(if (current.isBlank()) 0 else presets.indexOfFirst { it.id == current } + 1)
+        mutableStateOf(
+            if (current.isBlank()) {
+                0
+            } else {
+                val presetIndex = presets.indexOfFirst { it.id == current }
+                if (presetIndex >= 0) presetIndex + 1 else presets.size + 1
+            },
+        )
     }
     val haptics = haptics
     FrostedDialog(
         show = show,
         title = I18n.get(Strings.PATTERN_PICKER_TITLE),
-        subTitle = I18n.get(Strings.PATTERN_PICKER_DESC),
         onDismiss = onDismiss,
         footer = {
             DialogButtonRow(
                 onNegative = onDismiss,
                 onPositive = {
-                    onConfirm(presets.getOrNull(selected - 1)?.id.orEmpty())
+                    if (selected <= presets.size) {
+                        onConfirm(presets.getOrNull(selected - 1)?.id.orEmpty())
+                    } else {
+                        //  选中「非预设」那一行只是保留原值，不把合法的自定义 id 写成空串。
+                        onDismiss()
+                    }
                 },
                 positiveStyle = DialogPositiveStyle(label = I18n.get(Strings.DIALOG_CONFIRM)),
             )
         },
     ) {
+        val keepCustom = current.isNotBlank() && presets.none { it.id == current }
         PickerRows(
-            labels = labels,
+            labels = if (keepCustom) labels + I18n.get(Strings.PATTERN_KEEP_CUSTOM) else labels,
             isSelected = { it == selected },
             //  退场那一段不再派发（与其它选择器同一个判据）
             interactive = show,

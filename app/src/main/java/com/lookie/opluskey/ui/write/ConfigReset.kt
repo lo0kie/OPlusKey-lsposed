@@ -56,6 +56,7 @@ internal suspend fun SettingsPage.resetCurrentProfile() {
         // 没写成 ⇒ 把只读位**还原**：它是「手上这份不是用户的真相」的判据，清着不放的话，
         //  之后任何一次普通写入都会以这份默认值落盘，把用户配置抹掉（比原样留着更糟）。
         configState.readOnly = wasConfigReadOnly
+        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return
     }
     // 命令库是**另一份文件**、另有自己的只读位（[ConfigState.commandsReadOnly]），清空前一起放开；
@@ -100,6 +101,7 @@ internal suspend fun SettingsPage.resetModule() {
         // 与另一支同一条纪律：没写成 ⇒ 只读位还原（否则后续任何一次普通写入都会拿默认值落盘）
         configState.readOnly = wasConfigReadOnly
         configState.commandsReadOnly = wasCommandsReadOnly
+        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return
     }
     //  命令表要跟着清空：文件已经没了，但**内存里那份**还在（界面与执行侧都还看得见旧命令）。

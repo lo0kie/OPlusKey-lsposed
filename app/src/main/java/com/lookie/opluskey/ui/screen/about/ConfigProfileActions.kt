@@ -176,6 +176,9 @@ internal fun SettingsPage.deleteBrokenProfile(item: ConfigProfiles.Item) {
  *  当前是「默认」配置时不许删 —— 那就没有地方可以退回去了。
  */
 internal fun SettingsPage.deleteCurrentProfile() {
+    //  与切换 / 新建同一条闸：`ConfigProfiles.switchTo` 一进去就互换两份配置的内容，
+    //  等下面 `write` 去拒已经晚了 —— 只读态下盘上当前配置已经被换掉。
+    if (!canWriteConfig("删除当前配置")) return
     //  「当前这份是不是默认」按**列表里那一项的身份**判（`Item.isDefault`，按 id）——
     //  与菜单置灰、`ConfigProfiles.delete` 同一口径，不按名字形态（两份都「名字空 + 位次 0」时
     //  形态判据会把当前那份也锁死，见 `ConfigProfiles` 里 `isDefaultSlot` 的说明）。

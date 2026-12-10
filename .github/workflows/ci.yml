@@ -84,7 +84,7 @@ jobs:
 
       # 静态检查放在出包**之前**：格式 / 静态检查 / Android Lint / 单测 四道闸不过就别往下走，
       # 不必等到打完两个包才发现少一个空格。`gate` 是根脚本注册的聚合任务
-      # （= `spotlessCheck detekt lintDebug testDebugUnitTest`，两个模块一起算），与本地同一条命令
+      # （= `spotlessCheck detekt lintDebug testDebugUnitTest`，三个模块一起算），与本地同一条命令
       #  （AGENTS.md 二、1.2）。单测只有 `:core` 有 —— 那一层是纯函数最集中的地方，跑在本机 JVM 上。
       #
       #  构建期那条 Gradle 弃用警告来自 **detekt 自己的 Gradle 插件**：`DetektPlugin.apply`

@@ -115,6 +115,9 @@ class ModuleFiles internal constructor(
         return Load.Ok(stripBom(raw))
     }
 
+    /** 读某个槽的 `.prev` 快照本体；没有或坏掉返回 `null`。 */
+    fun readPrevious(slot: String): String? = readModuleFileBackup(file(slot))
+
     /**
      * 写一个槽（磁盘原文，调用方自己套外皮）。
      *

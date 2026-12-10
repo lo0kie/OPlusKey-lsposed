@@ -565,16 +565,21 @@ object Reflect {
         name: String,
         vararg args: Any?,
     ): Any? {
+        val argTypes = args.map { it?.javaClass }
         val m =
-            cachedValue<Method>(staticMethodCache, cls, ArityKey(name, args.size)) {
+            cachedValue<Method>(staticMethodCache, cls, RuntimeMethodKey(name, argTypes)) {
                 val all = methodsOfOrNull(cls) ?: return@cachedValue ABORT
                 val candidates =
                     all.filter {
                         it.name == name && it.parameterTypes.size == args.size &&
+                            it.parameterTypes
+                                .zip(argTypes)
+                                .all { (type, actual) -> actual == null || type.isAssignableFrom(actual) } &&
                             java.lang.reflect.Modifier
                                 .isStatic(it.modifiers)
                     }
-                pickOverload(cls, name, args.size, candidates)?.also { runCatching { it.isAccessible = true } }
+                (candidates.singleOrNull() ?: pickOverload(cls, name, args.size, candidates))
+                    ?.also { runCatching { it.isAccessible = true } }
             }
         if (m == null) {
             //  `m == null` 有两种来路：真的没有（已缓存），或这一趟方法表扫不出来（没缓存，下次重试）。
@@ -696,6 +701,18 @@ object Reflect {
             for (i in params.indices) if (params[i] !== other.params[i]) return false
             return true
         }
+    }
+
+    /** `callStatic` 的缓存键 —— 实参运行时类型缩小同元重载，null 位仍退化到只按个数。 */
+    private class RuntimeMethodKey(
+        private val name: String,
+        private val params: List<Class<*>?>,
+    ) {
+        private val hash: Int = 31 * name.hashCode() + params.hashCode()
+
+        override fun hashCode(): Int = hash
+
+        override fun equals(other: Any?): Boolean = other is RuntimeMethodKey && name == other.name && params == other.params
     }
 
     /**

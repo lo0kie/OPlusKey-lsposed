@@ -440,7 +440,9 @@ internal fun KeyNameLines(
 @Composable
 internal fun SettingsPage.KeysHeaderEdit() {
     val editing = KeysEditState.editing
-    val canEdit = pageWritable()
+    val writable = pageWritable()
+    //  「完成」只是退出编辑态，不需要写盘：只读态里也必须按得动，否则用户被困在这一页。
+    val canEdit = editing || writable
     val iconTint = keysHeaderTint(canEdit)
 
     //  **只在编辑态出现**：平时这一格没有可勾的东西，摆一颗永远灰着的按钮只是噪音。

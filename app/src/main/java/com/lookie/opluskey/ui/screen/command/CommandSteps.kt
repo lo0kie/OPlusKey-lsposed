@@ -103,7 +103,7 @@ internal fun SettingsPage.SerialSteps(
     //  原来 key 与函数体各算一遍 —— 每遍都要读完整张 `SnapshotStateList` 再新建一个 List。
     val stepsNow = steps.toList()
     LaunchedEffect(stepsNow) {
-        // 列表一变，行下标就不一定还落在原来那一行上（插入 / 删除 / 上移下移都挪位）——
+        // 列表一变，行下标就不一定还落在原来那一行上（插入 / 删除 / 拖动换序都挪位）——
         //  抽屉是按下标做事的，**那一步已经不在了**才收（用户口径「选中命令不关闭抽屉」：
         //  换一步本身就会改这个列表，一律收掉的话抽屉每选一次就没了）。
         stepSheet?.let { at -> if (at >= 0 && at !in stepsNow.indices) stepSheet = null }

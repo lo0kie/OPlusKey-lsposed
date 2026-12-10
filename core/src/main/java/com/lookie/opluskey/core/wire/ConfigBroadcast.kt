@@ -149,6 +149,7 @@ object ConfigBroadcast {
         val keys = config.allKeys
         // 清单先放：接收侧要先知道**有哪些键**，才知道该按哪些前缀去取逐键字段。
         intent.putExtra(ConfigFields.KEY_IDS_EXTRA, keys.joinToString(",") { it.id })
+        intent.putExtra(ConfigFields.KEY_IDS_V2_EXTRA, keys.joinToString(ConfigFields.KEY_IDS_SEPARATOR) { it.id })
         for (k in keys) {
             intent.putExtra(extraName(k.id, ConfigFields.KEY_CODE_EXTRA), k.keyCode)
             intent.putExtra(extraName(k.id, ConfigFields.KEY_NAME_EXTRA), k.label)
@@ -174,6 +175,8 @@ object ConfigBroadcast {
                 p
                     .with(KeyParams.LONG_IS_SERIAL, longSerialOf(k))
                     .with(KeyParams.CLICK_THEN_LONG_IS_SERIAL, chainSerialOf(k))
+                    .with(KeyParams.DOUBLE_THEN_LONG_IS_SERIAL, key.params[KeyParams.DOUBLE_THEN_LONG_IS_SERIAL])
+                    .with(KeyParams.TRIPLE_THEN_LONG_IS_SERIAL, key.params[KeyParams.TRIPLE_THEN_LONG_IS_SERIAL])
                     .with(KeyParams.SCENE_RELEASE, key.scenes.any { it.hasRelease })
                     .with(KeyParams.SCENE_LONG, key.scenes.any { it.longBound })
                     .with(KeyParams.SCENE_CHAIN, key.scenes.any { it.chainBound })
@@ -259,11 +262,16 @@ object ConfigBroadcast {
         try {
             val declared =
                 intent
-                    .getStringExtra(ConfigFields.KEY_IDS_EXTRA)
-                    ?.split(',')
+                    .getStringExtra(ConfigFields.KEY_IDS_V2_EXTRA)
+                    ?.split(ConfigFields.KEY_IDS_SEPARATOR)
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
-                    .orEmpty()
+                    ?: intent
+                        .getStringExtra(ConfigFields.KEY_IDS_EXTRA)
+                        ?.split(',')
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
             // 缺清单（没有 `key_ids` 那一项）就只认内置键 —— 与这一版之前的广播等价。
             val ids = if (declared.isEmpty()) KeyId.builtins.map { it.id } else declared.distinct()
             val pairs = ids.mapNotNull { keyAt(intent, it) }

@@ -67,7 +67,7 @@ internal fun AppDivider(modifier: Modifier = Modifier) {
 internal fun appDividerColor(): Color = COUITheme.colorScheme.dividerLine.let { it.copy(alpha = it.alpha * PANEL_BORDER_ALPHA) }
 
 /**
- * 「加深带」—— 一张卡里**两组不同类的东西**之间那条槽（例如「添加条件」与「上移 / 下移 / 删除」、
+ * 「加深带」—— 一张卡里**两组不同类的东西**之间那条槽（例如场景块菜单里「停用 / 启用」与「删除」、
  * 导入时「盖掉哪一份」与「另起一份」）。
  *
  *  与 [AppDivider] 不是同一个东西：细线说的是「这里换了一行」，这条说的是「这里换了一类」，

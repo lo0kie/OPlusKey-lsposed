@@ -20,7 +20,6 @@ import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.model.HostApp
-import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.core.wire.ConfigBroadcast
 import com.lookie.opluskey.core.wire.LogWire
@@ -857,15 +856,5 @@ internal object KeyObserverHooks {
             XLog.w("按键观察者旁路：音量键归模块管（keyCode=${event.keyCode}）⇒ 不派发给观察者")
         }
         return null
-    }
-
-    /** 见类注释「只丢哪些」那三条。 */
-    private fun claimedByModule(event: KeyEvent): Boolean {
-        val keyCode = event.keyCode
-        if (keyCode != KeyId.KEYCODE_VOLUME_UP && keyCode != KeyId.KEYCODE_VOLUME_DOWN) return false
-        // 模块自己注入的那一颗（音量动作）要照常放行，否则那个动作会被自己拦住
-        if (event.deviceId < 0) return false
-        val keyConfig = ConfigChannel.config.keyForCode(keyCode) ?: return false
-        return ConfigChannel.enabledOf(keyConfig.id)
     }
 }

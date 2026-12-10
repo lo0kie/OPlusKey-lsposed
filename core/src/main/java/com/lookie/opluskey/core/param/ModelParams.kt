@@ -21,17 +21,37 @@ import com.lookie.opluskey.core.model.KeyConfig
  *  加一项设置也不会碰手势声明表。
  */
 object KeyParams {
-    val LONG_PRESS_MS = IntParam("long_press_ms", KeyConfig.DEFAULT_LONG_PRESS_MS, 50..5000)
+    val LONG_PRESS_MS =
+        IntParam(
+            "long_press_ms",
+            KeyConfig.DEFAULT_LONG_PRESS_MS,
+            KeyConfig.MIN_LONG_PRESS_MS..KeyConfig.MAX_LONG_PRESS_MS,
+        )
     val LONG_REPEAT = BoolParam("long_repeat", false)
-    val LONG_REPEAT_INTERVAL_MS = IntParam("long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+    val LONG_REPEAT_INTERVAL_MS =
+        IntParam(
+            "long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val LONG_REPEAT_VIBRATE = BoolParam("long_repeat_vibrate", false)
     val LONG_RELEASE_ON = BoolParam("long_release_on", false)
     val LONG_FIRE_ON_RELEASE = BoolParam("long_fire_on_release", false)
 
-    val DOUBLE_CLICK_MS = IntParam("double_click_ms", KeyConfig.DEFAULT_DOUBLE_CLICK_MS, 100..1000)
+    val DOUBLE_CLICK_MS =
+        IntParam(
+            "double_click_ms",
+            KeyConfig.DEFAULT_DOUBLE_CLICK_MS,
+            KeyConfig.MIN_DOUBLE_CLICK_MS..KeyConfig.MAX_DOUBLE_CLICK_MS,
+        )
     val COMBO_ONLY = BoolParam("combo_only", false)
     val WAIT_MULTI_WINDOW = BoolParam("wait_multi_window", true)
-    val MULTI_WAIT_MS = IntParam("multi_wait_ms", KeyConfig.DEFAULT_MULTI_WAIT_MS, 100..500)
+    val MULTI_WAIT_MS =
+        IntParam(
+            "multi_wait_ms",
+            KeyConfig.DEFAULT_MULTI_WAIT_MS,
+            KeyConfig.FOLLOW_DOUBLE_CLICK_MS..KeyConfig.MAX_MULTI_WAIT_MS,
+        )
 
     val COLOR_OS_API = BoolParam("color_os_api", GlobalConfig.DEFAULT_COLOR_OS_API)
     val VIBRATE = BoolParam("vibrate", false)
@@ -57,10 +77,19 @@ object KeyParams {
     val EXTRA_CLICKS_ON = SetParam("extra_clicks_on", emptySet())
 
     val CLICK_THEN_LONG_ON = BoolParam("click_then_long_on", false)
-    val CLICK_THEN_LONG_PRESS_MS = IntParam("click_then_long_press_ms", KeyConfig.DEFAULT_LONG_PRESS_MS, 50..5000)
+    val CLICK_THEN_LONG_PRESS_MS =
+        IntParam(
+            "click_then_long_press_ms",
+            KeyConfig.DEFAULT_LONG_PRESS_MS,
+            KeyConfig.MIN_LONG_PRESS_MS..KeyConfig.MAX_LONG_PRESS_MS,
+        )
     val CLICK_THEN_LONG_REPEAT = BoolParam("click_then_long_repeat", false)
     val CLICK_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("click_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "click_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val CLICK_THEN_LONG_REPEAT_VIBRATE = BoolParam("click_then_long_repeat_vibrate", false)
     val CLICK_THEN_LONG_IS_SERIAL = BoolParam("click_then_long_is_serial", false)
     val CLICK_THEN_LONG_RELEASE_ON = BoolParam("click_then_long_release_on", false)
@@ -70,7 +99,11 @@ object KeyParams {
     val TRIPLE_THEN_LONG_ON = BoolParam("triple_then_long_on", false)
     val DOUBLE_THEN_LONG_REPEAT = BoolParam("double_then_long_repeat", false)
     val DOUBLE_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("double_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "double_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val DOUBLE_THEN_LONG_REPEAT_VIBRATE = BoolParam("double_then_long_repeat_vibrate", false)
     val DOUBLE_THEN_LONG_RELEASE_ON = BoolParam("double_then_long_release_on", false)
     val DOUBLE_THEN_LONG_FIRE_ON_RELEASE = BoolParam("double_then_long_fire_on_release", false)
@@ -78,7 +111,11 @@ object KeyParams {
 
     val TRIPLE_THEN_LONG_REPEAT = BoolParam("triple_then_long_repeat", false)
     val TRIPLE_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("triple_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "triple_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val TRIPLE_THEN_LONG_REPEAT_VIBRATE = BoolParam("triple_then_long_repeat_vibrate", false)
     val TRIPLE_THEN_LONG_RELEASE_ON = BoolParam("triple_then_long_release_on", false)
     val TRIPLE_THEN_LONG_FIRE_ON_RELEASE = BoolParam("triple_then_long_fire_on_release", false)
@@ -90,8 +127,8 @@ object KeyParams {
      * 全部项 —— 序列化按它**全量写**（见 `Params.all` 与 md5 口径）。
      *
      *  顺序无所谓（写出是 map），但**新增项必须加进来**：漏加一项的表现是「这一项永远存不进
-     *  文件」，而运行时读的是默认值。`ParamsRegistryTest` 用反射比对「注册表项数 = 值包键数」
-     *  锁住这一条。
+     *  文件」，而运行时读的是默认值。`ParamsRegistryTest` 逐张表核对 id 唯一、出厂值在区间内、
+     *  空包读回出厂值，锁住这一条。
      */
     val ALL: List<Param<*>> =
         listOf(
@@ -159,9 +196,19 @@ object ComboParams {
     val MODE = IntParam("mode", 0, 0..9)
     val ORDERED = BoolParam("ordered", false)
 
-    val LONG_PRESS_MS = IntParam("long_press_ms", KeyConfig.DEFAULT_LONG_PRESS_MS, 50..5000)
+    val LONG_PRESS_MS =
+        IntParam(
+            "long_press_ms",
+            KeyConfig.DEFAULT_LONG_PRESS_MS,
+            KeyConfig.MIN_LONG_PRESS_MS..KeyConfig.MAX_LONG_PRESS_MS,
+        )
     val LONG_REPEAT = BoolParam("long_repeat", false)
-    val LONG_REPEAT_INTERVAL_MS = IntParam("long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+    val LONG_REPEAT_INTERVAL_MS =
+        IntParam(
+            "long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val LONG_REPEAT_VIBRATE = BoolParam("long_repeat_vibrate", false)
     val LONG_FIRE_ON_RELEASE = BoolParam("long_fire_on_release", false)
     val LONG_RELEASE_ON = BoolParam("long_release_on", false)
@@ -180,11 +227,11 @@ object ComboParams {
     val STEP_NOTICE = BoolParam("step_notice", GlobalConfig.DEFAULT_STEP_NOTICE)
 
     /** 窗口四格 + 按住下限：`0` = 跟随公共（与 `ComboKey.WINDOW_FOLLOW_GLOBAL` 同义）。 */
-    val WAIT_WINDOW_MS = IntParam("wait_window_ms", 0, 0..5000)
-    val WAIT_PAIR_MS = IntParam("wait_pair_ms", 0, 0..5000)
-    val HOLD_WINDOW_MS = IntParam("hold_window_ms", 0, 0..5000)
-    val HOLD_FOLLOWER_MS = IntParam("hold_follower_ms", 0, 0..5000)
-    val HOLD_MIN_MS = IntParam("hold_min_ms", 0, 0..5000)
+    val WAIT_WINDOW_MS = IntParam("wait_window_ms", 0, 0..GlobalConfig.COMBO_WINDOW_MAX_MS)
+    val WAIT_PAIR_MS = IntParam("wait_pair_ms", 0, 0..GlobalConfig.COMBO_PAIR_MAX_MS)
+    val HOLD_WINDOW_MS = IntParam("hold_window_ms", 0, 0..GlobalConfig.COMBO_WINDOW_MAX_MS)
+    val HOLD_FOLLOWER_MS = IntParam("hold_follower_ms", 0, 0..GlobalConfig.COMBO_PAIR_MAX_MS)
+    val HOLD_MIN_MS = IntParam("hold_min_ms", 0, 0..GlobalConfig.COMBO_HOLD_MIN_MAX_MS)
 
     val SCENE_ON_STARTER = OptBoolParam("scene_on_starter", null)
     val STARTER_KEEP_LONG = OptBoolParam("starter_keep_long", null)
@@ -196,11 +243,15 @@ object ComboParams {
 
     val MEMBER_CLICK_THEN_LONG_ON = BoolParam("member_click_then_long_on", false)
     val MEMBER_CLICK_THEN_LONG_PRESS_MS =
-        IntParam("member_click_then_long_press_ms", 0, 0..5000)
+        IntParam("member_click_then_long_press_ms", 0, 0..KeyConfig.MAX_LONG_PRESS_MS)
     val MEMBER_CLICK_THEN_LONG_FIRE_ON_RELEASE = BoolParam("member_click_then_long_fire_on_release", false)
     val MEMBER_CLICK_THEN_LONG_REPEAT = BoolParam("member_click_then_long_repeat", false)
     val MEMBER_CLICK_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("member_click_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "member_click_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val MEMBER_CLICK_THEN_LONG_REPEAT_VIBRATE = BoolParam("member_click_then_long_repeat_vibrate", false)
     val MEMBER_CLICK_THEN_LONG_RELEASE_ON = BoolParam("member_click_then_long_release_on", false)
     val MEMBER_CLICK_THEN_LONG_IS_SERIAL = BoolParam("member_click_then_long_is_serial", false)
@@ -209,14 +260,22 @@ object ComboParams {
     val MEMBER_TRIPLE_THEN_LONG_ON = BoolParam("member_triple_then_long_on", false)
     val MEMBER_DOUBLE_THEN_LONG_REPEAT = BoolParam("member_double_then_long_repeat", false)
     val MEMBER_DOUBLE_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("member_double_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "member_double_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val MEMBER_DOUBLE_THEN_LONG_REPEAT_VIBRATE = BoolParam("member_double_then_long_repeat_vibrate", false)
     val MEMBER_DOUBLE_THEN_LONG_RELEASE_ON = BoolParam("member_double_then_long_release_on", false)
     val MEMBER_DOUBLE_THEN_LONG_FIRE_ON_RELEASE = BoolParam("member_double_then_long_fire_on_release", false)
     val MEMBER_DOUBLE_THEN_LONG_IS_SERIAL = BoolParam("member_double_then_long_is_serial", false)
     val MEMBER_TRIPLE_THEN_LONG_REPEAT = BoolParam("member_triple_then_long_repeat", false)
     val MEMBER_TRIPLE_THEN_LONG_REPEAT_INTERVAL_MS =
-        IntParam("member_triple_then_long_repeat_interval_ms", KeyConfig.DEFAULT_REPEAT_INTERVAL_MS, 30..2000)
+        IntParam(
+            "member_triple_then_long_repeat_interval_ms",
+            KeyConfig.DEFAULT_REPEAT_INTERVAL_MS,
+            KeyConfig.MIN_REPEAT_INTERVAL_MS..KeyConfig.MAX_REPEAT_INTERVAL_MS,
+        )
     val MEMBER_TRIPLE_THEN_LONG_REPEAT_VIBRATE = BoolParam("member_triple_then_long_repeat_vibrate", false)
     val MEMBER_TRIPLE_THEN_LONG_RELEASE_ON = BoolParam("member_triple_then_long_release_on", false)
     val MEMBER_TRIPLE_THEN_LONG_FIRE_ON_RELEASE = BoolParam("member_triple_then_long_fire_on_release", false)
@@ -290,12 +349,31 @@ object GlobalParams {
     val PREDICTIVE_BACK = BoolParam("predictive_back", true)
     val DETAILED_KEY_SETTINGS = BoolParam("detailed_key_settings", GlobalConfig.DEFAULT_DETAILED_KEY_SETTINGS)
 
-    val DOUBLE_CLICK_MS = IntParam("double_click_ms", KeyConfig.DEFAULT_DOUBLE_CLICK_MS, 100..1000)
+    val DOUBLE_CLICK_MS =
+        IntParam(
+            "double_click_ms",
+            KeyConfig.DEFAULT_DOUBLE_CLICK_MS,
+            KeyConfig.MIN_DOUBLE_CLICK_MS..KeyConfig.MAX_DOUBLE_CLICK_MS,
+        )
     val WAIT_MULTI_WINDOW = BoolParam("wait_multi_window", true)
-    val MULTI_WAIT_MS = IntParam("multi_wait_ms", KeyConfig.DEFAULT_MULTI_WAIT_MS, 100..500)
-    val CLICK_THEN_LONG_PRESS_MS = IntParam("click_then_long_press_ms", KeyConfig.DEFAULT_LONG_PRESS_MS, 50..5000)
+    val MULTI_WAIT_MS =
+        IntParam(
+            "multi_wait_ms",
+            KeyConfig.DEFAULT_MULTI_WAIT_MS,
+            KeyConfig.FOLLOW_DOUBLE_CLICK_MS..KeyConfig.MAX_MULTI_WAIT_MS,
+        )
+    val CLICK_THEN_LONG_PRESS_MS =
+        IntParam(
+            "click_then_long_press_ms",
+            KeyConfig.DEFAULT_LONG_PRESS_MS,
+            KeyConfig.MIN_LONG_PRESS_MS..KeyConfig.MAX_LONG_PRESS_MS,
+        )
     val COMBO_MEMBER_CTL_PRESS_MS =
-        IntParam("combo_member_click_then_long_press_ms", KeyConfig.DEFAULT_LONG_PRESS_MS, 50..5000)
+        IntParam(
+            "combo_member_click_then_long_press_ms",
+            KeyConfig.DEFAULT_LONG_PRESS_MS,
+            KeyConfig.MIN_LONG_PRESS_MS..KeyConfig.MAX_LONG_PRESS_MS,
+        )
 
     val VIBRATE = BoolParam("vibrate", false)
     val VIBRATE_STRENGTH = IntParam("vibrate_strength", GlobalConfig.DEFAULT_VIBRATE_STRENGTH, GlobalConfig.VIBRATE_STRENGTH_RANGE)

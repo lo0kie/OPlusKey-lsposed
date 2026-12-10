@@ -202,6 +202,14 @@ internal val SLIDER_ROW_TAP_TRACK =
         zone = SLIDER_TAP_ZONE,
     )
 
+/** 「减少界面图标」开着时行首那一格不画，点轨道的左边界也跟着收回。 */
+internal val SLIDER_ROW_TAP_TRACK_NO_ICON =
+    SliderTapTrack(
+        startInset = SLIDER_SIDE_INSET,
+        endInset = SLIDER_SIDE_INSET,
+        zone = SLIDER_TAP_ZONE,
+    )
+
 /**
  * 「添加命令」选择器浮层的最大高度 —— 取 320dp。
  *

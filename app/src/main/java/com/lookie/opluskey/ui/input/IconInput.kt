@@ -169,7 +169,7 @@ internal fun SettingsPage.IconInputView(
      *  不挪的话光标停在**开头**（原因见 [moveCaretToEnd]），接着打字就插到最前面去。
      */
     caretToEndOnFirstFocus: Boolean = false,
-    /** 这一栏能不能输入 —— `false` 时不吃焦点、不进键盘（排序态下整页禁用）。 */
+    /** 这一栏能不能输入 —— `false` 时不吃焦点、不进键盘（页面只读 / 这一栏不可编辑时）。 */
     enabled: Boolean = true,
     /**
      * 值进来时怎么折换行 —— 默认折成一个空格（见 [AppInputField]）。
@@ -190,7 +190,7 @@ internal fun SettingsPage.IconInputView(
     var focused by remember { mutableStateOf(false) }
 
     // 禁用时整栏压暗（库的 `enabled = false` 只把字与图标换成灰档，观感上仍像「可以点」）——
-    //  与「按键绑定」那条分段控件、排序态下的命令卡同一档 [DISABLED_ALPHA]。
+    //  与「按键绑定」那条分段控件、页面只读时那些控件同一档 [DISABLED_ALPHA]。
     //  这一档带过渡：同一张卡里别的行都是渐变过去的（行首图标 / 标题 / 开关），只有这一栏
     //  硬闪一下会很扎眼。
     val dim by animateFloatAsState(

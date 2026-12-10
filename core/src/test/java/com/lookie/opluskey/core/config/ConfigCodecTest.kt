@@ -1,6 +1,9 @@
 package com.lookie.opluskey.core.config
 
+import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Config
+import com.lookie.opluskey.core.model.KeyConfig
+import com.lookie.opluskey.core.model.KeyId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,6 +35,51 @@ class ConfigCodecTest {
     fun roundTripKeepsTheSameConfig() {
         val text = serialized()
         assertEquals("往返之后配置变了形", Config.DEFAULT, ConfigCodec.parseOrNull(text))
+    }
+
+    @Test
+    fun canonicalIgnoresNestedMapOrder() {
+        val dto = ConfigDto.from(Config.DEFAULT, ConfigCodec.VERSION, md5 = "")
+        val shuffled =
+            dto.copy(
+                keys =
+                    dto.keys.mapValues { (_, key) ->
+                        key.copy(
+                            actions =
+                                key.actions
+                                    .toMap()
+                                    .entries
+                                    .reversed()
+                                    .associate { it.key to it.value },
+                            params =
+                                key.params
+                                    .toMap()
+                                    .entries
+                                    .reversed()
+                                    .associate { it.key to it.value },
+                        )
+                    },
+                appNames =
+                    dto.appNames
+                        .toMap()
+                        .entries
+                        .reversed()
+                        .associate { it.key to it.value },
+                global =
+                    dto.global.copy(
+                        commonCommands =
+                            listOf(
+                                CommonCommandDto(token = "app:two", name = "二"),
+                                CommonCommandDto(token = "app:one", name = "一"),
+                            ),
+                    ),
+            )
+        val canonical = ConfigCodec.canonicalForTest(dto)
+        val baseWithCommands =
+            canonical.copy(
+                global = canonical.global.copy(commonCommands = shuffled.global.commonCommands.sortedBy { it.token }),
+            )
+        assertEquals(baseWithCommands, ConfigCodec.canonicalForTest(shuffled))
     }
 
     @Test
@@ -84,6 +132,27 @@ class ConfigCodecTest {
         val tampered = text.replace(Regex("\"language\"\\s*:\\s*\"auto\""), "\"language\": \"en\"")
         assertNotEquals("这一条测试自己没改到正文（线格式的字段名变了？）", text, tampered)
         assertNull("当前版本改过正文却仍然解析成功 —— md5 那一支没起作用", ConfigCodec.parseOrNull(tampered))
+    }
+
+    @Test
+    fun `v99 and v100 new format keep a non-default binding`() {
+        //  v99 / v100 已经是新格式（`actions` + `params`）。按 `< VERSION` 一律走 LegacyConfigDto
+        //  会把它们读成「全默认」：解析成功、结构完整，绑定却静默消失。
+        val plus =
+            KeyConfig
+                .defaultFor(KeyId.PLUS)
+                .copy(single = Action.parse("flashlight"))
+        val config = Config.DEFAULT.copy(keys = Config.DEFAULT.keys + (KeyId.PLUS to plus))
+        val text = ConfigCodec.serialize(config)
+        listOf(99, 100).forEach { version ->
+            val loaded = ConfigCodec.parseOrNull(text.replace(versionLine, "\"version\": $version"))
+            assertNotNull("v$version 的新格式文件被当成旧格式读丢了", loaded)
+            assertEquals(
+                "v$version 的文件读回来时绑定被静默丢掉",
+                Action.parse("flashlight"),
+                loaded!!.key(KeyId.PLUS).single,
+            )
+        }
     }
 
     @Test

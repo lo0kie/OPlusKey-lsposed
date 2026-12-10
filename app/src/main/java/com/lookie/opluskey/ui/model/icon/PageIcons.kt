@@ -40,7 +40,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.CellSignal4
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
 import io.github.lyxnx.compose.ui.tablericons.outline.CircleCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.Click
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
@@ -272,7 +271,7 @@ internal object PageIcons {
      * 竖三点（`dots-vertical`）—— 顶栏右侧的菜单按钮，也是**行尾溢出菜单**的按钮。
      *
      *  两处同一个字形、同一层意思「这里还有一组动作」：顶栏那颗弹页面菜单（`I18n` 的
-     *  `common.menu`「菜单」），「多条命令」步骤行那颗弹上移 / 下移 / 删除（`common.more`「更多」）。
+     *  `common.menu`「菜单」），「多条命令」步骤行那颗弹「换一步」抽屉（候选列表，底下一行删除）。
      */
     val Menu: ImageVector get() = TablerIcons.Outline.DotsVertical
 
@@ -855,22 +854,11 @@ internal object PageIcons {
     /** 「自定义命令」卡片右上角 action 按钮 —— `TestPipe`（导管），读作「把这条试跑一遍」。 */
     val TestCommand: ImageVector get() = TablerIcons.Outline.TestPipe
 
-    /** 步骤行尾的「上移」/「下移」—— 竖人字。 */
-    val StepUp: ImageVector get() = TablerIcons.Outline.ChevronUp
-
+    /** 展开 / 折叠用的竖人字。 */
     val StepDown: ImageVector get() = TablerIcons.Outline.ChevronDown
 
     /** 编辑用铅笔 —— `Pencil`（编辑最不会误读的字形）。 */
     val CommandEdit: ImageVector get() = TablerIcons.Outline.Pencil
-
-    /**
-     * 「编辑列表」那一行的字形 —— `SortAscendingShapes`（长短块 + 上下箭头）。
-     *
-     *  与 [CommandEdit] 分开：这一颗说的是「调这一条命令的**结构**」（挪步骤 / 删步骤），
-     *  菜单里那支铅笔说的是「改这条命令的内容」。**别再用铅笔那一族**（早先是 `PencilCog`）：
-     *  铅笔 + 齿轮在一列菜单里读不出「排序」，还容易被看成一件事。
-     */
-    val StepReorder: ImageVector get() = TablerIcons.Outline.SortAscendingShapes
 
     //  ── 组合列「更多」菜单里那三档排序（用户指定字形）──
     //

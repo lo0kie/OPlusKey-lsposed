@@ -1388,6 +1388,10 @@ private fun KeyConfig.withoutAction(token: String): KeyConfig =
         longRelease = longRelease.without(token),
         clickThenLong = clickThenLong.without(token),
         clickThenLongRelease = clickThenLongRelease.without(token),
+        doubleThenLong = doubleThenLong.without(token),
+        doubleThenLongRelease = doubleThenLongRelease.without(token),
+        tripleThenLong = tripleThenLong.without(token),
+        tripleThenLongRelease = tripleThenLongRelease.without(token),
         extraClicks =
             extraClicks
                 .mapValues { (_, action) -> action.without(token) }
@@ -1409,5 +1413,13 @@ private fun ComboKey.withoutAction(token: String): ComboKey =
         single = single.without(token),
         long = long.without(token),
         longRelease = longRelease.without(token),
+        memberDouble = memberDouble.without(token),
+        memberClicks = memberClicks.mapValues { (_, action) -> action.without(token) },
+        memberClickThenLong = memberClickThenLong.without(token),
+        memberClickThenLongRelease = memberClickThenLongRelease.without(token),
+        memberDoubleThenLong = memberDoubleThenLong.without(token),
+        memberDoubleThenLongRelease = memberDoubleThenLongRelease.without(token),
+        memberTripleThenLong = memberTripleThenLong.without(token),
+        memberTripleThenLongRelease = memberTripleThenLongRelease.without(token),
         scenes = scenes.map { it.withoutAction(token) },
     )

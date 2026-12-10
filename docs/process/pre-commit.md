@@ -6,18 +6,18 @@
 | 静态检查 | `./gradlew detekt`        | `config/detekt/detekt.yml`                           |
 | Lint     | `./gradlew lintDebug`     | 根 `build.gradle.kts` 的 `Lint.applyProjectPolicy()` |
 
-三道闸一起跑用 `./gradlew gate`（根脚本注册的聚合任务，两个模块 × 三个任务）。
+三道闸一起跑用 `./gradlew gate`（根脚本注册的聚合任务，三个模块 × 三个任务）。
 
 - **`gate` 与打包分开跑**：`assemble*` 会带 R8（release 那一遍）。把它们串在一条命令里，
   构建时间就是三道闸的好几倍 —— 而绝大多数「改完看一眼」根本不需要包。
 
-- **三个闸的配置都在根脚本里，一处定义、两个模块共用**（`:app` 与 `:core` 的 `build.gradle.kts`
+- **三个闸的配置都在根脚本里，一处定义、三个模块共用**（`:app` / `:core` / `:command` 的 `build.gradle.kts`
   **不再各写一份**）。重复的规则等于没有规则：改一边另一边不会红，只会静默地跑在两套标准上 ——
   拆模块那一轮就踩过（detekt 阈值只在 `:app` 调过，`:core` 仍是默认值）。
   挂法是 `subprojects { plugins.withId("…") { extensions.configure<…> } }`：`subprojects` 段在根脚本
   求值时先跑，那时子项目的 `plugins { }` 还没执行，直接 configure 会当场失败。
 - 历史存量进的是 detekt 的 `config/detekt/baseline.xml` 与 lint 的 `@Suppress` 注解（**没有** lint
-  baseline 文件 —— 那个名字并不存在）。基线是**两个模块共用一份**：detekt 按「本模块扫到的文件」
+  baseline 文件 —— 那个名字并不存在）。基线是**三个模块共用一份**：detekt 按「本模块扫到的文件」
   去匹配，匹配不上就静默忽略，所以共用不会互相污染。
 - **新代码不许再往基线里加条目**；加了要在提交信息里说明为什么。拆得动的存量要顺手**减**条目
   —— `PageRoot.kt` 那两条（`LongMethod` / `CyclomaticComplexMethod`）是拆完整页之后删掉的，
@@ -55,13 +55,13 @@
 - CI 有一道「静态表与生成物一致」—— 重跑一遍生成器再看 `git diff`（与「校验依赖锁定」同形）。
   过期**不会**编译失败：表现只是某句文案退回键名，所以这道闸不能靠人记得跑。
 
-## 依赖锁定（`app/gradle.lockfile` + `core/gradle.lockfile`）
+## 依赖锁定（`app/gradle.lockfile` + `core/gradle.lockfile` + `command/gradle.lockfile`）
 
 - 开关在根目录 `build.gradle.kts` 的 `subprojects { dependencyLocking { lockAllConfigurations() } }`；
-  **两个模块各一份锁文件**（都在仓库里，`app/` 与 `core/` 各一，`app` 那份随界面库涨到几百条）。
+  **三个模块各一份锁文件**（都在仓库里，`app/` / `core/` / `command/` 各一，`app` 那份随界面库涨到几百条）。
   `core` 也必须锁：它是注入侧能不能进 androidx 的那道边界（见 AGENTS 二、1.2），只锁 `app` 等于漏了一半。
-- 改了 `dependencies { }` 之后：`./gradlew :app:dependencies --write-locks` **和**
-  `./gradlew :core:dependencies --write-locks`，把两份 diff 一起提交 —— 那份 diff 就是「这次升了什么」的清单。
+- 改了 `dependencies { }` 之后：跑一遍 `python3 tools/relock.py`（三份锁文件 + 校验元数据一起补齐），
+  把全部 diff 一起提交 —— 那份 diff 就是「这次升了什么」的清单。
 - **忘了锁的那次本地照样编得过**：Gradle 对「没进锁文件的配置」是宽松的（按解析结果走，只有 STRICT
   模式才当场失败）。所以 CI 里有一道「校验依赖锁定」：重写一遍锁文件再和库里那份比对，变了就红灯。
 - 插件（AGP / Kotlin / detekt / spotless）与它们的工具链**不在锁定范围**：那些版本写在 `plugins { }`
@@ -97,7 +97,7 @@
 
 ## 配置缓存（`gradle.properties` 的 `org.gradle.configuration-cache`）
 
-- 开着。收益是**每次调用**省掉配置阶段 —— 本项目两个模块 × 三档变体 = 6 套任务图，
+- 开着。收益是**每次调用**省掉配置阶段 —— 本项目三个模块 × 三档变体 = 9 套任务图，
   实测 `./gradlew gate` 从 41 秒降到 3 秒（第二次起）。
 - **它有一个前提，不是加一行开关就行**：配置阶段不许出现「只在这 一次成立」的取值。
   这条以前不成立 —— `build_id` 原本是 `resValue("string", "build_id", 格式化(当前时间))`，

@@ -136,6 +136,10 @@
       动作表达同一件事，只会让人以为「可以只交还单击」，然后在双击 / 长按上踩空。
     - **这一档被反复加回来过**。任务里只要出现「交还系统 / 放行 / 不拦截这个键 / `native` /
       `passthrough`」，先读这一条与那份文档，**不要实现它**；用户真要「不管这个键」，答案就是关主开关。
+    - **唯一例外是场景级整键交还**（`SceneRule.handBack`）：它不新增动作档，而是由宿主常驻状态机
+      在按下之前预判场景，把「此刻整颗键归系统」的位推给注入侧；判据、边界与失效方向见
+      `docs/runtime/key-to-gesture.md` 的「三之二、场景匹配的整键交还」。
+      这条例外**不恢复** `native` / `passthrough` 动作档，也不允许把决定挪到吞键之后。
 
 ### 一之二、职责边界与设计纪律（Ownership & Boundaries）
 
@@ -182,14 +186,14 @@
 
 **1.2 提交前（要入库 = 必须绿灯，与 1.1 的档位无关）**
 
-- `./gradlew gate` 全过（= `spotlessCheck detekt lintDebug testDebugUnitTest`，两个模块一起算）—— 四道闸各管一件事：**格式**、**静态检查**、**Android
+- `./gradlew gate` 全过（= `spotlessCheck detekt lintDebug testDebugUnitTest`，三个模块一起算）—— 四道闸各管一件事：**格式**、**静态检查**、**Android
   Lint**、**纯函数的行为判据**（单测只在 `:core`）。代码写完先跑 `./gradlew spotlessApply` 把格式交给工具，别手工对齐空格。规则文件位置与历史存量的抑制方式见
   `docs/process/pre-commit.md` 的「提交前检查」。
     - **`gate` 与打包是两条口令，别拼在一起**：`assemble*` 会带 R8（release 那一遍），
       在内存吃紧的机器上那是这几道闸本身的好几倍时间。改代码时只跑 `gate`，真要出包时才 `assemble<X>`。
     - **新代码不许再往基线里加条目** —— 加了要在提交信息里说明为什么。反过来，拆得动的存量要顺手**减**条目，别只挪签名。
-- **改了 `dependencies { }` 必须重锁**：`./gradlew :app:dependencies :core:dependencies --write-locks`，把
-  两份锁文件的 diff 一起提交。忘了锁的那次**本地照样编得过**（Gradle 对没进锁文件的配置是宽松的），
+- **改了 `dependencies { }` 必须重锁**：`./gradlew :app:dependencies :core:dependencies :command:dependencies --write-locks`，把
+  三份锁文件的 diff 一起提交。忘了锁的那次**本地照样编得过**（Gradle 对没进锁文件的配置是宽松的），
   CI 的「校验依赖锁定」那一步会重写一遍再比对，红灯在那里。
     - **校验元数据是同一件事的另一半**：`gradle/verification-metadata.xml` 逐文件记 sha256，新版本一进来
       就缺条目，CI 在**第一条**就红在「Dependency verification failed」上 —— 那时报错长在插件解析处，

@@ -60,6 +60,8 @@ internal object ComboModeAsk {
         val comboId: String? = null,
         /** 非空 = 这一档**还没写**，确认之后才添加（成员就是它）。 */
         val addKeys: List<KeyId>? = null,
+        /** 新加的这一档要不要按顺序判定（成员顺序已写在 [addKeys] 里）。 */
+        val ordered: Boolean = false,
     )
 
     private val pending = PendingAsk<Payload>()
@@ -78,6 +80,9 @@ internal object ComboModeAsk {
     /** 切到哪一种触发方式（[ComboKey.MODE_HOLD_FIRST] / [ComboKey.MODE_HOLD_SECOND]）。 */
     val mode: Int get() = pending.pending?.mode ?: ComboKey.MODE_WAIT
 
+    /** 新加的那一档是否按顺序判定。 */
+    val ordered: Boolean get() = pending.pending?.ordered == true
+
     /** 改**已有的一档**的方式。 */
     fun ask(
         keys: List<KeyId>,
@@ -92,8 +97,9 @@ internal object ComboModeAsk {
         starter: List<KeyId>,
         keys: List<KeyId>,
         mode: Int,
+        ordered: Boolean = false,
     ) {
-        pending.set(Payload(keys = starter, mode = mode, addKeys = keys))
+        pending.set(Payload(keys = starter, mode = mode, addKeys = keys, ordered = ordered))
     }
 
     fun clear() = pending.clear()
@@ -231,12 +237,13 @@ internal fun SettingsPage.ComboModeAskDialog() {
             val target = ComboModeAsk.comboId
             val addKeys = ComboModeAsk.addKeys
             val mode = ComboModeAsk.mode
+            val ordered = ComboModeAsk.ordered
             ComboModeAsk.clear()
             if (mode != ComboKey.MODE_WAIT) {
                 when {
                     //  **添加那条路**：这一档至此才真正写进配置（连同起点键的长按时机，一笔落盘）。
                     //  第二参是**首键**：`keys` 里那一颗就是刚才要改「松手时触发」的起点键。
-                    addKeys != null -> writeNewCombo(addKeys, keys.firstOrNull(), releaseKeys = keys)
+                    addKeys != null -> writeNewCombo(addKeys, keys.firstOrNull(), releaseKeys = keys, ordered = ordered)
 
                     //  改已有那一档的方式：只改方式 + 键
                     target != null -> writeComboMode(keys, target, mode)

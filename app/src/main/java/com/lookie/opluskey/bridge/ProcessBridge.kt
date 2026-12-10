@@ -154,20 +154,28 @@ internal object ProcessBridge {
             XLog.w("结束应用：$pkg 没停成 —— activity 服务拒了（上一行是原因）")
             return
         }
-        val left = pidsOf(pkg)
+        var left = pidsOf(pkg)
         if (left.isEmpty()) {
             XLog.w("结束应用：$pkg 已停（系统那一刀就够了）")
             return
         }
-        val killed = killAll(left)
-        val still = pidsOf(pkg)
-        if (still.isEmpty()) {
-            XLog.w("结束应用：$pkg 已停（系统下发了 ${left.size} 个，补刀杀掉 $killed 个）")
-        } else {
-            XLog.w(
-                "结束应用：$pkg 还有 ${still.size} 个进程（$still）—— 补刀杀了 $killed 个，" +
-                    "剩下的要么没杀掉（上一行有原因），要么已被系统重新拉起",
-            )
+        var killed = 0
+        while (true) {
+            killed += killAll(left)
+            val still = pidsOf(pkg)
+            if (still.isEmpty()) {
+                XLog.w("结束应用：$pkg 已停（系统下发了 ${left.size} 个，补刀杀掉 $killed 个）")
+                break
+            }
+            if (still == left) {
+                XLog.w(
+                    "结束应用：$pkg 还有 ${still.size} 个进程（$still）—— 补刀杀了 $killed 个，" +
+                        "剩下的要么没杀掉（上一行有原因），要么已被系统重新拉起",
+                )
+                break
+            }
+            XLog.w("结束应用：$pkg 进程表在补刀期间变了（${left.size} → ${still.size}），复核后再补一轮")
+            left = still
         }
     }
 

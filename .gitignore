@@ -18,6 +18,7 @@ keystore.properties
 .kotlin/
 .diag/
 .trae/
+.openidea/
 
 # 根级 `.workbuddy` / `.workbuddy-ai` 都是**有意入库**的占位普通文件
 # （封锁同名目录被重建；两个文件内容里各有一份成因与验收记录，改动前先读它们）

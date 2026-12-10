@@ -54,7 +54,9 @@ internal fun SettingsPage.CommonCommandsHeaderEdit() {
     val empty =
         configState.config.value.global.commonCommands
             .isEmpty()
-    val canEdit = !empty && pageWritable()
+    val writable = !empty && pageWritable()
+    //  「完成」只是退出编辑态，不需要写盘：只读态与链路未就绪时也必须按得动。
+    val canEdit = editing || writable
     //  字形随编辑态换（编辑 与 完成）：同位置替换**不做淡入淡出**（用户口径），直接换这颗字形；
     //  颜色仍是状态驱动的过渡（`rememberRowIconColor`：启用 / 禁用两档，全项目一份）。
     val iconTint by rememberRowIconColor(enabled = canEdit, label = "CommonCommandsEditIcon")
@@ -65,6 +67,10 @@ internal fun SettingsPage.CommonCommandsHeaderEdit() {
     DisabledHint(
         when {
             canEdit -> {
+                null
+            }
+
+            editing -> {
                 null
             }
 

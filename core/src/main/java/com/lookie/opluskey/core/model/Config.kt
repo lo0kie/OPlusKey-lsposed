@@ -884,7 +884,7 @@ class KeyConfig(
                         fireOnRelease = clickThenLongFireOnRelease,
                         repeatIntervalMs = clickThenLongRepeatIntervalMs,
                         repeats = clickThenLongRepeats,
-                        releaseActionExists = clickThenLongActionExists,
+                        releaseActionExists = clickThenLongReleaseAction.isBound,
                     )
                 } else {
                     null

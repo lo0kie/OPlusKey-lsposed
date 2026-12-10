@@ -361,7 +361,7 @@ internal fun SettingsPage.addCombo(
         }
         if (!cfg.key(starter).longFireOnRelease) {
             XLog.w("组合键：${starter.label} 还不是「松手时触发」，先问一句再添加（${ids.joinToString("+")}）")
-            ComboModeAsk.askAdd(listOf(starter), keys, ComboKey.MODE_HOLD)
+            ComboModeAsk.askAdd(listOf(starter), keys, ComboKey.MODE_HOLD, ordered = ordered)
             return null
         }
     }

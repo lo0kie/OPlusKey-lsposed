@@ -231,7 +231,7 @@ private fun SettingsPage.CommandTile(
             onClick = {
                 tick()
                 if (CommandListEditState.editing) {
-                    CommandListEditState.toggle(cmd.name)
+                    CommandListEditState.toggle(cmd.token)
                 } else {
                     XLog.w("命令预览：${cmd.name}（轻点卡片）")
                     ui.detail = cmd
@@ -298,7 +298,7 @@ private fun SettingsPage.CommandTileBody(
             //  列表编辑态（见 `CommandListEditState`）里这一格换成**多选框**：与「按键功能」页
             //  那一套一致 —— 勾选框自己不挂点击，整张卡都是它的点击区。
             if (CommandListEditState.editing) {
-                PickBox(picked = cmd.name in CommandListEditState.picked)
+                PickBox(picked = cmd.token in CommandListEditState.picked)
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
