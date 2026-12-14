@@ -9,6 +9,7 @@ import com.lookie.opluskey.command.action.clock.ClockAction
 import com.lookie.opluskey.command.action.condition.ConditionProbe
 import com.lookie.opluskey.command.action.notice.FluidAction
 import com.lookie.opluskey.command.action.notice.NotifyAction
+import com.lookie.opluskey.command.action.notice.actionNoticeReading
 import com.lookie.opluskey.command.action.setting.BrightnessAction
 import com.lookie.opluskey.command.action.setting.SettingSwitch
 import com.lookie.opluskey.command.action.setting.VolumeAction
@@ -25,6 +26,7 @@ import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
 import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.Command
+import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.HostApp
@@ -32,6 +34,7 @@ import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.KsuCompat
 import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.NoticeSpec
+import com.lookie.opluskey.core.model.StepNoticeSpec
 import com.lookie.opluskey.core.model.ToastNotice
 import com.lookie.opluskey.core.model.expandedWith
 import com.lookie.opluskey.core.present.CommandBehaviorCatalog
@@ -82,18 +85,6 @@ class ActionRunner(
     private var runVibrate: Boolean = ConfigStore.read().global.vibrate
 
     /**
-     * 这一次「执行时提示」的渲染参数 —— 只有命令开了「用输出代替命令名」时非空。
-     *
-     *  与 [runColorOsApi] / [runVibrate] 同一个槽位口径：由 [run] 每次开头写入，`shell` 那一支
-     *  **在入口就把值捕获成局部变量**（异步的 `onDone` 用它，不受下一次按键覆盖）。
-     *
-     *  为什么不在判定侧直接发：那句话要等命令跑完才有字（那是它的标准输出）。判定侧只把模板与
-     *  主语算好交下来（[NoticeSpec]），这里拿到输出后拼。
-     */
-    @Volatile
-    private var runNotice: NoticeSpec? = null
-
-    /**
      * [run] 里「写这两格 → 整段派发」那把锁。
      *
      *  独立一个对象而不是锁 `this`：本实例被多个执行器持有引用，锁自己等于把它们的等待也串进来。
@@ -120,9 +111,11 @@ class ActionRunner(
     private val shortcut = AppShortcutLaunch({ context }, launcher.mini, ::notifyFailure)
     private val custom =
         CustomCommandRunner(
-            ::runShell,
-            ::dispatch,
-            ::notifyFailure,
+            execShell = { raw, root, viaShizuku, showOutput, notice, onSettled ->
+                runShell(raw, root, viaShizuku, showOutput, notice, onSettled)
+            },
+            dispatch = { action -> dispatch(action) },
+            onFailure = ::notifyFailure,
         )
 
     /**
@@ -276,6 +269,11 @@ class ActionRunner(
          * （判定侧算好交下来，见 [NoticeSpec]）。其余动作传 `null`：那一句由判定侧就地发。
          */
         notice: NoticeSpec? = null,
+        /**
+         * 串行多条命令的逐条提示参数。只有命令级 / 按键级 / 公共设置最终决定开启，且命令是
+         * 多条、非空、非并行时才由判定侧交下来；其余情况传 `null`，只提示一次命令名。
+         */
+        stepNotice: StepNoticeSpec? = null,
     ): Boolean {
         //  「这一次是哪一档」与「派发」必须是一段：两个执行器（手电筒 / 响铃）在构造时就绑定了
         //  `isColorOsApi` / `runVibrate` 这两条闭包，它们不知道这一次是哪一档按键，只能读这两格。
@@ -288,12 +286,11 @@ class ActionRunner(
         synchronized(runState) {
             runColorOsApi = colorOsApi
             runVibrate = vibrate
-            runNotice = notice
             val scope = RunScope()
             openScope = scope
             try {
                 XLog.w("$gestureLabel → ${XLog.redactToken(action.token)}")
-                dispatch(action)
+                dispatch(action, notice, stepNotice)
             } finally {
                 openScope = null
             }
@@ -318,14 +315,15 @@ class ActionRunner(
         //  接口」关着时由 `effective` 回落 Toast —— 与按侧键那条路同一个读法。
         val own = config.effectiveFor(config.global, CommandBehaviorCatalog.keyOf(cmd))
         val channel = own.noticeMode.effective(own.colorOsApi)
+        val identity = FluidCard.identityOf(cmd.root, cmd.viaShizuku)
         //  「不提示」就是**什么都不发**：这一档连测试也不念（用户已经说了不要提示），
         //  失败那一侧仍由 `notifyFailure` 照报 —— 那条是「命令没跑成」，不是回执。
         //
         //  **空输出时念哪一句，跟着这一条自己的开关走**：开着念「执行完成」（那位开关的用处
         //  就是换掉命令名），关着念**命令名**（与按侧键那条路同一个说法 —— 关着就该是名字）。
         //  这一支原先恒给「执行完成」，于是关着这一位按测试会冒出一句没头没脑的「执行完成」。
-        runNotice =
-            if (channel == NoticeMode.NONE) {
+        val outputNotice =
+            if (channel == NoticeMode.NONE || cmd.kind != CommandKind.SINGLE) {
                 null
             } else {
                 NoticeSpec(
@@ -341,19 +339,42 @@ class ActionRunner(
                             cmd.name
                         },
                     token = cmd.token,
-                    identity = FluidCard.identityOf(cmd.root, cmd.viaShizuku),
+                    identity = identity,
                 )
             }
+        val stepNotice =
+            if (channel != NoticeMode.NONE && cmd.usesStepNotice(own.stepNotice)) {
+                StepNoticeSpec(
+                    key = "",
+                    gesture = "",
+                    template = ToastNotice.ACTION,
+                    channel = channel,
+                    appNames = config.appNames,
+                )
+            } else {
+                null
+            }
+        if (channel != NoticeMode.NONE && cmd.kind == CommandKind.SERIAL && stepNotice == null) {
+            announceCommandName(cmd, channel, identity)
+        }
         //  跑的是传进来的这条命令本身（不回库里按名字查，理由见函数头）。
         //  **「用输出代替命令名」照这条命令自己的开关走**：关着时不收行、念的就是上面那份命令名，
         //  与按侧键同一个读法 —— 同一条命令不会两条路两个说法。
-        custom.run(cmd)
+        custom.run(
+            cmd = cmd,
+            notice = outputNotice,
+            onStepNotice = stepNotice?.let { plan -> { target -> announceStep(plan, target) } },
+        )
     }
 
     /**
      * 真正干活的那一层；自定义命令的步骤也走同一套派发（无手势标签）。
      */
-    private fun dispatch(action: Action) {
+    private fun dispatch(
+        action: Action,
+        notice: NoticeSpec? = null,
+        stepNotice: StepNoticeSpec? = null,
+    ) {
         try {
             //  `${变量}` 在这里展开一次（解析发生在存配置时，值要到这一刻才知道，见 `expandedWith`）。
             //  放在 `when` 之前而不是每个分支里：漏一个分支就是「那一种动作里写变量不生效」，
@@ -371,11 +392,11 @@ class ActionRunner(
                 }
 
                 is Action.Shell -> {
-                    runShell(act.command)
+                    runShell(act.command, notice = notice)
                 }
 
                 is Action.Custom -> {
-                    custom.run(act.name)
+                    runCustomCommand(act, notice, stepNotice)
                 }
 
                 is Action.Intent -> {
@@ -481,6 +502,19 @@ class ActionRunner(
             XLog.w("执行动作失败（已忽略）：${XLog.redactToken(action.token)}", e)
             notifyFailure(CommandFailure.UNKNOWN)
         }
+    }
+
+    /** 自定义命令入口：整句 / 输出提示与串行逐条提示在这里装好再交给执行器。 */
+    private fun runCustomCommand(
+        action: Action.Custom,
+        notice: NoticeSpec?,
+        stepNotice: StepNoticeSpec?,
+    ) {
+        custom.run(
+            action.name,
+            notice = notice,
+            onStepNotice = stepNotice?.let { plan -> { target -> announceStep(plan, target) } },
+        )
     }
 
     /** 一个 `keyevent:` 动作：大多走注入，通知中心 / 最近任务 / 静音键 / 电源键 / 音量走特殊通道。 */
@@ -613,10 +647,18 @@ class ActionRunner(
         /**
          * 跑完之后要不要**用这条命令的实际输出代替它的名字**（`Command.showOutput`）。
          *
-         *  为真时输出被收下来，`onDone` 里按 [runNotice] 那份参数拼成「执行时提示」那一句；
+         *  为真时输出被收下来，`onDone` 里按 [notice] 那份参数拼成「执行时提示」那一句；
          *  为假不收集（默认）。内置 `shell:` 动作与多条命令的步骤一直传假。
          */
         showOutput: Boolean = false,
+        /**
+         * 这一次 shell 完成后要发的回执；`null` = 没有回执。
+         *
+         *  必须随调用传进来而不是读实例字段：单条自定义命令会落到自己的执行线程，等它真正调用
+         *  `execShell` 时，上一次按键的提示参数可能已经被下一次覆盖。这里参数属于这一趟调用，
+         *  `onDone` 捕获的就是同一份。
+         */
+        notice: NoticeSpec? = null,
         /**
          * 「这一条跑完了」的回执 —— **只给多条命令的步骤间隔用**（`CustomCommandRunner` 要等这一步
          * 真的结束才排下一步，见 `CustomCommandRunner.runSteps`）。
@@ -671,14 +713,13 @@ class ActionRunner(
         //  动作名（见 [publishOutput]）；没开就不收行，念的是 [NoticeSpec.noOutput]。
         //  失败那一侧由 [notifyFailure] 报 —— 执行侧不从输出里认任何前缀。
         //
-        //  **念不念、念哪一句由 [runNotice] 一处定**：它非空就等于「这一次要有一句回执」——
+        //  **念不念、念哪一句由 [notice] 一处定**：它非空就等于「这一次要有一句回执」——
         //  按侧键时那是「执行时提示」那一套的结论（没开输出的一档已经就地发过、这里给的是空），
         //  测试则一定有。原先这里按 `showOutput` 判，于是测试那条路被无条件置真之后，
         //  「关掉用输出代替命令名」在测试里一点效果都没有。
         //
-        //  **参数在这里捕获**：[runNotice] 是本次执行的槽位，`dispatch` 同步走到这里之后，
-        //  异步的 `onDone` 只认这一份，不会被下一次按键覆盖。
-        val plan = runNotice
+        //  **参数是这一趟调用的局部值**：异步 `onDone` 只认它，不会被下一次按键覆盖。
+        val plan = notice
         //  这一条有没有报过失败 —— 只影响「没输出时念不念」那一支：失败已经有它自己那句
         //  （[notifyFailure]），再念一句「执行完成」就是两条消息里有一条是假的。
         val failed =
@@ -711,6 +752,59 @@ class ActionRunner(
             ctx = context,
             viaShizuku = viaShizuku,
         )
+    }
+
+    /** 测试多条命令时，未走逐条提示的那一档只发一次命令名。 */
+    private fun announceCommandName(
+        cmd: Command,
+        channel: NoticeMode,
+        identity: String,
+    ) {
+        val text = cmd.name.trim()
+        if (text.isEmpty()) return
+        XLog.w("执行时提示：$text")
+        handler.post { deliverNotice(channel, text, cmd.token, identity) }
+    }
+
+    /**
+     * 串行多条命令的一步即将执行：按外层命令这一趟的模板与落点发一条。
+     *
+     *  外层命令名只用于未开启逐条提示或并行执行；进入这里说明本轮已经选了“逐条”，
+     *  因此 `$action` 与流体云图标都换成这一步自己的动作与执行身份。
+     */
+    private fun announceStep(
+        plan: StepNoticeSpec,
+        target: StepNoticeTarget,
+    ) {
+        val action = target.action
+        if (!action.isBound || action.isBarePrefix) return
+        val reading = actionNoticeReading(context, action, plan.appNames)
+        if (reading.sentence.isEmpty()) return
+        val notice = ToastNotice.render(plan.template, plan.key, plan.gesture, reading)
+        XLog.w("逐条提示：$notice")
+        handler.post { deliverNotice(plan.channel, notice, action.token, target.identity) }
+    }
+
+    /** 提示的唯一落点分发；调用方负责先回到主线程。 */
+    private fun deliverNotice(
+        channel: NoticeMode,
+        notice: String,
+        token: String,
+        identity: String,
+    ) {
+        when (channel) {
+            NoticeMode.FLUID -> {
+                FluidAction.runText(context, notice, FluidCard.actionNameOf(token, identity)) {}
+            }
+
+            NoticeMode.NOTIFY -> {
+                NotifyAction.run(context, Action.Notify(notice)) {}
+            }
+
+            NoticeMode.NONE, NoticeMode.TOAST -> {
+                FailureNotice.toast(context, notice)
+            }
+        }
     }
 
     /**
@@ -757,23 +851,9 @@ class ActionRunner(
         val notice = ToastNotice.render(plan.template, plan.key, plan.gesture, reading)
         XLog.w("执行时提示：$notice")
         handler.post {
-            when (plan.channel) {
-                //  流体云：图标仍按这一档动作自己的那颗取（换成输出之后，图标不跟着变）；
-                //  文件名带上执行身份 —— sh / root / Shizuku 三档各一张（见 `FluidCard.identityOf`）
-                NoticeMode.FLUID -> {
-                    FluidAction.runText(context, notice, FluidCard.actionNameOf(plan.token, plan.identity)) {}
-                }
-
-                //  通知：与就地发那条同一个出口（`NotifyAction`），发不出去只记日志
-                NoticeMode.NOTIFY -> {
-                    NotifyAction.run(context, Action.Notify(notice)) {}
-                }
-
-                //  NONE 不会出现在 spec 里（判定侧那一档不建 spec）；TOAST 是默认档
-                NoticeMode.NONE, NoticeMode.TOAST -> {
-                    FailureNotice.toast(context, notice)
-                }
-            }
+            // 图标仍按这一档动作自己的那颗取（换成输出之后，图标不跟着变）；身份让
+            // sh / root / Shizuku 三档各找各的图。
+            deliverNotice(plan.channel, notice, plan.token, plan.identity)
         }
     }
 

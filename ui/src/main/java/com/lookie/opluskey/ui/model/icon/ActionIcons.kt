@@ -838,8 +838,8 @@ internal fun systemSwitchKindIcon(id: String): ImageVector = SwitchKind.of(id)?.
  * 把**可能被执行到的动作**逐个渲染成 png，写进宿主的共享目录 ——
  * 「执行时提示走流体云」那一档执行时按 token 找回来（`FluidCard.actionNameOf`）。
  *
- *  三路来源：配置里绑着的（`actionTokens()`）、**命令库里的每一条**、以及传进来的**草稿**
- *  —— 后两路是「测试命令」那一档要的（测试直接跑库里 / 正在编辑的那一条，不必先绑到键上）。
+ *  来源：配置里绑着的（`actionTokens()`）、**命令库里的每一条**、多条命令的每一个步骤，
+ *  以及传进来的**草稿**（含草稿步骤）—— 后几路是「测试命令」逐条提示要的。
  *
  * ## 为什么挂在设置页根上
  *
@@ -884,6 +884,22 @@ internal fun SettingsPage.PrewarmActionIcons(draft: Command? = null) {
                         ?.let { Command.PREFIX + it }
                 }.toSet()
         }
+    //  多条命令的逐条提示按**每一步自己的动作**取图，与命令本身是不是已绑到键上无关。
+    //  库里和草稿里的步骤都要预热；已由上面两路覆盖的 token 不重复导出。
+    val stepTokens =
+        remember(commands, draft) {
+            buildSet {
+                val sources = if (draft == null) commands else commands + draft
+                for (command in sources) {
+                    if (command.kind != CommandKind.SERIAL) continue
+                    for (raw in command.steps) {
+                        val action = Action.parse(raw)
+                        if (action.isBound && !action.isBarePrefix) add(action.token)
+                    }
+                }
+            }
+        }
+    val extraStepTokens = stepTokens.filterNot { it in tokens || it in libraryTokens }
     //  **正在编辑的那一条草稿**也要画一张：`测试命令` 跑的就是它（`runTest` 不回库里按名字查），
     //  而它可能刚把「以 Shizuku 执行」打开、还没保存 —— 图名里的执行身份取自草稿，与库里那份
     //  不同 ⇒ 不补这一张，测试时的胶囊照样落到包里那张通用图上。
@@ -901,18 +917,22 @@ internal fun SettingsPage.PrewarmActionIcons(draft: Command? = null) {
     libraryTokens.forEach { token ->
         key("library:$token") { ActionIconExport(token, commands) }
     }
+    extraStepTokens.forEach { token ->
+        key("step:$token") { ActionIconExport(token, commands) }
+    }
     if (draftToken != null) {
         key("draft:$draftToken") { ActionIconExport(draftToken, commands, draftCmd) }
     }
     //  已经不在配置里的那几张图顺手清掉：文件名由 token 决定，改过命令内容的旧 token 再也不会
     //  被用到，留着只是让共享目录只增不减。「要留的」与上面画的是同一份名单（含执行身份与草稿），
     //  否则刚补的那几张会被当成「不在配置里」清掉。
-    LaunchedEffect(tokens, libraryTokens, draftToken, draftIdentity) {
+    LaunchedEffect(tokens, libraryTokens, extraStepTokens, draftToken, draftIdentity) {
         withContext(Dispatchers.IO) {
             val keep =
                 buildSet {
                     tokens.forEach { add(FluidCard.actionNameOf(it, actionIdentity(it, commands))) }
                     libraryTokens.forEach { add(FluidCard.actionNameOf(it, actionIdentity(it, commands))) }
+                    extraStepTokens.forEach { add(FluidCard.actionNameOf(it, actionIdentity(it, commands))) }
                     if (draftToken != null) add(FluidCard.actionNameOf(draftToken, draftIdentity.orEmpty()))
                 }
             pruneActionIcons(ctx, keep)

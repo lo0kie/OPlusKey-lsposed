@@ -18,6 +18,7 @@ import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Command
+import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.Gesture
@@ -28,6 +29,7 @@ import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.NoticeSpec
 import com.lookie.opluskey.core.model.OwnSettings
+import com.lookie.opluskey.core.model.StepNoticeSpec
 import com.lookie.opluskey.core.model.ToastNotice
 import com.lookie.opluskey.core.model.VibrationPattern
 import com.lookie.opluskey.core.model.gestureOrNull
@@ -52,6 +54,12 @@ import com.lookie.opluskey.core.present.keyName
  *  收尾、振动、提示各一支），拆到别的文件里每个调用点都要跨文件跳一次，换不来可读性。
  */
 internal object GestureExec {
+    /** 一次提示在执行器里的两种去向：等输出的整句，或串行多条命令逐条说。 */
+    private class Announcement(
+        val notice: NoticeSpec? = null,
+        val stepNotice: StepNoticeSpec? = null,
+    )
+
     private var runner: ActionRunner? = null
 
     /** 宿主进程的 Application Context —— 振动反馈与「执行时提示」要用它。 */
@@ -466,10 +474,18 @@ internal object GestureExec {
         if (comboShouldVibrate(action, colorOsApi) && (!repeat || comboRepeatVibrate(combo, trigger))) {
             haptic(own, usePattern = !repeat)
         }
-        val pending = if (repeat) null else noticeIfNeeded(config, own, action, keyLabel, gestureLabel)
+        val announcement = if (repeat) null else noticeIfNeeded(config, own, action, keyLabel, gestureLabel)
         //  执行结果只有成功才算数：失败回执已经由执行器那边弹过（`notifyFailure`），
         //  这里不再补报；而 `lastActionAt` / 报活是「真的做成了」的凭证，失败时置位就是假绿灯。
-        val ok = r.run(action, subject, colorOsApi, own.vibrate, pending)
+        val ok =
+            r.run(
+                action = action,
+                gestureLabel = subject,
+                colorOsApi = colorOsApi,
+                vibrate = own.vibrate,
+                notice = announcement?.notice,
+                stepNotice = announcement?.stepNotice,
+            )
         if (ok) {
             if (action.isBound) lastActionAt = android.os.SystemClock.elapsedRealtime()
             if (!repeat) onExecutedHook?.invoke(config)
@@ -614,8 +630,16 @@ internal object GestureExec {
         }
         // 提示只在第一次派发时说：连续触发的重复是同一次按压（按住不放），弹几十条没有意义。
         //  返回值 = 这一句要等命令跑完才能拼（「用输出代替命令名」那一档），交给执行侧发。
-        val pending = if (repeat) null else announceOnce(config, own, id, trigger, fired)
-        val ok = r.run(fired, "${id.label} - ${trigger.label}", colorOsApi, own.vibrate, pending)
+        val announcement = if (repeat) null else announceOnce(config, own, id, trigger, fired)
+        val ok =
+            r.run(
+                action = fired,
+                gestureLabel = "${id.label} - ${trigger.label}",
+                colorOsApi = colorOsApi,
+                vibrate = own.vibrate,
+                notice = announcement?.notice,
+                stepNotice = announcement?.stepNotice,
+            )
         //  只有**成功**才置两笔凭证：失败回执由执行器那边弹（`notifyFailure`），这里不再补；
         //  `lastActionAt` 与报活都是「真的做成了」的凭证，失败时置位会让「关于模块」显示假绿灯。
         if (ok) {
@@ -698,7 +722,7 @@ internal object GestureExec {
         id: KeyId,
         trigger: GestureTrigger,
         fired: Action,
-    ): NoticeSpec? {
+    ): Announcement? {
         // 语言档在拼主语**之前**对一次：`triggerParts` 里的键名 / 手势名走的都是字典。
         syncLanguage(config)
         val (keyLabel, gestureLabel) = triggerParts(id, trigger)
@@ -744,9 +768,9 @@ internal object GestureExec {
      * [GlobalConfig.toastTemplate] 拼 —— `$key` / `$gesture` / `$action` 与 `$action` 拆开的三段
      * 可自由摆放增删（见 `ToastNotice`；默认模板就是拆分之前那句 `侧键 - 单击 → 手电筒`）。
      *
-     *  钉在这一处（一次手势只走一遍）而不是 `CustomCommandRunner` 里 —— 那一处只覆盖 `cmd:`
-     *  自定义命令，绑的是内置动作（小布识屏 / 截图 / 手电筒 …）时按下去一直没动静
-     *  （用户报「执行命令时系统提示没效果」）。连续触发的重复不弹：那是同一次按压。
+     *  这一次手势的总决定在这里：普通动作与未开启逐条提示的多条命令都在这里发一句；
+     *  串行多条命令开启逐条提示时，把参数交给执行侧，由每一步按同一份模板各发一句。
+     *  绑的是内置动作（小布识屏 / 截图 / 手电筒 …）时也走这里。连续触发的重复不弹：那是同一次按压。
      *
      *  键名与手势分两段传进来（[triggerParts] / [comboParts]）：模板要能**单独**用其中一段，
      *  拼成一句再拆回来做不到。日志那边照样拼成「侧键 - 单击」——它读的是同一对值。
@@ -760,7 +784,7 @@ internal object GestureExec {
         action: Action,
         keyLabel: String,
         gestureLabel: String,
-    ): NoticeSpec? {
+    ): Announcement? {
         //  「不提示」不是一个开关：三颗布尔折成四档的唯一出口（`NoticeMode.of`），
         //  NONE 就是以前 `!toastOnRun` 那一支 —— 提示文案那一行在界面上也跟着不显示。
         val mode = own.noticeMode
@@ -770,9 +794,6 @@ internal object GestureExec {
         //  念完整。放回工厂的话，同一个动作在提示里是空串、在步骤行里是 `无操作`，而那两处
         //  本来就该是同一句 —— 回执那边还得再拿 `ifBlank` 兜一次。
         if (!action.isBound) return null
-        // 名字表随配置来（`Config.appNames`）：快捷方式那档的名字只存在那里，token 里没有
-        val what = actionNoticeReading(appContext, action, config.appNames)
-        if (what.sentence.isEmpty()) return null
         //  走哪一路：流体云是 **ColorOS 的能力**（Seedling 卡片只有已注册的 seedling 宿主发得出去），
         //  所以「使用 ColorOS 接口」关着时一律回落 Toast —— 那一档的语义就是「这一套都走 AOSP 通道」。
         //  用户口径「使用 ColorOS 接口时应该弹流体云」。
@@ -780,22 +801,43 @@ internal object GestureExec {
         //  与同文件里振动 / 执行侧那两处（`own.colorOsApi`）同一个口径：读公共值会让
         //  「这一档走 AOSP」的独立设置在这一处失效。
         val channel = mode.effective(own.colorOsApi)
-        //  **这一位只换「念什么」**：命令开了「用输出代替命令名」时，那句话要等它跑完才有字
-        //  （那是它的标准输出），所以不在这里发，把模板与主语交给执行侧（见 `publishOutput`）。
-        //  「发不发、往哪发」仍由上面那两个开关定，与就地发那一条读的是同一个出口。
         val cmd = if (action is Action.Custom) commandOf(action.name) else null
-        if (cmd != null && cmd.showOutput) {
-            return NoticeSpec(
-                key = keyLabel,
-                gesture = gestureLabel,
-                template = own.toastTemplate,
-                channel = channel,
-                //  跑完了却一个字都没打印时念这一句 —— 不回落到命令名：那位开关的用处就是
-                //  换掉名字，名字原样回来就成了「开了跟没开一样」（`settings put` 这类命令
-                //  成功时本来就不打印）。
-                noOutput = I18n.get(Strings.COMMAND_OUTPUT_DONE),
-                token = action.token,
-                identity = FluidCard.identityOf(cmd.root, cmd.viaShizuku),
+        val identity = cmd?.let { FluidCard.identityOf(it.root, it.viaShizuku) }.orEmpty()
+        // 串行多条命令且本次生效的是“逐条”：不先念命令名，改由执行侧每一步各念一句。
+        // 并行命令永远不逐条 —— 顺序已不存在，只保留下面的整条命令名。
+        if (cmd != null && cmd.usesStepNotice(own.stepNotice)) {
+            return Announcement(
+                stepNotice =
+                    StepNoticeSpec(
+                        key = keyLabel,
+                        gesture = gestureLabel,
+                        template = own.toastTemplate,
+                        channel = channel,
+                        appNames = config.appNames,
+                    ),
+            )
+        }
+        // 名字表随配置来（`Config.appNames`）：快捷方式那档的名字只存在那里，token 里没有
+        val what = actionNoticeReading(appContext, action, config.appNames)
+        if (what.sentence.isEmpty()) return null
+        //  单条命令开了「用输出代替命令名」时，那句话要等它跑完才有字（标准输出），
+        //  所以不在这里发，把模板与主语交给执行侧（见 `publishOutput`）。
+        //  多条命令没有这一档：无论串行还是并行，整句都固定念命令名。
+        if (cmd != null && cmd.kind == CommandKind.SINGLE && cmd.showOutput) {
+            return Announcement(
+                notice =
+                    NoticeSpec(
+                        key = keyLabel,
+                        gesture = gestureLabel,
+                        template = own.toastTemplate,
+                        channel = channel,
+                        //  跑完了却一个字都没打印时念这一句 —— 不回落到命令名：那位开关的用处就是
+                        //  换掉名字，名字原样回来就成了「开了跟没开一样」（`settings put` 这类命令
+                        //  成功时本来就不打印）。
+                        noOutput = I18n.get(Strings.COMMAND_OUTPUT_DONE),
+                        token = action.token,
+                        identity = identity,
+                    ),
             )
         }
         val notice = ToastNotice.render(own.toastTemplate, keyLabel, gestureLabel, what)
@@ -805,7 +847,6 @@ internal object GestureExec {
             //  图标取**这一次执行的动作**（界面层已按 `FluidCard.actionNameOf` 预渲染成 png）；
             //  失败不再回头弹一条 Toast —— 那是「提示失败的提示」，用户要的那一句照样没出现。
             NoticeMode.FLUID -> {
-                val identity = cmd?.let { FluidCard.identityOf(it.root, it.viaShizuku) }.orEmpty()
                 FluidAction.runText(appContext, notice, FluidCard.actionNameOf(action.token, identity)) {}
             }
 

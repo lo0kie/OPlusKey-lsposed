@@ -15,8 +15,10 @@ import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
+import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KsuCompat
+import com.lookie.opluskey.core.model.NoticeSpec
 import com.lookie.opluskey.core.wire.ModuleWire
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -31,10 +33,12 @@ internal class CustomCommandRunner(
      *  第四参 = **跑完之后要不要用实际输出代替命令名**（`Command.showOutput`）：只有单条命令读
      *  它自己那一位；多条命令的每一步都传假（步骤没有各自的开关）。
      *
-     *  第五参 = **跑完之后**回调一次（不论成败、也不论「根本没跑」）—— 顺序模式在需要等回执时给，
+     *  第五参 = 单条 shell 完成后的输出提示参数；多条命令的每一步不传。
+     *
+     *  第六参 = **跑完之后**回调一次（不论成败、也不论「根本没跑」）—— 顺序模式在需要等回执时给，
      *  并行模式每一颗 shell 步骤都给（见 [runSteps] / [runParallelSteps]）。`null` = 不用回执。
      */
-    private val execShell: (String, Boolean, Boolean, Boolean, (() -> Unit)?) -> Unit,
+    private val execShell: (String, Boolean, Boolean, Boolean, NoticeSpec?, (() -> Unit)?) -> Unit,
     /** 派发一个非 shell 的内置动作。 */
     private val dispatch: (Action) -> Unit,
     /** 展开失败时的通知出口。 */
@@ -70,7 +74,11 @@ internal class CustomCommandRunner(
     /**
      * 按**名字**执行一条自定义命令（从库里查那一条）。
      */
-    fun run(name: String) {
+    fun run(
+        name: String,
+        notice: NoticeSpec? = null,
+        onStepNotice: ((StepNoticeTarget) -> Unit)? = null,
+    ) {
         if (name.isBlank()) {
             // 空名不是「库里没有」：配置里写了空的 `cmd:`（后面没写名字，手改坏了 / 老版本残留）
             //  按下去要有反馈，而那句话说的是**这条引用是空的**，不是「命令已经不在了」
@@ -88,7 +96,7 @@ internal class CustomCommandRunner(
             onFailure(CommandFailure.NOT_FOUND)
             return
         }
-        run(cmd)
+        run(cmd, notice, onStepNotice)
     }
 
     /**
@@ -98,7 +106,11 @@ internal class CustomCommandRunner(
      *  那一版，按名字跑测的就不是眼前这份（最容易骗人的一种「看起来测过了」）。
      *  列表菜单那条传进来的也是当前配置里那一条，与按名字查等价。
      */
-    fun run(cmd: Command) {
+    fun run(
+        cmd: Command,
+        notice: NoticeSpec? = null,
+        onStepNotice: ((StepNoticeTarget) -> Unit)? = null,
+    ) {
         //  **先挪到自己的线程**（理由见 [worker]）：设置页「测试命令」是从 Compose 的点击回调里
         //  直接进来的 —— 那一次调用在主线程上，而它接下来要读命令库之外还要起进程、发 binder。
         //  已经在执行线程上（续步）就地跑，避免把自己排到自己后面。
@@ -106,7 +118,7 @@ internal class CustomCommandRunner(
             val posted =
                 worker.post {
                     try {
-                        run(cmd)
+                        run(cmd, notice, onStepNotice)
                     } catch (e: Throwable) {
                         XLog.w("自定义命令排到执行线程后失败：${cmd.name.ifBlank { UNNAMED }}", e)
                     }
@@ -130,7 +142,7 @@ internal class CustomCommandRunner(
         }
 
         if (cmd.kind == CommandKind.SINGLE) {
-            runSingle(cmd, name)
+            runSingle(cmd, name, notice)
             return
         }
 
@@ -148,7 +160,8 @@ internal class CustomCommandRunner(
                 XLog.w("自定义命令「$name」按并行执行，忽略步骤间隔 ${cmd.stepDelayMs}ms（原值保留）")
                 runParallelSteps(steps, name)
             } else {
-                runSteps(steps, 0, cmd.stepDelayMs, name)
+                val stepNotice = onStepNotice?.takeIf { cmd.usesStepNotice(configured = true) }
+                runSteps(steps, 0, SerialRun(name, cmd.stepDelayMs, stepNotice))
             }
         } catch (e: Throwable) {
             // 同步段抛了：把占位还回去，否则这条命令从此再也跑不起来（永久被自己挡住）
@@ -161,10 +174,12 @@ internal class CustomCommandRunner(
      * 单条命令那一支 —— [run] 只管「多条命令链」那半，单条正文怎么解析、怎么执行在这里。
      *
      * @param name 日志与「正在跑」那张表用的名字（草稿没名字时是 `UNNAMED`）
+     * @param notice 单条 shell 完成后要发的输出 / 命令名提示；其余单条动作不用它
      */
     private fun runSingle(
         cmd: Command,
         name: String,
+        notice: NoticeSpec?,
     ) {
         // 空命令已在上一步（`run` 的 `hasContent`）判过，这里只剩真正要跑的正文
         XLog.w("自定义命令「$name」（单条）→ ${XLog.redactCommand(cmd.single)}")
@@ -176,7 +191,7 @@ internal class CustomCommandRunner(
         if (parsed is Action.Shell) {
             //  单条自己的「以 root 执行」只在这一支生效：它是**整条命令**的开关，不跟着正文的
             //  `shell:` 前缀走（前缀只是格式，同一个前缀在「多条」的步骤里也一样用）。
-            execShell(parsed.command, cmd.root, cmd.viaShizuku, cmd.showOutput, null)
+            execShell(parsed.command, cmd.root, cmd.viaShizuku, cmd.showOutput, notice, null)
             return
         }
         //  正文里写 `cmd:<另一条>` 是**老版本 / 手改文件**才有的写法：命令正文不再支持引用另一条
@@ -266,7 +281,7 @@ internal class CustomCommandRunner(
                 active++
                 XLog.w("  并行第 ${index + 1} 步（shell）→ ${XLog.redactCommand(shell)}")
                 try {
-                    execShell(shell, step.root, step.viaShizuku, false, settle)
+                    execShell(shell, step.root, step.viaShizuku, false, null, settle)
                 } catch (e: Throwable) {
                     XLog.w("  并行第 ${index + 1} 步启动失败，已跳过：$name", e)
                     reportFailure(CommandFailure.UNKNOWN)
@@ -281,7 +296,7 @@ internal class CustomCommandRunner(
     /**
      * 逐步执行多条命令：每步派发完等 [gapMs] 毫秒再走下一步。
      *
-     * **有步骤间隔的 shell 步骤要等它真的结束**（[execShell] 的第三参）：`execShell` 是「起进程
+     * **有步骤间隔的 shell 步骤要等它真的结束**（`execShell` 的 `onSettled`）：`execShell` 是「起进程
      * 就返回」的，原先这里只按「起完 → 等 gapMs → 起下一条」排，两条其实并发跑 ——
      * 「先建目录、再往里面写文件」这种命令把间隔设多大都可能抢在前面。现在改成等回执再排。
      *
@@ -292,17 +307,15 @@ internal class CustomCommandRunner(
      * 续步一律经 [scheduleNext] 回到 [worker] 上排队，所以整条链始终在同一条线程、同一顺序上。
      *
      * @param index 下一个要派发的步骤下标
-     * @param gapMs 步骤间等待时长（毫秒，0 = 不等待）
-     * @param name 正在跑的这条命令名 —— 跑完（含异常中止）时把它从 [runningSerial] 里摘掉
+     * @param run 这一条链的名字、步骤间隔与逐条提示回调
      */
     private fun runSteps(
         steps: List<SerialStep>,
         index: Int,
-        gapMs: Int,
-        name: String,
+        run: SerialRun,
     ) {
         if (index >= steps.size) {
-            finishSerial(name)
+            finishSerial(run.name)
             return
         }
 
@@ -312,7 +325,7 @@ internal class CustomCommandRunner(
         //  而放进下面任何一条分支都会多一次起进程（或被并成以 ` && ` 开头的一条串）。
         if (shell != null && shell.isBlank()) {
             XLog.w("  第 ${index + 1} 步是空命令，跳过")
-            scheduleNext(steps, index + 1, gapMs, name)
+            scheduleNext(steps, index + 1, run)
             return
         }
         // 注意：小布识屏那条别名会被翻译成**原生调用**、不是真的 shell，必须**单独派发**。
@@ -322,15 +335,17 @@ internal class CustomCommandRunner(
         //  它是一条同步的原生调用，所以**不走**下面那个「等回执」的分支。
         if (shell != null && KsuCompat.isSidebarAlias(shell)) {
             XLog.w("  第 ${index + 1} 步（KSU 别名）→ $shell")
+            run.onStepNotice?.invoke(step.notice)
             //  别名被翻译成原生调用、不是真 shell，执行身份不参与；照旧按这一步自己的两位传
-            execShell(shell, step.root, step.viaShizuku, false, null)
-            scheduleNext(steps, index + 1, gapMs, name)
+            execShell(shell, step.root, step.viaShizuku, false, null, null)
+            scheduleNext(steps, index + 1, run)
             return
         }
 
-        if (shell != null && gapMs > 0) {
-            XLog.w("  第 ${index + 1} 步（shell，等它跑完再等 ${gapMs}ms）→ ${XLog.redactCommand(shell)}")
-            execShell(shell, step.root, step.viaShizuku, false) { scheduleNext(steps, index + 1, gapMs, name) }
+        if (shell != null && run.gapMs > 0) {
+            XLog.w("  第 ${index + 1} 步（shell，等它跑完再等 ${run.gapMs}ms）→ ${XLog.redactCommand(shell)}")
+            run.onStepNotice?.invoke(step.notice)
+            execShell(shell, step.root, step.viaShizuku, false, null) { scheduleNext(steps, index + 1, run) }
             return
         }
 
@@ -341,15 +356,19 @@ internal class CustomCommandRunner(
             //  保证顺序。
             val (joined, nextIndex) = collectShellRun(steps, index)
             XLog.w("  第 ${index + 1}~$nextIndex 步（shell，合并成一条）→ ${XLog.redactCommand(joined)}")
+            for (cursor in index until nextIndex) {
+                val text = shellStepText(steps[cursor].text) ?: continue
+                if (text.isNotBlank()) run.onStepNotice?.invoke(steps[cursor].notice)
+            }
             val nextIsShell = nextIndex < steps.size && shellStepText(steps[nextIndex].text) != null
             if (nextIsShell) {
-                execShell(joined, step.root, step.viaShizuku, false) {
-                    scheduleNext(steps, nextIndex, gapMs, name)
+                execShell(joined, step.root, step.viaShizuku, false, null) {
+                    scheduleNext(steps, nextIndex, run)
                 }
                 return
             }
-            execShell(joined, step.root, step.viaShizuku, false, null)
-            scheduleNext(steps, nextIndex, gapMs, name)
+            execShell(joined, step.root, step.viaShizuku, false, null, null)
+            scheduleNext(steps, nextIndex, run)
             return
         }
 
@@ -361,9 +380,11 @@ internal class CustomCommandRunner(
             XLog.w("  第 ${index + 1} 步引用了另一条命令（不再支持），跳过：${action.name}")
             onFailure(CommandFailure.REF_NOT_ALLOWED)
         } else {
+            val target = step.notice
+            if (target.action.isBound && !target.action.isBarePrefix) run.onStepNotice?.invoke(target)
             dispatch(action)
         }
-        scheduleNext(steps, index + 1, gapMs, name)
+        scheduleNext(steps, index + 1, run)
     }
 
     /**
@@ -378,28 +399,27 @@ internal class CustomCommandRunner(
     private fun scheduleNext(
         steps: List<SerialStep>,
         next: Int,
-        gapMs: Int,
-        name: String,
+        run: SerialRun,
     ) {
-        val delayed = gapMs > 0 && next < steps.size
+        val delayed = run.gapMs > 0 && next < steps.size
         val posted =
             when {
                 !delayed && Looper.myLooper() == worker.looper -> {
-                    runStepsGuarded(steps, next, gapMs, name)
+                    runStepsGuarded(steps, next, run)
                     true
                 }
 
                 !delayed -> {
-                    worker.post { runStepsGuarded(steps, next, gapMs, name) }
+                    worker.post { runStepsGuarded(steps, next, run) }
                 }
 
                 else -> {
-                    worker.postDelayed({ runStepsGuarded(steps, next, gapMs, name) }, gapMs.toLong())
+                    worker.postDelayed({ runStepsGuarded(steps, next, run) }, run.gapMs.toLong())
                 }
             }
         if (!posted) {
-            XLog.w("续步排不上（执行线程要退了），中止这条链：$name")
-            finishSerial(name)
+            XLog.w("续步排不上（执行线程要退了），中止这条链：${run.name}")
+            finishSerial(run.name)
         }
     }
 
@@ -410,15 +430,14 @@ internal class CustomCommandRunner(
     private fun runStepsGuarded(
         steps: List<SerialStep>,
         index: Int,
-        gapMs: Int,
-        name: String,
+        run: SerialRun,
     ) {
         try {
-            runSteps(steps, index, gapMs, name)
+            runSteps(steps, index, run)
         } catch (e: Throwable) {
             // 这一条链到这里断了：把占位还回去（否则这条命令从此永久被自己挡住）
-            XLog.w("自定义命令续步失败（已中止这条链）：$name", e)
-            finishSerial(name)
+            XLog.w("自定义命令续步失败（已中止这条链）：${run.name}", e)
+            finishSerial(run.name)
             onFailure(CommandFailure.UNKNOWN)
         }
     }
@@ -495,7 +514,29 @@ internal class CustomCommandRunner(
         /** 草稿还没起名时在日志 / 「正在跑」表里用的占位 —— 只给人看，不落盘。 */
         const val UNNAMED = "（未命名）"
     }
+
+    private data class SerialRun(
+        val name: String,
+        val gapMs: Int,
+        val onStepNotice: ((StepNoticeTarget) -> Unit)?,
+    )
 }
+
+/** 逐条提示显示的一步：提示文案与流体云图标都取这一步自己的动作与执行身份。 */
+internal data class StepNoticeTarget(
+    val action: Action,
+    val identity: String = "",
+)
+
+private fun stepNoticeTarget(
+    action: Action,
+    root: Boolean,
+    viaShizuku: Boolean,
+): StepNoticeTarget =
+    StepNoticeTarget(
+        action = action,
+        identity = if (action is Action.Custom) FluidCard.identityOf(root, viaShizuku) else "",
+    )
 
 /**
  * 把多条命令步骤里的 `cmd:<另一条>` 换成被引用那条命令的正文。
@@ -533,7 +574,9 @@ private fun expandStepRefs(
 ): List<SerialStep> {
     //  没有任何引用时原样返回（最常见的一档：省掉一次命令库解码）
     if (cmd.steps.none { it.startsWith(Command.PREFIX) }) {
-        return cmd.steps.map { SerialStep(it, cmd.root, cmd.viaShizuku) }
+        return cmd.steps.map {
+            SerialStep(it, cmd.root, cmd.viaShizuku, stepNoticeTarget(Action.parse(it), cmd.root, cmd.viaShizuku))
+        }
     }
 
     //  命令库整趟只解一次：每步调一次 `loadCached` 会反复解析同一份 JSON
@@ -553,7 +596,14 @@ private fun expandStepRefs(
         if (!step.startsWith(Command.PREFIX)) {
             //  裸步骤没有自己的开关：按这条多条命令自己存的那两位走（界面里加进来的步骤都是引用，
             //  裸 `shell:` 只在手改 / 老配置里出现）。
-            out.add(SerialStep(step, cmd.root, cmd.viaShizuku))
+            out.add(
+                SerialStep(
+                    step,
+                    cmd.root,
+                    cmd.viaShizuku,
+                    stepNoticeTarget(Action.parse(step), cmd.root, cmd.viaShizuku),
+                ),
+            )
             continue
         }
         val ref = step.removePrefix(Command.PREFIX).trim()
@@ -570,7 +620,14 @@ private fun expandStepRefs(
         target.single.takeIf { it.isNotBlank() }?.let {
             //  **执行身份跟着被引用的那条命令走**：它就是「命令本身」，root / Shizuku 是它自己的档，
             //  不能因为被多条命令引用就退回默认的 `su`。
-            out.add(SerialStep(it, target.root, target.viaShizuku))
+            out.add(
+                SerialStep(
+                    it,
+                    target.root,
+                    target.viaShizuku,
+                    stepNoticeTarget(Action.Custom(ref), target.root, target.viaShizuku),
+                ),
+            )
         }
     }
     return out
@@ -587,6 +644,8 @@ private class SerialStep(
     val text: String,
     val root: Boolean,
     val viaShizuku: Boolean,
+    /** 提示里怎么念这一步：引用来的用命令名，裸步骤用自身动作。 */
+    val notice: StepNoticeTarget,
 )
 
 /**
