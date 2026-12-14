@@ -923,10 +923,10 @@ internal class SettingsPage(
                 action.plainTarget.takeUnless { stopMode }
             }
 
-            // 结束应用（`proc:stop:包名`）只存包名：这一趟进来时把那一行点亮、滚到眼前，
-            //  用户才看得出这颗键现在管着谁（打开那一趟同理不认它）。
+            // 结束应用（`proc:stop:[userId@]包名`）要保留用户身份：这一趟进来时把对应那份
+            //  主应用或分身的行点亮、滚到眼前，用户才看得出这颗键现在管着谁。
             is Action.Process -> {
-                action.pkg.takeIf { stopMode }
+                action.identity.key.takeIf { stopMode }
             }
 
             else -> {

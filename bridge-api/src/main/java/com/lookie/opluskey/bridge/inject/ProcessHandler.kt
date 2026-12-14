@@ -12,7 +12,7 @@ import java.io.File
 /** 注入侧那半边：广播落地后在本机把包停掉；「停不得」的判据与宿主共用 [com.lookie.opluskey.bridge.ProcessBridge.isForbidden]。 */
 internal object ProcessHandler {
     /**
-     * 注入侧（`system_server`）调：从广播里取包名，再核一次该不该停。
+     * 注入侧（`system_server`）调：从广播里取包名与用户，再核一次该不该停。
      *
      *  跑在 `KeyHooks` 的 `worker` 线程上（不是 AMS 的广播线程），所以下面那次停人可以就地阻塞。
      *
@@ -33,6 +33,17 @@ internal object ProcessHandler {
             XLog.w("结束应用：广播没带包名，跳过")
             return
         }
+        val userId =
+            try {
+                intent.getIntExtra(StatusBarBridge.EXTRA_STOP_USER, USER_SYSTEM)
+            } catch (e: Throwable) {
+                XLog.w("结束应用：读目标用户失败：${e.message}")
+                return
+            }
+        if (userId < 0) {
+            XLog.w("结束应用：目标用户无效（$pkg，user=$userId），跳过")
+            return
+        }
         if (isForbidden(pkg)) {
             //  说清是「拒绝」而不是「没停成」：这一行不是故障，是挑错了应用
             XLog.w("结束应用：$pkg 是本模块 / 系统自身，拒绝执行")
@@ -42,7 +53,7 @@ internal object ProcessHandler {
             XLog.w("结束应用：还没有 system_server 的 ClassLoader，$pkg 没停")
             return
         }
-        stop(loader, pkg)
+        stop(loader, pkg, userId)
     }
 
     /**
@@ -55,10 +66,11 @@ internal object ProcessHandler {
      *  系统应用）。换成本进程身份之后，两样才是 uid 1000 该有的样子（与 `StatusBarBridge` 同一口径，
      *  见 [asSystem]）。
      *
-     * ## 用户只有主用户
+     * ## 按用户停
      *
-     *  `Action.Process` 只存包名、不存 userId（分身那一档没有入口），所以这里固定主用户 ——
-     *  与本模块的安装范围一致（宿主也在主用户）。
+     *  同一个包在主用户与分身用户里各有一份，进程名完全相同。`forceStopPackage` 的第二个参数
+     *  就是目标用户；后面的补刀也必须按 `/proc/<pid>/status` 的 UID 再筛一次，否则 `/proc`
+     *  按进程名扫会把另一个用户的同包进程一起杀掉。
      *
      * ## 为什么还要自己补一刀
      *
@@ -69,56 +81,66 @@ internal object ProcessHandler {
      *
      *  补的这一刀就是 AMS 自己收进程用的那个 syscall（[Process.killProcess] → `kill(pid, SIGKILL)`）：
      *  `system_server` 的 `CapEff` 带 `CAP_KILL`，杀别的 uid 与它平时干的事没有区别。
-     *  **先按名字复核再杀**：`/proc/<pid>/cmdline` 现在是本包（或本包子进程）才动手 —— pid 会被
-     *  回收再分配给别的进程，拿着旧清单直接杀就是杀无关进程。
+     *  **先按名字与用户复核再杀**：`/proc/<pid>/cmdline` 现在是本包（或本包子进程）、
+     *  `/proc/<pid>/status` 的用户也匹配才动手 —— pid 会被回收再分配给别的进程，拿着旧清单直接杀
+     *  就是杀无关进程。
      */
     private fun stop(
         loader: ClassLoader,
         pkg: String,
+        userId: Int,
     ) {
         val ams =
             ServiceCalls.service(loader, SERVICE_ACTIVITY, IFACE_ACTIVITY_MANAGER) ?: run {
-                XLog.w("结束应用：取不到 activity 服务，$pkg 没停")
+                XLog.w("结束应用：取不到 activity 服务，$pkg（user=$userId）没停")
                 return
             }
         //  两代签名都试（新版本在前）：这一层只按「名字 + 参数个数」匹配，命不中就退下一个候选
-        val called = asSystem { ServiceCalls.call(ams, METHOD_FORCE_STOP, listOf(pkg, USER_SYSTEM), listOf(pkg)) }
+        val called =
+            asSystem {
+                if (userId == USER_SYSTEM) {
+                    ServiceCalls.call(ams, METHOD_FORCE_STOP, listOf(pkg, userId), listOf(pkg))
+                } else {
+                    //  单参版本只作用于调用方当前用户，分身不能退到它 —— 那会停错主用户。
+                    ServiceCalls.call(ams, METHOD_FORCE_STOP, listOf(pkg, userId))
+                }
+            }
         if (called == null) {
-            XLog.w("结束应用：$pkg 没停成 —— activity 服务拒了（上一行是原因）")
+            XLog.w("结束应用：$pkg（user=$userId）没停成 —— activity 服务拒了（上一行是原因）")
             return
         }
         var left: List<Int> =
-            pidsOf(pkg) ?: run {
-                XLog.w("结束应用：$pkg 进程表读不到，不做补刀（避免误杀）")
+            pidsOf(pkg, userId) ?: run {
+                XLog.w("结束应用：$pkg（user=$userId）进程表读不到，不做补刀（避免误杀）")
                 return
             }
         if (left.isEmpty()) {
-            XLog.w("结束应用：$pkg 已停（系统那一刀就够了）")
+            XLog.w("结束应用：$pkg（user=$userId）已停（系统那一刀就够了）")
             return
         }
         var killed = 0
         repeat(MAX_KILL_ROUNDS) {
-            killed += killAll(pkg, left)
+            killed += killAll(pkg, userId, left)
             val still: List<Int> =
-                pidsOf(pkg) ?: run {
-                    XLog.w("结束应用：$pkg 进程表读不到，停止补刀（已杀 $killed 个）")
+                pidsOf(pkg, userId) ?: run {
+                    XLog.w("结束应用：$pkg（user=$userId）进程表读不到，停止补刀（已杀 $killed 个）")
                     return
                 }
             if (still.isEmpty()) {
-                XLog.w("结束应用：$pkg 已停（系统下发了 ${left.size} 个，补刀杀掉 $killed 个）")
+                XLog.w("结束应用：$pkg（user=$userId）已停（系统下发了 ${left.size} 个，补刀杀掉 $killed 个）")
                 return
             }
             if (still == left) {
                 XLog.w(
-                    "结束应用：$pkg 还有 ${still.size} 个进程（$still）—— 补刀杀了 $killed 个，" +
+                    "结束应用：$pkg（user=$userId）还有 ${still.size} 个进程（$still）—— 补刀杀了 $killed 个，" +
                         "剩下的要么没杀掉（上一行有原因），要么已被系统重新拉起",
                 )
                 return
             }
-            XLog.w("结束应用：$pkg 进程表在补刀期间变了（${left.size} → ${still.size}），复核后再补一轮")
+            XLog.w("结束应用：$pkg（user=$userId）进程表在补刀期间变了（${left.size} → ${still.size}），复核后再补一轮")
             left = still
         }
-        XLog.w("结束应用：$pkg 补刀 $MAX_KILL_ROUNDS 轮后进程表仍在变，停止避免无限循环（已杀 $killed 个）")
+        XLog.w("结束应用：$pkg（user=$userId）补刀 $MAX_KILL_ROUNDS 轮后进程表仍在变，停止避免无限循环（已杀 $killed 个）")
     }
 
     /**
@@ -128,14 +150,15 @@ internal object ProcessHandler {
      */
     private fun killAll(
         pkg: String,
+        userId: Int,
         pids: List<Int>,
     ): Int =
         pids.count { pid ->
             if (pid == Process.myPid()) {
                 XLog.w("结束应用：跳过本进程 pid=$pid（那是 system_server 自己）")
                 false
-            } else if (!belongsTo(pid, pkg)) {
-                XLog.w("结束应用：pid=$pid 已不属于 $pkg，跳过")
+            } else if (!belongsTo(pid, pkg, userId)) {
+                XLog.w("结束应用：pid=$pid 已不属于 $pkg（user=$userId），跳过")
                 false
             } else {
                 runCatching { Process.killProcess(pid) }
@@ -144,32 +167,55 @@ internal object ProcessHandler {
             }
         }
 
-    /** [pkg] 现在还有哪几个 pid（进程名等于包名，或以 `包名:` 开头 —— 子进程一并算）。 */
-    private fun pidsOf(pkg: String): List<Int>? {
+    /** [pkg] 在 [userId] 下现在还有哪几个 pid（进程名等于包名，或以 `包名:` 开头 —— 子进程一并算）。 */
+    private fun pidsOf(
+        pkg: String,
+        userId: Int,
+    ): List<Int>? {
         val entries =
             runCatching { File(PROC).list() }.getOrNull()
                 ?: run {
-                    XLog.w("结束应用：读 $PROC 失败，无法核对 $pkg 的进程")
+                    XLog.w("结束应用：读 $PROC 失败，无法核对 $pkg（user=$userId）的进程")
                     return null
                 }
-        return entries.mapNotNull { it.toIntOrNull() }.filter { belongsTo(it, pkg) }
+        return entries.mapNotNull { it.toIntOrNull() }.filter { belongsTo(it, pkg, userId) }
     }
 
     /**
-     * 这个 pid 是不是 [pkg] 的进程。
+     * 这个 pid 是不是 [userId] 下 [pkg] 的进程。
      *
-     *  读 `/proc/<pid>/cmdline` 而不是 `ps`：这里没有 shell 可借，而 `system_server` 读 `/proc`
-     *  是它自己就在做的事。读不到（进程已退出 / 内核刚收尸）一律算「不是」—— 那正是「已经停干净」
-     *  这一支要的结论。
+     *  读 `/proc/<pid>/cmdline` 核进程名，再读 `/proc/<pid>/status` 的 Uid 核用户：多开不是
+     *  同用户第二份包，而是另一个 Android 用户，进程名完全相同，只按名字会把主应用与分身一起停。
+     *  任一文件读不到（进程已退出 / 内核刚收尸）都算「不是」—— 那正是「已经停干净」这一支
+     *  要的结论。
      */
     private fun belongsTo(
         pid: Int,
         pkg: String,
+        userId: Int,
     ): Boolean {
         val name =
             runCatching { File("$PROC/$pid/cmdline").readText().trim('\u0000') }
                 .getOrNull() ?: return false
-        return name == pkg || name.startsWith("$pkg:")
+        if (name != pkg && !name.startsWith("$pkg:")) return false
+        val uid =
+            uidOf(pid) ?: run {
+                XLog.w("结束应用：pid=$pid 读不到 UID，无法确认属于 $pkg（user=$userId），不补刀")
+                return false
+            }
+        return uid / UID_PER_USER == userId
+    }
+
+    /** `/proc/<pid>/status` 里 `Uid:` 行的首个值（real uid）；读不到返回 `null`。 */
+    private fun uidOf(pid: Int): Int? {
+        val lines = runCatching { File("$PROC/$pid/status").readLines() }.getOrNull() ?: return null
+        val line = lines.firstOrNull { it.startsWith("Uid:") } ?: return null
+        return line
+            .substringAfter("Uid:")
+            .trim()
+            .split(' ', '\t')
+            .firstOrNull { it.isNotEmpty() }
+            ?.toIntOrNull()
     }
 
     /** AMS 在 `ServiceManager` 里登记的名字。 */
@@ -181,8 +227,11 @@ internal object ProcessHandler {
     /** 停一个应用的那个方法（`am force-stop` 走的也是它）。 */
     private const val METHOD_FORCE_STOP = "forceStopPackage"
 
-    /** 主用户。 */
+    /** 主用户；也是旧宿主不带 [StatusBarBridge.EXTRA_STOP_USER] 时的兼容值。 */
     private const val USER_SYSTEM = 0
+
+    /** Android 的 uid = `userId * 100000 + appId`；分身与主用户靠这一段区分。 */
+    private const val UID_PER_USER = 100_000
 
     /** 补刀最多三轮：进程表持续变化的极端情况下也不能在 system_server 里无限循环。 */
     private const val MAX_KILL_ROUNDS = 3

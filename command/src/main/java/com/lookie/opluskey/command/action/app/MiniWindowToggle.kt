@@ -8,7 +8,6 @@ import com.lookie.opluskey.command.action.app.MiniWindowFacts.COLLAPSED_SCALE
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.FLEXIBLE_APP_MANAGER
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.FLEXIBLE_TOGGLE_ARGS
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.FLEXIBLE_TOGGLE_METHOD
-import com.lookie.opluskey.command.action.app.MiniWindowFacts.MAIN_USER
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_AFTER_CONVERT_DELAY_MS
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_DURATION_MS
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_FINISH_ALPHA
@@ -177,9 +176,10 @@ internal fun MiniWindowLauncher.playCollapsedMiniAnim(taskId: Int) {
  */
 internal fun MiniWindowLauncher.appSupportsMini(taskId: Int): Boolean {
     val info = zoomInfoOf(taskId) ?: return true
+    val app = MiniWindowFacts.appIdentityOf(info) ?: return true
     val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return true
     val component = componentOf(top, top.javaClass) ?: return true
-    val supported = MiniWindowSupport.isSupported(component.packageName, component.className, MAIN_USER)
+    val supported = MiniWindowSupport.isSupported(app.pkg, component.className, app.userId)
     if (supported == false) {
         XLog.w(
             "zoom:mini → ${component.flattenToShortString()} 不支持小窗" +

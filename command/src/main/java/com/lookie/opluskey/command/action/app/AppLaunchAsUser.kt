@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.START_DELIVERED_TO_TOP
 import com.lookie.opluskey.core.log.XLog
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.reflect.Reflect
 import java.lang.reflect.Modifier
 
@@ -231,13 +232,14 @@ internal object AppLaunchAsUser {
  *  完全没有预期的那条命令。
  */
 internal object ForegroundApp {
-    /** 前台应用的包名；判不出时 `null`。 */
-    fun packageName(): String? =
-        infos().firstOrNull()?.let { top ->
-            Reflect
-                .fieldValue(top, top.javaClass, MiniWindowFacts.TOP_APP_ACTIVITY_FIELD)
-                ?.let { packageOf(it) }
+    /** 前台应用的包名与用户；任一字段判不出时 `null`。 */
+    fun identity(): AppIdentity? {
+        val info = infos().firstOrNull() ?: return null
+        return MiniWindowFacts.appIdentityOf(info) ?: run {
+            warnOnce("前台 OplusAppInfo 缺少 topActivity 包名或 userId，无法区分主应用与分身")
+            null
         }
+    }
 
     /**
      * 整张表（原始的 `OplusAppInfo` 对象）；取不到时返回空表。
@@ -266,17 +268,6 @@ internal object ForegroundApp {
         warned = true
         XLog.w(message)
     }
-
-    /**
-     * `OplusAppInfo.topActivity` 的包名 —— `ComponentName` 与 `ComponentInfo` 两种形状都认。
-     *
-     *  与 `MiniWindowLauncher.packageOf` 同一套判法，但那份挂在需要 Context 的实例上；
-     *  这里只借「按名字取字段」这一步，不再拖一个执行器进来。
-     */
-    private fun packageOf(top: Any): String? =
-        (top as? android.content.ComponentName)?.packageName
-            ?: Reflect.call(top, "getPackageName") as? String
-            ?: Reflect.fieldValue(top, top.javaClass, MiniWindowFacts.TOP_APP_PACKAGE_FIELD) as? String
 }
 
 /**

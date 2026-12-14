@@ -2,6 +2,7 @@ package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
+import com.lookie.opluskey.core.model.AppIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -115,6 +116,33 @@ class ActionTokenTest {
         assertEquals(Action.PROCESS_FOREGROUND, Action.parse(Action.PROCESS_FOREGROUND).token)
         //  带包名的那一族不能被它吞掉
         assertTrue(Action.parse("proc:stop:com.example") is Action.Process)
+    }
+
+    @Test
+    fun processStopKeepsTheTargetUser() {
+        val clone = Action.parse("proc:stop:999@com.example").let { it as Action.Process }
+        assertEquals("com.example", clone.pkg)
+        assertEquals(999, clone.userId)
+        assertEquals("proc:stop:999@com.example", clone.token)
+
+        val main = Action.parse("proc:stop:com.example").let { it as Action.Process }
+        assertEquals(0, main.userId)
+        assertEquals("proc:stop:com.example", main.token)
+    }
+
+    @Test
+    fun processStopRejectsComponentsAndLabels() {
+        assertTrue(Action.parse("proc:stop:999@com.example/.Main") is Action.None)
+        assertTrue(Action.parse("proc:stop:999@com.example|微信") is Action.None)
+        assertTrue(Action.parse("proc:stop:99999999999@com.example") is Action.None)
+    }
+
+    @Test
+    fun appIdentityKeepsPackageAndUser() {
+        val identity = AppIdentity.of("999@com.example/.Main")
+        assertEquals(AppIdentity("com.example", 999), identity)
+        assertEquals("999@com.example", identity.key)
+        assertEquals("com.example", AppIdentity.of("com.example").key)
     }
 
     @Test

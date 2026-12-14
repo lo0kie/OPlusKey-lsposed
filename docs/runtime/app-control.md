@@ -2,7 +2,7 @@
 
 **一格三档、一张页面加一条直落动作**：网格里那一格叫「应用控制」，点它先弹一层菜单
 （打开应用 / 结束应用 / 结束前台应用）。前两档进的是**同一张**「选择应用」页 —— 差别只有一个：
-确认之后写成 `app:<包名>` 还是 `proc:stop:<包名>`；第三档不挑应用，点一下直接写成
+确认之后写成 `app:<目标>` 还是 `proc:stop:[<userId>@]<包名>`；第三档不挑应用，点一下直接写成
 `proc:stop:foreground`，执行那一刻才读前台包名。页面、搜索、定位、确认键、空态全部是
 「选择应用」那一份实现，没有第二套。
 
@@ -13,7 +13,7 @@
 - **入口那一格**（`ActionCatalog.APP_CONTROL_TILE` = `appctl:`）**永不写进配置**：它是关卡标记，
   下面菜单的前两行（`appctl:open` / `appctl:stop`）也只是「去挑什么」的标记；第三行的 token
   直接就是 `proc:stop:foreground`。`STEP_GROUPS` / `BRANCH_GROUPS` 都**原样保留这一格**：
-  点开菜单后，三行各自可以成为一步，分别落成 `app:<包名>`、`proc:stop:<包名>` 与
+  点开菜单后，三行各自可以成为一步，分别落成 `app:<目标>`、`proc:stop:[<userId>@]<包名>` 与
   `proc:stop:foreground`。
 - **菜单里的勾**由 `ActionCatalog.isBound` 判：打开那行认 `app:` / `window:` / 快捷方式，
   结束那行认 `proc:stop:`，结束前台那行只认 `proc:stop:foreground` —— 三行互斥，同一颗键的
@@ -22,13 +22,16 @@
 - **三行各有独立的图标身份**：随机图标配色按 `ImageVector.name` 取色，第三行用
   `apps-off`，不再与「结束应用」的 `category-minus` 同色。
 - **前台那一档的写法** `proc:stop:foreground`（`Action.ProcessForeground`）：它不存包名。
-  执行时由宿主读前台包名（`MiniWindowLauncher.foregroundPackage()`，取 `getAllTopAppInfos()`
-  的第 0 项，和 `zoom:mini` 同一份表），再交给既有的 `platform.stopPackage(pkg)` —— 注入侧
-  `ProcessBridge` 一行没改，也没有新增平台方法。读不到前台、或前台是默认桌面
-  （`resolveActivity(ACTION_MAIN + CATEGORY_HOME)`，不写死包名）时，报
+  执行时由宿主读**全屏前台应用**的包名与用户（`MiniWindowLauncher.foregroundStopTarget()`，从
+  `getAllTopAppInfos()` 取第一条非小窗项，并读取 `OplusAppInfo.userId`），再交给
+  `platform.stopPackage(pkg, userId)`。收起态小窗可能仍报 `windowingMode=1`，所以小窗判据同时
+  看 `extension.flexibleTaskState == 1`；小窗与它后面的全屏应用同时在场时，不会把小窗当目标。
+  读不到前台、或前台是该用户下的默认桌面（按目标用户解析
+  `ACTION_MAIN + CATEGORY_HOME`，不写死包名）时，报
   `NO_FOREGROUND_APP`「桌面上没有可结束的应用」；**读不到**与**那一刻没有对象**分开，
   前者归 `UNKNOWN`。
-- **带包名的动作是 `proc:stop:<包名>`**（`Action.Process`，只存包名）。原来那一档 `proc:start:`
+- **带目标的动作是 `proc:stop:[<userId>@]<包名>`**（`Action.Process`，保存包名与用户）。
+  老配置里的裸包名仍按主用户解析；界面挑中分身时写入 `userId@` 前缀。原来那一档 `proc:start:`
   已删：它与「打开应用」（`app:`）做的是同一件事，两格并排只会让人以为两者有区别。
   老配置里残留的 `proc:start:` 由 `parseProcess` 按「认不出」处理（落 `None`，不凭空执行）。
 - **写盘只有一处**：两张页面共用的那颗确认键（`onAppPicked`）。它按 `AppPickerState.stopApp`
@@ -37,7 +40,7 @@
 - **点行不写盘**：这一页先「选中」，确认键才落盘。结束那一趟不挑界面（`AppPickerState.appOnly`：
   点一行就是选中、没有二级页、菜单里也没有「以小窗口打开」）。
 - **结束用的是 `system_server` 的身份**（`bridge/ProcessBridge`）：宿主只发一条广播（与系统开关
-  同一条通道），注入侧先调 AMS 的 `forceStopPackage(包名, userId)`。宿主跑在 `platform_app` 域，
+  同一条通道），注入侧先调 AMS 的 `forceStopPackage(pkg, userId)`。宿主跑在 `platform_app` 域，
   别的应用的进程它既看不见也停不掉；而模块本来就注入在 `system_server`（uid 1000）里。
   原先那一套「`am force-stop` → 按 `ps` 捞残留 pid → `kill -9` → 再核一遍」的 shell 串整条删掉。
 - **`forceStopPackage` 只对普通应用落地，常驻应用要补一刀**（真机 PLK110 / ColorOS 17 实测）：
@@ -45,14 +48,17 @@
   `pkgFlags` 带 **PERSISTENT**，AMS 已经打印 `Force stopping com.android.systemui … (system)`、
   进程一动没动。所以停完再按名字捞一遍 pid，用 `Process.killProcess`（就是 AMS 自己收进程那个
   `kill(pid, SIGKILL)`；`system_server` 的 `CapEff` 带 `CAP_KILL`）补杀剩下的。
-- **成败判据落在注入侧**：补刀前后各读一遍 `/proc/<pid>/cmdline`，把「杀了几个、还剩几个」写进日志。
+- **成败判据落在注入侧**：补刀前后各读一遍 `/proc/<pid>/cmdline` 与 `/proc/<pid>/status` 的 UID，
+  按「同包名且同用户」筛选，把「杀了几个、还剩几个」写进日志。主用户与分身同包名但 UID 不同，
+  不能只按 `/proc` 进程名补刀，否则会误杀另一份。
   常驻应用被真杀掉之后系统会**立刻**把它重新拉起来（新 pid），所以判据是「我停的那一刻它退出没退出」，
-  不是「这个包还有没有进程」。补杀前**逐个复核进程名**：pid 会被回收再分配给别的进程。
+  不是「这个包还有没有进程」。补杀前**逐个复核进程名与用户**：pid 会被回收再分配给别的进程。
 - **不停本模块 / 宿主 / 系统自身**：`ProcessBridge.isForbidden` 是唯一判据 —— 宿主那一侧调它是为了
   按下去就给出提示，注入侧再核一次（广播的载荷不能当可信输入）。判据里必含 `android`：那一次执行
   就在 `system_server` 里跑，停它等于整机重启。
 - **宿主那一侧只发不等**：广播是单向的，`ProcessAction` 不报「已执行」—— 成败由注入侧落日志。
-  只对主用户生效（`Action.Process` 只存包名，分身那一档没有入口）。
+  `proc:stop:foreground` 带前台任务的用户；显式 `proc:stop:` 也把配置里的目标用户一起带下去，
+  主应用与分身按同一套 `AppIdentity` 身份处理。
 - **「显示失效应用」按这一趟分档**（`AppPickerState.stopApp` / `showUnopenable`）：**打开**那一趟
   菜单里有这一项（默认关 = 默认不显示），关着时空态那句话指回它；**结束**那一趟没有这一项、
   也不读它 —— 一律全列（停掉一个没有启动图标的应用正是它的用处）。行尾的「不可打开」标签同样

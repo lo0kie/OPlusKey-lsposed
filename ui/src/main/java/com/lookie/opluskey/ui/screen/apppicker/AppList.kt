@@ -6,10 +6,10 @@ import android.content.pm.PackageManager
 import android.icu.text.Transliterator
 import com.lookie.opluskey.command.platform.AppCloneCatalog
 import com.lookie.opluskey.command.platform.AppEntry
+import com.lookie.opluskey.command.platform.cloneLabel
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.model.target.LaunchableApp
-import com.lookie.opluskey.ui.model.target.cloneLabel
 
 /**
  * 本机装着的应用，按名字排序 —— **一次取全**。

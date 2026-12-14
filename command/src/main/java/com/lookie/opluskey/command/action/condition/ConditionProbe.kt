@@ -16,9 +16,11 @@ import android.provider.Settings
 import android.telephony.TelephonyManager
 import com.lookie.opluskey.command.action.app.ForegroundApp
 import com.lookie.opluskey.command.action.setting.SettingSwitch
+import com.lookie.opluskey.command.platform.AppCloneCatalog
 import com.lookie.opluskey.command.platform.RingerController
+import com.lookie.opluskey.command.platform.cloneLabel
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.model.AppTarget
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.BatteryComparison
 import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.BranchCondition
@@ -94,9 +96,9 @@ object ConditionProbe {
                 //  会各走一路。（它的**输出值**是时间戳，见 [varValue]。）
                 ConditionKind.TIME -> TimeRange.clock(minuteOfDayNow())
 
-                //  前台应用也没有候选档：它的值就是**此刻前台那个包名**（见 `ForegroundApp`）——
-                //  判定用的是同一份，所以「判 `app:com.tencent.mm` 命中」与「`${sys.app}` 念出它」同源。
-                ConditionKind.APP -> ForegroundApp.packageName()
+                //  前台应用也没有候选档：它的值是此刻前台那个应用的身份（主用户裸包名、分身带
+                //  `999@` 前缀）—— 判定与 `${sys.app}` 同源，二者都能区分主应用与分身。
+                ConditionKind.APP -> ForegroundApp.identity()?.key
 
                 //  电量阈值有候选（低于 / 高于），但「此刻是什么」问的不是方向，而是**电量本身**
                 //  （`57`）—— `${sys.battery.text}` 才会念成「57%」。
@@ -135,15 +137,23 @@ object ConditionProbe {
         return if (ref.asText) conditionValueLabel(ref.kind, raw) else raw
     }
 
-    /** 包名 → 桌面上那个名字（读不到就 `null`，由调用方退回包名本身）。 */
+    /** 应用身份 → 桌面上那个名字；分身补槽号，读不到基础名就 `null` 并退回目标本身。 */
     private fun appLabelOf(
-        pkg: String,
+        target: String,
         ctx: Context,
-    ): String? =
-        runCatching {
-            val pm = ctx.packageManager
-            pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString()
-        }.getOrNull()
+    ): String? {
+        val identity = AppIdentity.of(target)
+        val base =
+            runCatching {
+                val pm = ctx.packageManager
+                pm.getApplicationInfo(identity.pkg, 0).loadLabel(pm).toString()
+            }.getOrNull() ?: return null
+        return if (identity.userId == 0) {
+            base
+        } else {
+            cloneLabel(base, AppCloneCatalog.slotOf(ctx, identity.userId), identity.userId)
+        }
+    }
 
     private fun judge(
         kind: ConditionKind,
@@ -235,9 +245,9 @@ object ConditionProbe {
      *  一条条件里可以多选（`包1||包2`），所以两边都是对**整组**下结论 —— 与块内多条条件之间的
      *  「且」不是一回事：那是几条同时成立，这里一条内部自己就是「或」。
      *
-     *  取值可能带用户前缀（`999@包名`，分身那一档，见 `appKeyOf`）：判据只比包名
-     *  —— `ForegroundApp` 拿到的只有包名，本机没有可靠的「前台属于哪个用户」判据，
-     *  所以分身与主用户在这一条上等价（不这么做的话，选了分身的那条条件永远不命中）。
+     *  取值可能带用户前缀（`999@包名`，分身那一档，见 `appKeyOf`）：判据与前台一起比
+     *  包名和 Android 用户。主用户与分身同包名，只比包名会把另一份误判成命中；老配置里的
+     *  裸包名按 [AppIdentity] 的同一口径表示主用户。
      *
      *  **读不到前台应用时返回 `false`**（两档都是）：判不出不能当成「不是」，否则探针失败时
      *  「前台应用以外」那一条会在所有界面上凭空成立。
@@ -246,8 +256,8 @@ object ConditionProbe {
         value: String,
         anyInForeground: Boolean,
     ): Boolean {
-        val foreground = ForegroundApp.packageName() ?: return false
-        val hit = value.split(BranchCondition.APP_SEPARATOR).any { AppTarget.pkg(it.trim()) == foreground }
+        val foreground = ForegroundApp.identity() ?: return false
+        val hit = value.split(BranchCondition.APP_SEPARATOR).any { AppIdentity.of(it.trim()) == foreground }
         return hit == anyInForeground
     }
 

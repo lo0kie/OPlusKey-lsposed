@@ -23,6 +23,7 @@ import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.HostApp
@@ -111,9 +112,9 @@ class ActionRunner(
      * 「前台是哪个应用」—— `proc:stop:foreground` 要它。
      *
      *  实现在 [AppLauncher.mini] 那一侧（与 `zoom:mini` 读的是同一份 `getAllTopAppInfos()`），
-     *  这里只转一手：`ProcessAction` 不该认识小窗执行器，它只收一个「包名从哪来」的回调。
+     *  这里只转一手：`ProcessAction` 不该认识小窗执行器，它只收一个「前台目标从哪来」的回调。
      */
-    private val foregroundPkg: () -> String? = { launcher.mini.foregroundPackage() }
+    private val foregroundTarget: () -> AppIdentity? = { launcher.mini.foregroundStopTarget() }
     private val shortcut = AppShortcutLaunch({ context }, launcher.mini, ::notifyFailure)
     private val custom =
         CustomCommandRunner(
@@ -467,7 +468,7 @@ class ActionRunner(
 
                 // 结束**前台**应用：包名当场问（宿主进程里读最前面那份任务），其余与上面同一条路
                 is Action.ProcessForeground -> {
-                    ProcessAction.runForeground(context, act, platform, ::notifyFailure, foregroundPkg)
+                    ProcessAction.runForeground(context, act, platform, ::notifyFailure, foregroundTarget)
                 }
             }
         } catch (e: Throwable) {

@@ -332,6 +332,34 @@ object AppCloneCatalog {
 }
 
 /**
+ * 分身那一份的显示名 —— `微信 1`（`slot` 由 [AppCloneCatalog.slotOf] 给，`0` = 主用户，不加编号）。
+ *
+ *  选择应用页、应用提示与 `${sys.app.text}` **共用这一处**：各拼一套时，同一个分身可能在不同
+ *  界面上得到不同槽号，用户就无法判断眼前的「微信 1」到底指哪一份。
+ */
+fun cloneLabel(
+    base: String,
+    slot: Int,
+    userId: Int,
+): String =
+    when {
+        slot > 0 -> "$base $slot"
+        userId != 0 -> "$base - $userId"
+        else -> base
+    }
+
+/** 按用户查包的三种结果 —— `null` 不能同时表示「没装」和「查不到」。 */
+internal sealed interface UserPackageLookup {
+    data class Found(
+        val info: PackageInfo,
+    ) : UserPackageLookup
+
+    data object Missing : UserPackageLookup
+
+    data object Unknown : UserPackageLookup
+}
+
+/**
  * 分身这条路的 **binder 层** —— 与 [AppCloneCatalog] 分开是因为两件事的工具箱不一样：
  * 那边是 `UserManager`（列用户），这边是 `IPackageManager`（按 userId 查包与入口）。
  * 合在一个对象里会过 detekt 的 `TooManyFunctions`，而那个阈值本身是对的：
@@ -373,16 +401,20 @@ object AppClonePackages {
     }
 
     /**
-     * 用 binder 层按 userId 查可启动界面（`IPackageManager#queryIntentActivities`）。
+     * 用 binder 层按 userId 查与 Intent 匹配的活动（`IPackageManager#queryIntentActivities`）。
      *
      *  返回 `List<ResolveInfo>`；拿不到返回 `null`（**不要**退成主用户 —— 那会造出假行）。
      *
      *  兼容两种返回形状：老版本直接是 `List`，Android 10 起是 `ParceledListSlice`（有个
      *  `getList()`）。两种都认，省得按版本分叉。
+     *
+     *  @param flags 与 `PackageManager.queryIntentActivities` 同一套 flags；默认 0，
+     *    查 HOME 默认处理者时传 `MATCH_DEFAULT_ONLY`。
      */
     fun queryLaunchablesAsUser(
         intent: Intent,
         userId: Int,
+        flags: Long = 0L,
     ): List<android.content.pm.ResolveInfo>? {
         val binder = ipm() ?: return null
         // flags 的类型跟着 AIDL 走：**Android 13 起是 `long`**（`ResolveInfoFlags`），之前是 `int`；
@@ -404,7 +436,7 @@ object AppClonePackages {
                     String::class.java,
                     java.lang.Long.TYPE,
                     intType,
-                )?.let { add(it to 0L) }
+                )?.let { add(it to flags) }
                 methodWithSignature(
                     binder.javaClass,
                     "queryIntentActivities",
@@ -412,9 +444,9 @@ object AppClonePackages {
                     String::class.java,
                     intType,
                     intType,
-                )?.let { add(it to 0) }
+                )?.let { add(it to flags.toInt()) }
                 if (parcelFlagsCls != null) {
-                    val flags = Reflect.callStatic(parcelFlagsCls, "of", 0L)
+                    val flagArg = Reflect.callStatic(parcelFlagsCls, "of", flags)
                     val method =
                         methodWithSignature(
                             binder.javaClass,
@@ -424,7 +456,7 @@ object AppClonePackages {
                             parcelFlagsCls,
                             intType,
                         )
-                    if (flags != null && method != null) add(method to flags)
+                    if (flagArg != null && method != null) add(method to flagArg)
                 }
             }
         if (attempts.isEmpty()) {
@@ -458,8 +490,25 @@ object AppClonePackages {
         pkg: String,
         flags: Long,
         userId: Int,
-    ): PackageInfo? {
-        val binder = ipm() ?: return null
+    ): PackageInfo? =
+        when (val found = packageLookupAsUser(pkg, flags, userId)) {
+            is UserPackageLookup.Found -> found.info
+            else -> null
+        }
+
+    /**
+     * 与 [packageInfoAsUser] 查同一条路，但保留「没装」与「查不了」的区别。
+     *
+     *  不区分时，调用方只能把两件事合成一个 `null`：要么把查不了的当未安装而误报，要么把
+     *  真卸载的当仍存在。这里按 binder 结果分成 [UserPackageLookup.Found] /
+     *  [UserPackageLookup.Missing] / [UserPackageLookup.Unknown]。
+     */
+    internal fun packageLookupAsUser(
+        pkg: String,
+        flags: Long,
+        userId: Int,
+    ): UserPackageLookup {
+        val binder = ipm() ?: return UserPackageLookup.Unknown
         //  与 [queryLaunchablesAsUser] 同一套三档：`long`（Android 13 起）→ `int` → `ApplicationInfoFlags`
         //  （Parcelable）。每一档都要求参数类型逐个相等，理由见那边。
         val intType = Int::class.javaPrimitiveType!!
@@ -473,24 +522,36 @@ object AppClonePackages {
             }
         if (attempts.isEmpty()) {
             XLog.w("IPackageManager 上没有 getPackageInfo(String,long|int|ApplicationInfoFlags,int)")
-            return null
+            return UserPackageLookup.Unknown
         }
         var lastCause: Throwable? = null
+        var sawMissing = false
         for ((method, flagArg) in attempts) {
             val res = runCatching { method.invoke(binder, pkg, flagArg, userId) }
-            val raw = res.getOrNull()
-            if (raw == null) {
-                lastCause = res.exceptionOrNull()?.let { Reflect.deepestCause(it) }
-                continue
-            }
-            return raw as? PackageInfo
-                ?: run {
-                    XLog.w("getPackageInfo($pkg, user=$userId) 返回了不认识的形状：${raw.javaClass.name}")
-                    null
+            if (res.isSuccess) {
+                return when (val raw = res.getOrNull()) {
+                    is PackageInfo -> {
+                        UserPackageLookup.Found(raw)
+                    }
+
+                    null -> {
+                        sawMissing = true
+                        continue
+                    }
+
+                    else -> {
+                        XLog.w("getPackageInfo($pkg, user=$userId) 返回了不认识的形状：${raw.javaClass.name}")
+                        UserPackageLookup.Unknown
+                    }
                 }
+            }
+            val cause = res.exceptionOrNull()?.let { Reflect.deepestCause(it) }
+            if (cause is PackageManager.NameNotFoundException) return UserPackageLookup.Missing
+            lastCause = cause
         }
+        if (sawMissing) return UserPackageLookup.Missing
         XLog.w("getPackageInfo($pkg, user=$userId) 三档 flags 都失败：${lastCause?.javaClass?.name}: ${lastCause?.message}")
-        return null
+        return UserPackageLookup.Unknown
     }
 
     /**

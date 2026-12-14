@@ -379,17 +379,22 @@ sealed interface Action {
     }
 
     /**
-     * 结束一个**应用**（`proc:stop:包名`）—— 由「结束应用」那一格挑出来绑到按键上。
+     * 结束一个**应用**（`proc:stop:[userId@]包名`）—— 由「结束应用」那一格挑出来绑到按键上。
      *
      *  与 [App] 不是一回事：那一档要的是「把某个界面拉起来」，这一档管的是**这个应用还在不在**。
      *  执行侧是整包范围：系统的强行停止（`am force-stop`）+ 把残留的子进程一起收掉，
      *  `:push` / `:service` 那几份一起走 —— 所以它**没有「只结束某一条进程」这一档**。
-     *  **只存包名、不存 PID**：PID 每次开机都变，绑定时取的那个数过一夜就是别人的进程。
+     *  **只存应用身份、不存 PID**：PID 每次开机都变，绑定时取的那个数过一夜就是别人的进程。
+     *  [userId] 区分同包名的主应用与分身；老配置里没有前缀的写法按主用户解析。
      */
     data class Process(
         val pkg: String,
+        val userId: Int = 0,
     ) : Action {
-        override val token: String = Action.PROCESS_PREFIX + Action.STOP_SUFFIX + pkg
+        /** 这个动作在用户维度上的完整目标。 */
+        val identity: AppIdentity = AppIdentity(pkg, userId)
+
+        override val token: String = Action.PROCESS_PREFIX + Action.STOP_SUFFIX + identity.key
     }
 
     /**
@@ -728,7 +733,7 @@ sealed interface Action {
         const val STOCK_ANIM_MARK = "a:"
 
         /**
-         * 结束一个应用（`proc:stop:包名`）—— 见 [Action.Process]。
+         * 结束一个应用（`proc:stop:[userId@]包名`）—— 见 [Action.Process]。
          *
          *  与「结束应用」那一行**不是同一个东西**：那一行是 `ActionCatalog.APP_CONTROL_STOP`
          *  （进挑应用那一页的关卡，永不写进配置），这一档是**真动作**，可以绑到按键上。
@@ -873,7 +878,7 @@ sealed interface Action {
 
                 text.startsWith(SHORTCUT_PREFIX) -> Shortcut(text.removePrefix(SHORTCUT_PREFIX).trim())
 
-                // 进程控制（`proc:start:包名` / `proc:stop:包名`）：认不出就按不支持处理，不落 shell
+                // 进程控制（旧 `proc:start:` / `proc:stop:[userId@]包名`）：认不出就按不支持处理，不落 shell
                 text.startsWith(PROCESS_PREFIX) -> parseProcess(text)
 
                 // 必须排在兜底之前，否则 `ringer:` 会被当成 shell 命令执行
@@ -1229,7 +1234,7 @@ private fun splitPercent(
  * `proc:stop:<包名>` 那一支 —— 与 [parseBrightness] 同一个理由
  * （[Action.parse] 贴着长度上限，所以摊到文件级）。
  *
- *  认不出包名、或档位不是 `stop:`（包括老配置里的 `start:`）都按 `None` 处理：包名会被拼进
+ *  认不出包名/用户、或档位不是 `stop:`（包括老配置里的 `start:`）都按 `None` 处理：包名会被拼进
  *  shell（`am force-stop <包名>`），猜错就是把一段看不懂的东西交给 root shell。
  *
  *  唯一的例外是整串等于 [Action.PROCESS_FOREGROUND]（`proc:stop:foreground`）：那一档的目标
@@ -1244,12 +1249,15 @@ private fun parseProcess(text: String): Action {
         XLog.w("动作 proc: 的档位认不出（只认 stop:，按 none 处理）：${XLog.redactToken(text)}")
         return Action.None
     }
-    val pkg = body.removePrefix(Action.STOP_SUFFIX).trim()
-    if (!Action.isPackageName(pkg)) {
+    val target = body.removePrefix(Action.STOP_SUFFIX).trim()
+    //  包动作只认「可选的用户前缀 + 包名」，不接受组件 / 显示名后缀；先拦住分隔符，
+    //  免得 AppTarget 把 `/Activity` 或老 `|名字` 悄悄剥掉后只剩一个看似合法的包名。
+    val pkg = AppTarget.pkg(target)
+    if ('/' in target || '|' in target || !Action.isPackageName(pkg)) {
         XLog.w("动作 proc: 的包名不像包名（按 none 处理）：${XLog.redactToken(text)}")
         return Action.None
     }
-    return Action.Process(pkg)
+    return Action.Process(pkg, AppTarget.userId(target))
 }
 
 /**

@@ -6,7 +6,6 @@ import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
-import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.model.KeyId
@@ -25,7 +24,6 @@ import com.lookie.opluskey.ui.model.text.MODULE_UNAVAILABLE_HINT
 import com.lookie.opluskey.ui.model.text.stepTitle
 import com.lookie.opluskey.ui.state.binding.KeysAsk
 import com.lookie.opluskey.ui.state.command.CommandsSave
-import com.lookie.opluskey.ui.wire.appLabelOf
 import com.lookie.opluskey.ui.wire.appNameOf
 import com.lookie.opluskey.ui.wire.blockedReason
 import com.lookie.opluskey.ui.wire.linkReady
@@ -319,7 +317,7 @@ private fun SettingsPage.bindingUnchanged(
  *  执行时提示念的都是同一句，这一条回执没有理由例外。自定义命令尤其明显 —— 裸名是
  *  「已绑定「录音」」，而步骤行里那一行写的是「自定义命令: 录音」，两处叫法不该是两种。
  *
- *  「应用名从哪个字段取」是唯一的差别，所以先把包名抽出来（[appPkgOf]），两档各自走**同一支**
+ *  「应用名从哪个字段取」是唯一的差别，所以先把目标抽出来（[appTargetOf]），两档各自走**同一支**
  *  标题实现 —— 各写一遍的话，「怎么念一个动作」就又多出几份，而 `tools/audit-arch.py` 数正是这个数。
  */
 private fun SettingsPage.boundNotice(
@@ -327,28 +325,28 @@ private fun SettingsPage.boundNotice(
     action: Action,
     appName: String?,
 ): String {
-    val pkg = appPkgOf(action)
+    val target = appTargetOf(action)
     val shown =
-        if (pkg == null) {
+        if (target == null) {
             //  挑应用那条路带进来的名字优先（它是口令表里的写法，`stepTitle` 认不出来）；
             //  都没有时 `stepTitle` 会把 token 原样吐回来（手改过的配置），那也比空串好。
             appName ?: stepTitle(action.token) { target -> appNameOf(target) }.ifBlank { spec.label }
         } else {
-            commandTitleOf(action).forSentence(action, { appName ?: appLabelOf(pkg) }, action.token)
+            commandTitleOf(action).forSentence(action, { appName ?: appNameOf(target) }, action.token)
         }
     return I18n.get(Strings.TOAST_BOUND).format(shown)
 }
 
 /**
- * 「带动作前缀」那三档各自的目标包名 —— 只有它们要前缀，其余动作没有这一层。
+ * 「带动作前缀」那三档各自的目标 —— 只有它们要前缀，其余动作没有这一层。
  *
  *  `null` = 这一档不归 [commandTitleOf] 管（清单名 / 挑应用带进来的名字已经够具体）。
  */
-private fun appPkgOf(action: Action): String? =
+private fun appTargetOf(action: Action): String? =
     when (action) {
-        is Action.App -> AppTarget.pkg(action.target)
-        is Action.AppWindow -> AppTarget.pkg(action.target)
-        is Action.Process -> action.pkg
+        is Action.App -> action.target
+        is Action.AppWindow -> action.target
+        is Action.Process -> action.identity.key
         else -> null
     }
 

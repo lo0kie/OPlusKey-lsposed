@@ -491,3 +491,14 @@ python tools/dexdump.py <classes.dex> method 'com.oplus.gesture.remote.transitio
 **判据行（改好之后）**：`打开应用：控制器取自宿主自己的单例（转场回调读的就是它）` 只在该进程
 **第一次**转交时出现一条（之后静态字段里已经有了），跟着 `VFX:COESysEffect: playAnim: anim_left` 与
 `ActivityTransitionAnimator: startAnimation: coe play anim`；`logcat` 里不应再有上面那条 FATAL。
+
+## 五十、`getAllTopAppInfos()` 的条目带用户与柔性小窗状态（反编译 + probe 实测，2026-12-14，PLK110 / ColorOS 17.0.2）
+
+- `com.oplus.app.OplusAppInfo`（`oplus-framework.jar`）除 `taskId` / `topActivity` / `windowingMode` /
+  `displayId` / `appBounds` 外，还有 `userId` 与 `extension`（`Bundle`）。
+- `OplusActivityTaskManagerServiceEnhance#getAllTopAppInfosLocked` 把 `top.mUserId` 填进 `appInfo.userId`；
+  `extension` 里写 `isFlexibleWindow` 与 `flexibleTaskState`（`1` = 小窗态、`2` = 柔性任务在全屏态）。
+- 真机用 debug 探针只读调 `OplusActivityTaskManager#getAllTopAppInfos()`，返回项实测含 `userId=0` 与
+  `extension=Bundle[{… flexibleTaskState=0 …}]`。
+- 该列表的 `windowingMode` 由 `isFlexibleTaskAndHasCaption ? 100 : task.getWindowingMode()` 算出，所以
+  **收起态小窗可能仍报 `1`（全屏）**；只按 `windowingMode == 100` 过滤会在收起态误选小窗。

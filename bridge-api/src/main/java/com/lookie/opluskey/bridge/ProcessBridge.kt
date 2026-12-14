@@ -58,11 +58,16 @@ object ProcessBridge {
     /** 这个包是不是「停不得」的那几个之一。 */
     fun isForbidden(pkg: String): Boolean = pkg in FORBIDDEN
 
-    /** 宿主进程调：请 `system_server` 停掉 [pkg]（实现在 [ProcessSender]）。 */
+    /**
+     * 宿主进程调：请 `system_server` 停掉 [userId] 下的 [pkg]（实现在 [ProcessSender]）。
+     *
+     * 包名动作固定传 `0`（主用户）；`proc:stop:foreground` 传前台任务所属用户。
+     */
     fun send(
         context: Context,
         pkg: String,
-    ): Boolean = ProcessSender.send(context, pkg)
+        userId: Int,
+    ): Boolean = ProcessSender.send(context, pkg, userId)
 
     /** 注入侧（`system_server`）调：从广播里取包名再核一次（实现在 [ProcessHandler]）。 */
     fun handle(

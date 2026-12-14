@@ -337,8 +337,8 @@ object FluidCard {
  *
  * ## 哪些档能当变量
  *
- *  [ConditionKind.APP] 能：取值就是**此刻前台那个应用的包名**（输出值 `com.tencent.mm`、
- *  文案值是应用名「微信」）—— 它回答的正是「此刻是什么」这个问法。
+ *  [ConditionKind.APP] 能：取值就是**此刻前台那个应用的身份**（主用户输出 `com.tencent.mm`、
+ *  分身输出 `999@com.tencent.mm`；文案值是对应应用名与分身槽号）—— 它回答的正是「此刻是谁」。
  *
  *  [ConditionKind.APP_NOT] 不能：那一档的取值是一组包名，问的是「前台在不在这一组里」，
  *  没有「此刻是哪一组」这个说法，所以不进 [SYSTEM_VAR_KINDS]。

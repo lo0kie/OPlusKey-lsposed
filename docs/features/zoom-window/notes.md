@@ -16,13 +16,16 @@
 | SDK 常量   | `com.oplus.zoomwindow.OplusZoomWindowManager`                                                        | `ofw/classes2.dex`                                | —                                                  |
 
 **窗口模式值**：`1` = 全屏、`100` = 小窗（`WINDOWING_MODE_ZOOM`）、`101` = 小窗转全屏、`6` = 旧档。
-**判断「有没有真成小窗」只看 `getAllTopAppInfos()` 里的 `windowingMode`** —— 返回码和截图都会骗人。
+**判断「有没有真成小窗」以 `getAllTopAppInfos()` 的窗口状态为准** —— 返回码和截图都会骗人。
+普通小窗报 `windowingMode = 100`，但收起态可能仍报 `1`，所以还要看 `OplusAppInfo.extension`
+里的 `flexibleTaskState`（`1` = 小窗态、`2` = 柔性任务在全屏态）。
 
 **前台信息怎么取**（要 `OPLUS_COMPONENT_SAFE`，宿主持有）：
 
 - `OplusActivityManager#getAllTopAppInfos(): List<OplusAppInfo>`
   —— 按「最前面」排序；小窗在场时列表里同时有「小窗那份（100）」与「全屏那份（1）」。`OplusAppInfo` 字段：`taskId` /
-  `topActivity` / `windowingMode` / `displayId` / `appBounds`。
+  `topActivity` / `windowingMode` / `displayId` / `appBounds` / `userId` / `extension`。`userId` 区分主用户与分身，
+  `extension` 里带 `flexibleTaskState` / `isFlexibleWindow` 等柔性窗口状态。
 - `OplusActivityManager#getTopActivityComponentName(): ComponentName`
   —— 「最前面那个」；有小窗在场时返回的是**小窗里**那个应用。
 
@@ -165,9 +168,9 @@ switchState」**（为了拿原生动画，§七）。2026-10-14 真机验完否
 ### 现行的判据分工
 
 ```
-起点判断：taskOfPackage(pkg)         —— 扫整张表，看这个包有没有任务、小窗那份在哪
+起点判断：taskOfPackage(app)         —— 扫整张表，看这个应用（包名 + 用户）有没有任务
    ↓ 有全屏任务时再问一次
-能不能直接收：foregroundTaskFor(pkg) —— 只看第 0 项（「它此刻在最前面吗」）
+能不能直接收：foregroundTaskFor(app) —— 只看第 0 项（「这一份此刻在最前面吗」）
    ↓ 收起一步
 收哪一份：调用方点名传 taskId        —— 绝不在 minimize 里按包名现扫（会挑错人）
    ↓ 验完

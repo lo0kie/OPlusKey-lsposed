@@ -767,7 +767,7 @@ internal fun SettingsPage.onAppPicked(
     val stockAnim = picker.stockAnim.value
     val token =
         when {
-            stopApp -> Action.Process(AppTarget.pkg(picked.target)).token
+            stopApp -> Action.Process(AppTarget.pkg(picked.target), AppTarget.userId(picked.target)).token
             forCondition -> picked.token(window = false)
             else -> picker.draft?.token(window, stockAnim) ?: picked.token(window, stockAnim)
         }

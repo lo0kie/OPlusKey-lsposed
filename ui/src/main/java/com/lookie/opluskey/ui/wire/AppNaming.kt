@@ -18,6 +18,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import com.lookie.opluskey.command.platform.AppCloneCatalog
+import com.lookie.opluskey.command.platform.cloneLabel
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.AppTarget
@@ -29,7 +30,6 @@ import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.core.wire.NetReply
 import com.lookie.opluskey.core.wire.PageWire
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.model.target.cloneLabel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,7 +110,7 @@ internal fun SettingsPage.appTargetLabelOf(
  */
 internal fun SettingsPage.appTargetLabelOf(action: Action): String =
     appTargetLabelOf(
-        target = action.appTarget ?: (action as? Action.Process)?.pkg.orEmpty(),
+        target = action.appTarget ?: (action as? Action.Process)?.identity?.key.orEmpty(),
         shortcut = action is Action.AppShortcut,
         window = action is Action.AppWindow || (action as? Action.AppShortcut)?.window == true,
         draftLabel = null,
@@ -180,7 +180,7 @@ private fun SettingsPage.appLabelOrNull(packageName: String): String? {
  *    **应用名 - 组件名 / 快捷方式名**（`微信 - 扫一扫`）。菜单行宽，这两行也只能靠这句说清
  *    绑的是哪个界面的哪一个（行标题已经写了「打开应用」）。
  *
- *  **结束应用**（`proc:stop:`）只有应用名：它只存包名，没有界面 / 快捷方式那一层。
+ *  **结束应用**（`proc:stop:`）只有应用名：它没有界面 / 快捷方式那一层，但保留主应用 / 分身。
  *  其余动作（不是应用那一族的）：`null`，调用方那边就没有这一行小字。
  *
  *  名字查一次就缓存（入参是动作 + 详细度，所以只在换动作 / 名字表变了时重查）。
@@ -204,7 +204,7 @@ internal fun SettingsPage.boundAppName(
             when (current) {
                 is Action.App, is Action.AppWindow -> current.appTarget
                 is Action.AppShortcut -> current.plainTarget
-                is Action.Process -> current.pkg
+                is Action.Process -> current.identity.key
                 else -> null
             } ?: return@LaunchedEffect
         label =

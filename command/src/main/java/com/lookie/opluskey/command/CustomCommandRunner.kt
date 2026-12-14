@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import com.lookie.opluskey.command.action.shell.SHELL_MAX_CONCURRENT
+import com.lookie.opluskey.command.platform.AppClonePackages
+import com.lookie.opluskey.command.platform.UserPackageLookup
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
@@ -754,8 +756,9 @@ enum class CommandFailure(
  *  · 显式组件**被停用 / 组件不存在**时抛的也是 `ActivityNotFoundException`，一律报
  *    [CommandFailure.APP_MISSING] 会把用户带偏 —— 包明明还在。
  *
- *  分身拿不到自己那份 PM 时（`createContextAsUser` 在宿主上必失败）**保持现状、按「还在」算**：
- *  报「可能已卸载」是拿一个问不到的答案当结论。这一档记 `d`（它每次开机都可能来）。
+ *  分身拿不到自己那份 PM 时（`createContextAsUser` 在宿主上必失败）改走 binder 的 per-user
+ *  查询：明确没找到才报「可能已卸载」；只有查询链本身断了才按「还在」算，不能拿一个问不到的
+ *  答案当结论。
  *
  *  `runCatching` 在这里表达的是「预期内的失败 = 没找到」，不是「保护宿主」（那一类用 `XLog.guard`）。
  */
@@ -766,8 +769,20 @@ internal fun appInstalled(
 ): Boolean {
     if (pm == null) {
         if (userId != 0) {
-            XLog.d("appInstalled：分身 user=$userId 没有该用户的 PM，按「还在」处理（保持现状）")
-            return true
+            return when (AppClonePackages.packageLookupAsUser(pkg, 0L, userId)) {
+                is UserPackageLookup.Found -> {
+                    true
+                }
+
+                UserPackageLookup.Missing -> {
+                    false
+                }
+
+                UserPackageLookup.Unknown -> {
+                    XLog.d("appInstalled：分身 $pkg（user=$userId）查询链不通，按「还在」处理")
+                    true
+                }
+            }
         }
         return false
     }

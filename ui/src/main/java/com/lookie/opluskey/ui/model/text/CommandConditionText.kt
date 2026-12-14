@@ -647,7 +647,7 @@ private fun appTargetName(appName: (String) -> String): (Action) -> String =
             is Action.App -> appTargetLabel(appName(a.target), window = false, detail = null, stockAnim = a.stockAnim)
             is Action.AppWindow -> appTargetLabel(appName(a.target), window = true, detail = null)
             is Action.AppShortcut -> appTargetLabel(appName(a.appTarget.orEmpty()), window = a.window, detail = null)
-            is Action.Process -> appName(a.pkg)
+            is Action.Process -> appName(a.identity.key)
             else -> ""
         }
     }

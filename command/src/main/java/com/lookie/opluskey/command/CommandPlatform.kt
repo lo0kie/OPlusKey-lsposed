@@ -63,11 +63,16 @@ interface CommandPlatform {
     fun isStopForbidden(pkg: String): Boolean
 
     /**
-     * 请执行方停掉 [pkg]（`proc:stop:包名`）。
+     * 请执行方停掉 [userId] 下的 [pkg]（`proc:stop:[userId@]包名` / `proc:stop:foreground`）。
+     *
+     * 同一个包在主用户和分身用户里各有一份，必须把用户一起带过去；只看包名会把两份一起停掉。
      *
      * @return 请求**发出去了**没有。它不表示真的停成了 —— 这条通道是单向的，成败由执行方记日志。
      */
-    fun stopPackage(pkg: String): Boolean
+    fun stopPackage(
+        pkg: String,
+        userId: Int,
+    ): Boolean
 
     /**
      * 注入一颗按键事件。

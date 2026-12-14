@@ -1,12 +1,16 @@
 package com.lookie.opluskey.command.action.shell
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import com.lookie.opluskey.command.CommandFailure
 import com.lookie.opluskey.command.CommandPlatform
+import com.lookie.opluskey.command.platform.AppClonePackages
 import com.lookie.opluskey.command.shizuku.ShizukuExec
 import com.lookie.opluskey.command.shizuku.ShizukuShellService
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
+import com.lookie.opluskey.core.model.AppIdentity
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -709,7 +713,7 @@ object RootGrant {
 }
 
 /**
- * `proc:stop:包名` / `proc:stop:foreground` 的执行器 —— 把「应用控制」那一格选出来的东西做成按键动作。
+ * `proc:stop:[userId@]包名` / `proc:stop:foreground` 的执行器 —— 把「应用控制」那一格选出来的东西做成按键动作。
  *
  *  真正停人的那一侧在 `system_server`（[ProcessBridge]）：宿主这个身份既看不见别的应用的进程、
  *  也停不掉系统应用。这一层只做两件事 —— 先判这一次该不该停（[ProcessBridge.isForbidden]，
@@ -725,15 +729,15 @@ internal object ProcessAction {
         act: Action.Process,
         platform: CommandPlatform,
         onFailure: (CommandFailure) -> Unit,
-    ) = stop(context, act.token, act.pkg, platform, onFailure)
+    ) = stop(context, act.token, act.pkg, act.userId, platform, onFailure)
 
     /**
-     * `proc:stop:foreground` —— 停**按下那一刻最前面**那个应用（「应用控制 → 结束前台应用」）。
+     * `proc:stop:foreground` —— 停**按下那一刻的全屏前台应用**（「应用控制 → 结束前台应用」）。
      *
-     *  与 [run] 只差「包名从哪来」：这一档配置里没有包名，只能现问前台是谁。问不到就报失败
-     *  —— **不猜一个包名**去停（猜错就是停了别人）。
+     *  与 [run] 只差「目标从哪来」：这一档配置里没有包名，只能现问前台是谁（含 userId）。
+     *  问不到就报失败 —— **不猜一个包名或用户**去停（猜错就是停了别人）。
      *
-     * @param foreground 读前台应用的包名；读不到返回 `null`。实现在 `MiniWindowLauncher.foregroundPackage`
+     * @param foreground 读全屏前台应用的身份；读不到返回 `null`。实现在 `MiniWindowLauncher.foregroundStopTarget`
      *   （宿主进程里反射 `getAllTopAppInfos()`，与 `zoom:mini` 问的是同一份表）。
      */
     fun runForeground(
@@ -741,28 +745,30 @@ internal object ProcessAction {
         act: Action.ProcessForeground,
         platform: CommandPlatform,
         onFailure: (CommandFailure) -> Unit,
-        foreground: () -> String?,
+        foreground: () -> AppIdentity?,
     ) {
-        val pkg = foreground()
-        if (pkg.isNullOrBlank()) {
+        val target = foreground()
+        if (target == null || target.pkg.isBlank()) {
             //  读不到 ≠ 没有前台应用：反射链断了也是这一档。只能报「没执行成功」，别编一个包名。
             XLog.w("proc：${act.token} 读不到前台应用，这一下不停任何东西")
             onFailure(CommandFailure.UNKNOWN)
             return
         }
+        val pkg = target.pkg
+        val userId = target.userId
         //  桌面上按这一颗没有「正在用的应用」可结束：停桌面只会让屏幕空一下、系统再把它拉回来，
         //  所以报「此刻没有对象」，别真去停（用户按错了键时最该看到的就是这句）。
-        if (context != null && isHome(context, pkg)) {
+        if (context != null && isHome(context, target)) {
             XLog.w("proc：${act.token} 前台是桌面（$pkg），没有可结束的应用")
             onFailure(CommandFailure.NO_FOREGROUND_APP)
             return
         }
-        XLog.w("proc：${act.token} 前台应用是 $pkg")
-        stop(context, act.token, pkg, platform, onFailure)
+        XLog.w("proc：${act.token} 前台应用是 $pkg（user=$userId）")
+        stop(context, act.token, pkg, userId, platform, onFailure)
     }
 
     /**
-     * 两条路共用的尾巴：先判「停不得」，再把包名转给 `system_server`。
+     * 两条路共用的尾巴：先判「停不得」，再把包名与用户转给 `system_server`。
      *
      * @param token 日志主语（配置里那一串原始写法）
      */
@@ -770,9 +776,15 @@ internal object ProcessAction {
         context: Context?,
         token: String,
         pkg: String,
+        userId: Int,
         platform: CommandPlatform,
         onFailure: (CommandFailure) -> Unit,
     ) {
+        if (userId < 0) {
+            XLog.w("proc：$token 的目标用户无效（$pkg，user=$userId），不执行")
+            onFailure(CommandFailure.UNKNOWN)
+            return
+        }
         if (platform.isStopForbidden(pkg)) {
             //  挑错了应用（宿主 / 模块 / 系统自身）—— 说清是「拒绝」，别让人去查日志
             XLog.w("proc：$token 指向本模块 / 系统自身（$pkg），拒绝执行")
@@ -784,16 +796,16 @@ internal object ProcessAction {
             onFailure(CommandFailure.UNKNOWN)
             return
         }
-        if (!platform.stopPackage(pkg)) {
+        if (!platform.stopPackage(pkg, userId)) {
             onFailure(CommandFailure.UNKNOWN)
             return
         }
         //  判据级：这条是「请求有没有发出去」的凭证（成败在注入侧），用 w。
-        XLog.w("proc：$token 已转给 system_server（$pkg，成败看注入侧的「结束应用」那几行）")
+        XLog.w("proc：$token 已转给 system_server（$pkg，user=$userId，成败看注入侧的「结束应用」那几行）")
     }
 
     /**
-     * [pkg] 是不是这台机器当前的**桌面**（默认 HOME 应用）。
+     * [app] 是不是它所在用户下的**桌面**（默认 HOME 应用）。
      *
      *  判据用系统自己的解析结果（`ACTION_MAIN` + `CATEGORY_HOME` 的默认处理者），不写死包名：
      *  桌面在不同 ROM / 不同用户上换过包，写死一份只会「在这台机器上拦不住」。
@@ -801,19 +813,31 @@ internal object ProcessAction {
      */
     private fun isHome(
         ctx: Context,
-        pkg: String,
+        app: AppIdentity,
     ): Boolean =
         try {
+            val intent =
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
             val home =
-                ctx.packageManager
-                    .resolveActivity(
-                        android.content
-                            .Intent(android.content.Intent.ACTION_MAIN)
-                            .addCategory(android.content.Intent.CATEGORY_HOME),
-                        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
-                    )?.activityInfo
-                    ?.packageName
-            home != null && home == pkg
+                if (app.userId == 0) {
+                    ctx.packageManager
+                        .resolveActivity(
+                            intent,
+                            PackageManager.MATCH_DEFAULT_ONLY,
+                        )?.activityInfo
+                        ?.packageName
+                } else {
+                    AppClonePackages
+                        .queryLaunchablesAsUser(
+                            intent,
+                            app.userId,
+                            PackageManager.MATCH_DEFAULT_ONLY.toLong(),
+                        )?.firstOrNull()
+                        ?.activityInfo
+                        ?.packageName
+                }
+            home != null && home == app.pkg
         } catch (e: Throwable) {
             XLog.d("proc：解析桌面应用失败（按「不是桌面」处理）：${e.javaClass.simpleName}")
             false

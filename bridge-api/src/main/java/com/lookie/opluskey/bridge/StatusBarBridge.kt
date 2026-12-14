@@ -49,6 +49,13 @@ object StatusBarBridge {
     const val EXTRA_STOP_PACKAGE = "stop_package_name"
 
     /**
+     * [CMD_STOP_PACKAGE] 里带「停在哪个用户下」。
+     *
+     *  缺省按主用户（0）处理，兼容旧宿主。分身与主用户同包名，不带这一项就会停错份。
+     */
+    const val EXTRA_STOP_USER = "stop_package_user"
+
+    /**
      * 状态栏指令：起一个**倒计时**（[EXTRA_TIMER_SECONDS] 秒）。
      *
      *  与 [CMD_POWER_MENU] / [CMD_VOICE_ASSIST] 同属「**必须由 system_server 本人干**」那一类，

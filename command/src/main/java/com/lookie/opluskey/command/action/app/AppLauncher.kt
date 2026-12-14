@@ -22,6 +22,7 @@ import com.lookie.opluskey.command.platform.RecorderStateBridge
 import com.lookie.opluskey.command.requestWake
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.ZoomWindowWire
 import com.lookie.opluskey.core.rom.RomProfile
@@ -912,25 +913,20 @@ internal class AppShortcutLaunch(
         shortcutId: String,
         userId: Int,
     ) {
-        //  分身**不复用已有任务**：`taskOfPackage` / `foregroundTaskFor` 只按包名比，而主用户与
-        //  分身同包名 —— 主用户那份在前台时，这一下收走的是**主应用**（真机反馈：
-        //  「在主应用上绑分身小窗，主应用变成了小窗」）。直接起一次，由 `thenMinimize` 按
-        //  「发之前 / 发之后」的差集认领新任务。
-        if (userId != 0) {
-            XLog.w("快捷方式 w：$pkg 是分身（user=$userId）⇒ 跳过「复用已有任务」，直接起")
-            thenMinimize.start(ctx, pkg, shortcutId, userId, round = 0)
-            return
-        }
-        val existing = mini.taskOfPackage(pkg)
+        val app = AppIdentity(pkg, userId)
+        val existing = mini.taskOfPackage(app)
         // 判据级：这一行是「这次为什么没走成小窗」的第一个分叉，没有它只能靠猜。
-        XLog.w("快捷方式 w：$pkg 现有任务 #$existing（小窗=${existing > 0 && mini.zoomStateOf(existing) == true}）")
+        XLog.w(
+            "快捷方式 w：$pkg（user=$userId）现有任务 #$existing" +
+                "（小窗=${existing > 0 && mini.zoomStateOf(existing) == true}）",
+        )
         if (existing > 0) {
             if (mini.zoomStateOf(existing) == true) {
                 XLog.w("快捷方式：$pkg 已在小窗（任务 #$existing），不重起（重起会把它顶成全屏）")
                 return
             }
             //  只有「它在最前面」才原地收：收一份后台任务屏幕不会有任何变化，等于按了没反应。
-            val foreground = mini.foregroundTaskFor(pkg)
+            val foreground = mini.foregroundTaskFor(app)
             if (foreground > 0) {
                 XLog.w("快捷方式：$pkg 在全屏前台（任务 #$foreground）⇒ 原地收成小窗")
                 minimize(pkg, shortcutId, userId, foreground)
@@ -1057,13 +1053,12 @@ internal class ShortcutThenMinimize(
         userId: Int,
         round: Int,
     ) {
-        //  **先记下「发之前表里已有哪几份任务」**，之后只认新出现的那一份 —— 主用户与分身都要记：
-        //  同一个包可能本来就有一个后台任务在表里，不差集就会把它收成小窗（收错任务，用户看到的
-        //  是自己正在用的那份突然变小窗）。表里没有 userId，所以差集按**包名 + 发送前快照**做，
-        //  与哪一份属于哪个用户无关。
-        val before = mini.tasksOfPackage(pkg)
+        //  **先记下「发之前这个应用已有哪几份任务」**，之后只认新出现的那一份。身份同时含用户，
+        //  所以同包的主应用与分身不会互相进入对方的差集。
+        val app = AppIdentity(pkg, userId)
+        val before = mini.tasksOfPackage(app)
         if (round == 0 && !launch(ctx, pkg, shortcutId, userId)) return
-        await(pkg, shortcutId, userId, round, before)
+        await(app, shortcutId, userId, round, before)
     }
 
     /**
@@ -1093,18 +1088,19 @@ internal class ShortcutThenMinimize(
      *
      * 判据用 [MiniWindowLauncher.taskOfPackage]（扫整张表）而不是「按 taskId 点名」：
      * 点名的前提是知道 id，而**这条路上我们从来拿不到 id** —— `PendingIntent.send` 与
-     * `startShortcut` 都不回执。所以这里只能按包名等，等的对象是「表里出现了这个包的任务」，
+     * `startShortcut` 都不回执。所以这里只能按应用身份等，等的对象是「表里出现了这个应用的任务」，
      * 等到了就交给 [minimize] 去收（那边会再确认它是不是小窗、是不是我们要的那一份）。
      */
     private fun await(
-        pkg: String,
+        app: AppIdentity,
         shortcutId: String,
         userId: Int,
         round: Int,
         before: Set<Int>,
     ) {
+        val pkg = app.pkg
         mini.postDelayedGuarded("appshortcut:$pkg/$shortcutId 的先起后收（第 ${round + 1} 次）", MINI_VERIFY_MS) {
-            val taskId = mini.taskOfPackage(pkg, exclude = before)
+            val taskId = mini.taskOfPackage(app, exclude = before)
             when {
                 taskId > 0 -> {
                     XLog.w("先起后收：$pkg 的任务 #$taskId 已进表，收它")
@@ -1113,7 +1109,7 @@ internal class ShortcutThenMinimize(
 
                 round < SHORTCUT_VERIFY_RETRIES -> {
                     XLog.w("先起后收：$pkg 还没有任务，再等一轮（不再重发）")
-                    await(pkg, shortcutId, userId, round + 1, before)
+                    await(app, shortcutId, userId, round + 1, before)
                 }
 
                 else -> {
@@ -1121,7 +1117,7 @@ internal class ShortcutThenMinimize(
                     //  新任务（表里还是原来那份），只把它带到前台。判据用「这个包的任务此刻在最
                     //  前面」（`foregroundTaskFor` 只看表里第 0 项），不用「表里有它」：后台还挂着
                     //  一份时，后者会把一次没生效的按下报成成功，而用户看到的是一点反应都没有。
-                    val front = mini.foregroundTaskFor(pkg)
+                    val front = mini.foregroundTaskFor(app)
                     if (front > 0) {
                         XLog.w("先起后收：$pkg 没出现新任务，但它已在最前面（#$front，服务端复用了它），按成功处理")
                     } else {

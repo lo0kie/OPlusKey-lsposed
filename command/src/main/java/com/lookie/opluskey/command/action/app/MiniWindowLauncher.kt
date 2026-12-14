@@ -3,6 +3,7 @@ package com.lookie.opluskey.command.action.app
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
@@ -32,7 +33,8 @@ import com.lookie.opluskey.command.action.app.MiniWindowFacts.START_RESTART
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.START_SUCCESS
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_ACTIVITY_FIELD
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_CLASS_FIELD
-import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_PACKAGE_FIELD
+import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_EXTENSION_FIELD
+import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_FLEXIBLE_TASK_STATE_KEY
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_TASK_ID_FIELD
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_WINDOWING_MODE_FIELD
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.USE_FORGED_ANIMATION_ROUTE
@@ -47,15 +49,43 @@ import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_TASK_MANAGER
 import com.lookie.opluskey.command.appInstalled
 import com.lookie.opluskey.command.entryFailure
 import com.lookie.opluskey.command.platform.AppCloneCatalog
+import com.lookie.opluskey.command.platform.AppClonePackages
 import com.lookie.opluskey.command.platform.AppEntry
 import com.lookie.opluskey.command.platform.MiniWindowSupport
 import com.lookie.opluskey.core.config.ConfigStore
 import com.lookie.opluskey.core.log.XLog
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.MiniWindowGeometry
 import com.lookie.opluskey.core.model.ZoomWindowWire
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.core.rom.RomProfile
+
+/**
+ * 按目标用户取活动声明。
+ *
+ *  主用户直接用宿主自己的 PackageManager；分身走 IPackageManager 的 per-user 查询。
+ *  拿不到返回 `null`，由调用方按「判不出」处理，绝不退回主用户那份声明。
+ */
+private fun activityInfoFor(
+    ctx: Context,
+    component: ComponentName,
+    userId: Int,
+): ActivityInfo? {
+    if (userId == 0) return ctx.packageManager.getActivityInfo(component, 0)
+    val pkg =
+        AppClonePackages.packageInfoAsUser(component.packageName, PackageManager.GET_ACTIVITIES.toLong(), userId)
+            ?: return null
+    val wanted = canonicalClassName(component.packageName, component.className)
+    return pkg.activities?.firstOrNull {
+        it.packageName == component.packageName && canonicalClassName(it.packageName, it.name) == wanted
+    }
+}
+
+private fun canonicalClassName(
+    pkg: String,
+    name: String,
+): String = if (name.startsWith('.')) pkg + name else name
 
 /**
  * 「小窗」这一族动作的执行器 —— 从 [AppLauncher] 按职责分出来的（原来混在那边，一个类里装了四件事）。
@@ -181,19 +211,14 @@ internal class MiniWindowLauncher(
             return
         }
         val pkg = intent.component?.packageName ?: AppTarget.pkg(target)
+        val app = AppIdentity(pkg, userId)
 
         //  目标就在前台时**不能起**：这次启动会被栈顶那份实例自己消化（`START_DELIVERED_TO_TOP`），
         //  硬起只会多出一份全屏实例。改成走 recents 那条，把它那份任务**原地**收成小窗。
         //  `window:` 要的是普通小窗（展开档），尺寸档固定给 [ZOOM_LAUNCH_FLAG_USER_POSITION]。
         //
-        //  分身**不做这一档**：`foregroundTaskFor(pkg)` 按包名比，而主用户与分身**同包名**
-        //  —— 分身开着时按侧键，它会把主用户那份任务当成「目标已在后台的任务」收成小窗。
-        //  宁可直接起一次（服务端自己会复用该用户下已有的任务），也不要收错人。
-        //  真要做对得给 `OplusAppInfo` 找一个 userId 字段，那个没在真机上验过（见 `MiniWindowFacts`）。
-        val foregroundTask = if (userId == 0) foregroundTaskFor(pkg) else -1
-        if (userId != 0) {
-            XLog.w("window:$target 是分身（user=$userId）⇒ 跳过「原地收成小窗」那一档，直接起")
-        }
+        //  前台匹配必须同时比包名与用户：主用户与分身同包名，只比包名会收错另一份任务。
+        val foregroundTask = foregroundTaskFor(app)
         //  前台那一份**已经就是小窗** ⇒ 什么都不做。与 `appshortcut:w:` 那条同一口径
         //  （`AppLauncher` 的「已在小窗，不重起」）：目的状态已经达成，再发一次
         //  `startFlexibleFromRecents` 只会让后面的验收读到「还是 true」，白多一次任务派发。
@@ -626,26 +651,40 @@ internal class MiniWindowLauncher(
     }
 
     /**
-     * 前台那个**应用的包名**（`proc:stop:foreground` 要它）—— 读不到返回 `null`。
+     * `proc:stop:foreground` 要结束的目标 —— **全屏前台应用**的包名与用户。
      *
-     *  与 [foregroundTaskId] 问的是同一份表（第 0 项），只是取包名而不是 taskId。
-     *  表里没有 userId，所以分身开着时读到的也是同一个包名 —— 「结束前台应用」这一档
-     *  只停主用户那一份（与 `proc:stop:` 同一条口径，见 `ProcessBridge`）。
+     *  `getAllTopAppInfos()` 在小窗在场时会同时列出小窗与它后面的全屏应用，小窗可能是第 0 项；
+     *  这里跳过小窗，取最前面那条真正的全屏应用，避免把小窗误当成要结束的前台应用。
+     *  收起态小窗可能报 `windowingMode = 1`，所以还要看 `extension.flexibleTaskState`
+     *  （`1` = 小窗态），不能只看窗口模式。
      *
-     *  读不到时**不猜**：调用方要报失败，不能拿一个默认包名去停别人的进程。
+     *  [AppIdentity] 同时带包名与 `OplusAppInfo.userId`；同包分身是另一个用户，必须一起带上。
+     *  任一字段读不到都返回 `null`：调用方要报失败，不能猜一个包名或用户去停。
      */
-    internal fun foregroundPackage(): String? {
-        val info = foregroundInfo() ?: return null
-        val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return null
-        return packageOf(top, top.javaClass)
+    internal fun foregroundStopTarget(): AppIdentity? {
+        val info = topAppInfos()?.firstOrNull { !isMiniWindowInfo(it) } ?: return null
+        return MiniWindowFacts.appIdentityOf(info) ?: run {
+            XLog.w("proc：前台 OplusAppInfo 缺少 topActivity 包名或 userId，不猜目标")
+            null
+        }
+    }
+
+    /** 这条任务是不是小窗；收起态可能仍报全屏模式，由扩展里的柔性状态兜底。 */
+    private fun isMiniWindowInfo(raw: Any?): Boolean {
+        val info = raw ?: return false
+        val mode = Reflect.fieldValue(info, info.javaClass, TOP_APP_WINDOWING_MODE_FIELD) as? Int
+        if (mode == WINDOWING_MODE_ZOOM) return true
+        val extension = Reflect.fieldValue(info, info.javaClass, TOP_APP_EXTENSION_FIELD) as? Bundle ?: return false
+        return runCatching { extension.getInt(TOP_APP_FLEXIBLE_TASK_STATE_KEY, 0) }.getOrNull() ==
+            MiniWindowFacts.FLEXIBLE_TASK_STATE_MINI
     }
 
     /**
      * `getAllTopAppInfos()` 里**最前面**那一项（表按前台顺序排，第 0 项就是前台那个）；
      * 读不到返回 `null`。
      *
-     *  收成一处的理由：上面三个「前台是谁」的问题都从这一项开始（taskId / 包名 / 是不是某个包），
-     *  各写一遍 `topAppInfos()?.firstOrNull()` 时，换 ROM 改查询方式就要改三处、漏一处就是
+     *  收成一处的理由：上面两个「前台是谁」的问题都从这一项开始（taskId / 是不是某个包），
+     *  各写一遍 `topAppInfos()?.firstOrNull()` 时，换 ROM 改查询方式就要改两处、漏一处就是
      *  「小窗读得到前台、结束前台应用读不到」这种一半坏。
      */
     private fun foregroundInfo(): Any? = topAppInfos()?.firstOrNull()
@@ -666,10 +705,11 @@ internal class MiniWindowLauncher(
     internal fun canEnterMiniWindow(taskId: Int): Boolean {
         val ctx = context() ?: return true
         val info = zoomInfoOf(taskId) ?: return true
+        val app = MiniWindowFacts.appIdentityOf(info) ?: return true
         val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return true
         val component = componentOf(top, top.javaClass) ?: return true
         return try {
-            val ai = ctx.packageManager.getActivityInfo(component, 0)
+            val ai = activityInfoFor(ctx, component, app.userId) ?: return true
             // `ActivityInfo.resizeMode` 不在编译期 stub 里（@UnsupportedAppUsage），只能反射读 —— 与
             // 本仓其它隐藏 API 一样走 Reflect；`Reflect.fieldValue` 会沿父类往上找。
             val mode = Reflect.fieldValue(ai, ai.javaClass, RESIZE_MODE_FIELD) as? Int
@@ -691,7 +731,7 @@ internal class MiniWindowLauncher(
     /**
      * `OplusAppInfo.topActivity` → `ComponentName`（`ComponentName` / `ComponentInfo` 两种形状都认）。
      *
-     * 与 [packageOf] 的区别：这里**包名与类名都要**才返回 —— 因为要用它去查 `ActivityInfo.resizeMode`，
+     * 与 [MiniWindowFacts.packageOf] 的区别：这里**包名与类名都要**才返回 —— 因为要用它去查 `ActivityInfo.resizeMode`，
      * 只有包名是查不到的（`resizeMode` 是 activity 级的属性）。
      */
     internal fun componentOf(
@@ -699,7 +739,7 @@ internal class MiniWindowLauncher(
         cls: Class<*>,
     ): android.content.ComponentName? {
         (top as? android.content.ComponentName)?.let { return it }
-        val pkg = packageOf(top, cls) ?: return null
+        val pkg = MiniWindowFacts.packageOf(top) ?: return null
         val name =
             Reflect.call(top, "getClassName") as? String
                 ?: Reflect.fieldValue(top, cls, TOP_APP_CLASS_FIELD) as? String
@@ -707,11 +747,10 @@ internal class MiniWindowLauncher(
         return android.content.ComponentName(pkg, name)
     }
 
-    /** 前台上如果是这个包，返回它那份任务的 taskId；不是就 -1。 */
-    internal fun foregroundTaskFor(pkg: String): Int {
+    /** 前台上如果是这个应用（包名与用户都相同），返回它那份任务的 taskId；不是就 -1。 */
+    internal fun foregroundTaskFor(app: AppIdentity): Int {
         val info = foregroundInfo() ?: return -1
-        val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return -1
-        if (packageOf(top, top.javaClass) != pkg) return -1
+        if (MiniWindowFacts.appIdentityOf(info) != app) return -1
         return Reflect.fieldValue(info, info.javaClass, TOP_APP_TASK_ID_FIELD) as? Int ?: -1
     }
 
@@ -728,10 +767,10 @@ internal class MiniWindowLauncher(
      * 谁在最前面。只认第 0 项时目标落在第二条就会被读成「还没有任务」。
      */
     internal fun taskOfPackage(
-        pkg: String,
+        app: AppIdentity,
         exclude: Set<Int> = emptySet(),
     ): Int {
-        val hits = topAppInfos().orEmpty().mapNotNull { taskOf(it, pkg) }.filterNot { it.first in exclude }
+        val hits = topAppInfos().orEmpty().mapNotNull { taskOf(it, app) }.filterNot { it.first in exclude }
         // 小窗那份就是验收要找的；整张表都没有小窗时才退回任意一份（全屏那份）。
         return hits.firstOrNull { it.second == WINDOWING_MODE_ZOOM }?.first
             ?: hits.firstOrNull()?.first
@@ -739,41 +778,29 @@ internal class MiniWindowLauncher(
     }
 
     /**
-     * 这个包名在表里的**全部** taskId —— 分身那条路要用它做「起之前 / 起之后」的差集。
-     *
-     *  表里没有 userId，`taskOfPackage` 只按包名比；主用户与分身同包名，所以分身只能认
-     *  「这一发之后新出现的那一份」，不能按包名直接收（那会收走主应用）。
+     * 这个应用（包名 + 用户）在表里的**全部** taskId —— 快捷方式用它做「起之前 / 起之后」的差集。
      */
-    internal fun tasksOfPackage(pkg: String): Set<Int> = topAppInfos().orEmpty().mapNotNull { taskOf(it, pkg)?.first }.toSet()
+    internal fun tasksOfPackage(app: AppIdentity): Set<Int> = topAppInfos().orEmpty().mapNotNull { taskOf(it, app)?.first }.toSet()
 
     /**
-     * 表里的一条 → `(taskId, windowingMode)`；不是这个包、或读不到 taskId 时 `null`。
+     * 表里的一条 → `(taskId, windowingMode)`；不是这个应用、或读不到身份/taskId 时 `null`。
      *
      *  [taskOfPackage] 与 [tasksOfPackage] 都按它解析一条：反解那几层反射写两遍必然先漂一处。
      */
     private fun taskOf(
         raw: Any?,
-        pkg: String,
+        app: AppIdentity,
     ): Pair<Int, Int?>? {
         val info = raw ?: return null
-        val top = Reflect.fieldValue(info, info.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return null
         val taskId = Reflect.fieldValue(info, info.javaClass, TOP_APP_TASK_ID_FIELD) as? Int
-        // 包名不符与 taskId 无效是同一档「这条不是我们要的」—— 并成一次判断，别再各开一个 return。
-        val mine = taskId != null && taskId > 0 && packageOf(top, top.javaClass) == pkg
+        // 身份不符与 taskId 无效是同一档「这条不是我们要的」。
+        val mine = taskId != null && taskId > 0 && MiniWindowFacts.appIdentityOf(info) == app
         return if (mine) {
             taskId to (Reflect.fieldValue(info, info.javaClass, TOP_APP_WINDOWING_MODE_FIELD) as? Int)
         } else {
             null
         }
     }
-
-    /** `OplusAppInfo.topActivity` 的包名 —— `ComponentName` 与 `ComponentInfo` 两种形状都认。 */
-    internal fun packageOf(
-        top: Any,
-        cls: Class<*>,
-    ): String? =
-        Reflect.call(top, "getPackageName") as? String
-            ?: Reflect.fieldValue(top, cls, TOP_APP_PACKAGE_FIELD) as? String
 
     /**
      * 表里有没有 `taskId` 这一份任务 —— 不看它在前台还是后台、是不是小窗。
@@ -1320,6 +1347,18 @@ internal object MiniWindowFacts {
 
     const val TOP_APP_PACKAGE_FIELD = "packageName"
 
+    /** `OplusAppInfo.userId` —— 这个任务属于主用户还是哪个分身用户。 */
+    const val TOP_APP_USER_ID_FIELD = "userId"
+
+    /** `OplusAppInfo.extension` —— 框架附带的窗口扩展状态。 */
+    const val TOP_APP_EXTENSION_FIELD = "extension"
+
+    /** `extension` 里的柔性窗口状态：`1` = 小窗态、`2` = 柔性任务在全屏态。 */
+    const val TOP_APP_FLEXIBLE_TASK_STATE_KEY = "flexibleTaskState"
+
+    /** [TOP_APP_FLEXIBLE_TASK_STATE_KEY] 的小窗态取值。 */
+    const val FLEXIBLE_TASK_STATE_MINI = 1
+
     /**
      * `OplusAppInfo.topActivity` 若是 `ComponentInfo` 形状，类名在这个字段里。
      * 只有拿得到类名才查得到 `ActivityInfo.resizeMode`（那是 activity 级属性），见 [componentOf]。
@@ -1354,9 +1393,6 @@ internal object MiniWindowFacts {
      * 或者把判据换成框架自己的 `FlexibleTaskController` 结论（要改注入侧、要重启）。
      */
     const val MINI_SKIP_UNRESIZEABLE = false
-
-    /** 小窗动作只对**主用户**生效（与「结束应用」「打开应用」那一族同口径）。 */
-    const val MAIN_USER = 0
 
     /**
      * `OplusAppInfo.appBounds` —— 小窗的**应用配置矩形**（不含显示缩放）。
@@ -1553,4 +1589,35 @@ internal object MiniWindowFacts {
             }
         return Reflect.call(manager, method) as? List<*>
     }
+
+    /**
+     * `OplusAppInfo` → 它的应用身份。
+     *
+     *  包名取 `topActivity`（`ComponentName` / `ComponentInfo` 两种形状都认），用户取同一项上的
+     *  `userId`。任一字段读不到都返回 `null`：调用方据此不匹配，不能把未知用户猜成主用户。
+     */
+    fun appIdentityOf(info: Any?): AppIdentity? {
+        val raw = info ?: return null
+        val top = Reflect.fieldValue(raw, raw.javaClass, TOP_APP_ACTIVITY_FIELD) ?: return null
+        val pkg = packageOf(top) ?: return null
+        val userId = Reflect.fieldValue(raw, raw.javaClass, TOP_APP_USER_ID_FIELD) as? Int ?: return null
+        return AppIdentity(pkg, userId)
+    }
+
+    /** `topActivity` 的包名 —— `ComponentName` 与 `ComponentInfo` 两种形状都认。 */
+    fun packageOf(top: Any?): String? =
+        when (top) {
+            null -> {
+                null
+            }
+
+            is ComponentName -> {
+                top.packageName
+            }
+
+            else -> {
+                Reflect.call(top, "getPackageName") as? String
+                    ?: Reflect.fieldValue(top, top.javaClass, TOP_APP_PACKAGE_FIELD) as? String
+            }
+        }
 }

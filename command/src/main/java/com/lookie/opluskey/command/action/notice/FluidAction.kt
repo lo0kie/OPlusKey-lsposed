@@ -12,11 +12,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import com.lookie.opluskey.command.CommandFailure
+import com.lookie.opluskey.command.platform.AppCloneCatalog
+import com.lookie.opluskey.command.platform.cloneLabel
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
+import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.HostApp
@@ -378,9 +381,9 @@ fun actionNoticeReading(
                     appTargetLabel(app, window = a.window, own)
                 }
 
-                //  结束应用（`proc:stop:`）：目标直接就是包名（没有 `/界面`、也没有分身前缀）
+                //  结束应用（`proc:stop:`）：目标保留用户前缀，提示里也要能分清主应用与分身。
                 is Action.Process -> {
-                    hostAppName(context, a.pkg, appNames)
+                    hostAppName(context, a.identity.key, appNames)
                 }
 
                 //  结束**前台**应用：配置里没有包名可念，念动作名本身 ——
@@ -408,12 +411,20 @@ private fun hostAppName(
     context: Context?,
     target: String,
     appNames: Map<String, String>,
-): String =
-    resolveAppName(
+): String {
+    val identity = AppIdentity.of(target)
+    val system = pmLabel(context, identity.pkg)
+    if (system != null) {
+        if (identity.userId == 0) return system
+        val slot = context?.let { AppCloneCatalog.slotOf(it, identity.userId) } ?: AppCloneCatalog.UNKNOWN_SLOT
+        return cloneLabel(system, slot, identity.userId)
+    }
+    return resolveAppName(
         target = target,
-        fromSystem = { pkg -> pmLabel(context, pkg) },
+        fromSystem = { null },
         fromSaved = { id -> appNames[id] },
     )
+}
 
 /**
  * 包名 → 应用名；**查不到给 `null`**。

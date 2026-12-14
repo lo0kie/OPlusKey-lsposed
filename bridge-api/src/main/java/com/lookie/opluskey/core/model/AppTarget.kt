@@ -145,6 +145,27 @@ object AppTarget {
 }
 
 /**
+ * 一个应用在**用户维度上的完整身份** —— 包名 + Android 用户。
+ *
+ *  主用户与分身可以是同一个包名，所以凡是比较「是不是同一个应用」、查找它名下的任务、
+ *  按用户查询包信息，都必须带这一位，不能只传包名。目标字符串仍由 [AppTarget] 负责解析，
+ *  这里只承载解析后的两个字段；[key] 是它对应的稳定写法（主用户不带前缀，分身带 `999@`）。
+ */
+data class AppIdentity(
+    val pkg: String,
+    val userId: Int = 0,
+) {
+    /** 目标写法：主用户是裸包名，分身是 `userId@包名`。 */
+    val key: String
+        get() = AppTarget.format(pkg, userId)
+
+    companion object {
+        /** 从 `包名` / `999@包名` / `999@包名/Activity` 中取包名与用户。 */
+        fun of(target: String): AppIdentity = AppIdentity(AppTarget.pkg(target), AppTarget.userId(target))
+    }
+}
+
+/**
  * 全是 ASCII `0-9` 且非空 —— 与 `toIntOrNull()` 同一套口径。
  *
  *  别用 `Char.isDigit()`：它认 Unicode 的十进制数字（全角 `０-９`、阿拉伯-印度数字等），

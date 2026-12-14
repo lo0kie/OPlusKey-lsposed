@@ -57,13 +57,21 @@ import kotlinx.coroutines.withContext
 internal fun SettingsPage.querySmallWindowSupport(
     pkg: String,
     userId: Int,
-): Boolean? =
-    MiniWindowSupport.isSupported(
+): Boolean? {
+    val entry =
+        if (userId == 0) {
+            AppEntry.resolve(context.packageManager, pkg)
+        } else {
+            AppEntry.resolveAsUser(pkg, userId)
+        }
+    return MiniWindowSupport.isSupported(
         pkg,
-        AppEntry.resolve(context.packageManager, pkg)?.component?.className,
-        //  分身那一份要问那个用户：框架按 (包, userId) 判，传 0 会拿到主用户的结论。
+        entry?.component?.className,
+        //  分身那一份要问那个用户：框架按 (包, userId) 判，传 0 会拿到主用户的结论；
+        //  活动入口也从同一用户解析，避免用户级组件状态不同时拿主用户那份。
         userId,
     )
+}
 
 /** Xposed 模块自带的模块设置入口 category —— 「选择应用」页认模块的判据。 */
 internal const val XPOSED_MODULE_SETTINGS_CATEGORY = "de.robv.android.xposed.category.MODULE_SETTINGS"
@@ -213,7 +221,8 @@ private fun labeledCount(
  * 不再有「先点选、再按确认」的中间态：点一行就是往下一级走，选完在那一页就写下去。
  * 行尾恒是右箭头（画的是「点进去还有下一级」）；哪一行是**当前绑定**由内框 + 标题上色说。
  *
- * **例外是给「前台应用」条件挑的那一趟**（[AppPickerState.branchTarget]）：那一支只存包名，
+ * **例外是给「前台应用」条件挑的那一趟**（[AppPickerState.branchTarget]）：那一支只存应用身份
+ * （主用户裸包名、分身带用户前缀），
  * 没有「里面哪个界面」这回事。所以那一趟**点一行就是选中它**（那一行亮起内框、标题转主题色），
  * 右下角那颗确认键才把选择交出去；顶栏那颗「以小窗口打开」也不出现（那一趟不读 `window:`）。
  *

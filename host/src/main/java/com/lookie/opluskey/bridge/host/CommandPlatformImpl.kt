@@ -75,9 +75,12 @@ class CommandPlatformImpl(
 
     override fun isStopForbidden(pkg: String): Boolean = ProcessBridge.isForbidden(pkg)
 
-    override fun stopPackage(pkg: String): Boolean {
+    override fun stopPackage(
+        pkg: String,
+        userId: Int,
+    ): Boolean {
         val ctx = context() ?: return false.also { log("stop:$pkg") }
-        return ProcessBridge.send(ctx, pkg)
+        return ProcessBridge.send(ctx, pkg, userId)
     }
 
     override fun injectKey(keyCode: Int): Boolean {
