@@ -22,17 +22,18 @@ from pathlib import Path
 import _common as c
 
 XPOSED = 'META-INF/xposed/'
-HOSTAPP = 'core/src/main/java/com/lookie/opluskey/core/model/HostApp.kt'
-MODULE_INFO = 'core/src/main/java/com/lookie/opluskey/core/ModuleInfo.kt'
+HOSTAPP = 'contract/src/main/java/com/lookie/opluskey/core/model/HostApp.kt'
+MODULE_INFO = 'contract/src/main/java/com/lookie/opluskey/core/ModuleInfo.kt'
 BUILD_GRADLE = 'app/build.gradle.kts'
 KEY_MODULE = 'app/src/main/java/com/lookie/opluskey/KeyModule.kt'
-STRINGS_KT = 'core/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt'
+STRINGS_KT = 'bridge-api/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt'
 ZH = 'app/src/main/assets/locales/zh-CN.json'
 EN = 'app/src/main/assets/locales/en.json'
 
 # 注入侧不得引用的那几族：Compose / COUI / 图标库 / 界面层。
-# 判据是「这个类会不会在 system_server 里被执行」：`inject/` 是注入侧本体，`core/` 与
-# `bridge/`（不含 `bridge/host/`）是它依赖的共享层，同样在注入目标进程里执行，所以一并拦。
+# 判据是「这个类会不会在 system_server 里被执行」：`inject/` 是注入侧本体，
+# `bridge-api/`（不含 `bridge/host/`）、`contract/`、`domain/`、`wire/` 是它的编译期共享层，
+# 同样在注入目标进程里执行，所以一并拦。
 INJECTION_IMPORT = re.compile(
     r'^import (androidx|io\.github\.suqi8|io\.github\.lyxnx|com\.composables'
     r'|com\.lookie\.opluskey\.ui\b|com\.lookie\.opluskey\.ui\.)'
@@ -42,16 +43,18 @@ INJECTION_IMPORT = re.compile(
 KEY_MODULE_IMPORT = re.compile(r'^import (androidx|io\.github\.suqi8|io\.github\.lyxnx|com\.composables)')
 
 INJECTION_DIRS = [
-    'app/src/main/java/com/lookie/opluskey/inject',
-    'app/src/main/java/com/lookie/opluskey/bridge',
-    'core/src/main/java/com/lookie/opluskey',
-    'core/src/debug/java/com/lookie/opluskey',
-    'core/src/releaseLog/java/com/lookie/opluskey',
-    'core/src/release/java/com/lookie/opluskey',
+    'inject/src/main/java/com/lookie/opluskey',
+    'bridge-api/src/main/java/com/lookie/opluskey',
+    'bridge-api/src/debug/java/com/lookie/opluskey',
+    'bridge-api/src/release/java/com/lookie/opluskey',
+    'bridge-api/src/releaseLog/java/com/lookie/opluskey',
+    'contract/src/main/java/com/lookie/opluskey',
+    'domain/src/main/java/com/lookie/opluskey',
+    'wire/src/main/java/com/lookie/opluskey',
 ]
 # 只排除 `bridge/host/` 这一条路径：按目录名排除（`--exclude-dir=host`）会把将来任何同名目录
 # （例如 `core/.../host/`）一起静默漏掉 —— 那些目录仍在注入侧执行。
-BRIDGE_HOST = 'app/src/main/java/com/lookie/opluskey/bridge/host'
+BRIDGE_HOST = 'host/src/main/java/com/lookie/opluskey/bridge/host'
 
 
 def disp(path):

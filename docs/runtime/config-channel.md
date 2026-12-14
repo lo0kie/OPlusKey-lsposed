@@ -23,7 +23,7 @@
 - **注入侧（system_server）读不到那份文件**（EACCES），它只信宿主广播过来的完整配置（`core/wire/ConfigBroadcast` →
   `inject/ConfigChannel`），启动 / 解锁 / 写盘时各发一次。
 - 系统「设置 → 快捷键」的 provider（`content://uri.gesturemanagerprovider/action_button`）只是**只读诊断项**
-  （`bridge/host/SystemActionButtonConfig`，在宿主进程里读），不参与配置链路。两条纪律：
+  （`command/src/main/java/com/lookie/opluskey/command/platform/BuiltInMessenger.kt:192`，在宿主进程里读），不参与配置链路。两条纪律：
   **列名一律先读 Cursor 拿**（随 ROM 版本变过，不许硬编码）；**只能在宿主进程里调** ——
   注入侧用它必 NPE（见 `../device/lsposed.md` 六之五）。写接口**已删**（零调用方），真要用的时候直接
   `ContentResolver.update/insert` 三行就够；不要再往回加绕开 `ContentResolver` 的重反射。
@@ -59,7 +59,7 @@ system_server 这一侧实测能连（`../device/lsposed.md` 四十一）。
 | 按字符串名反射找类（`Reflect.findClass`）                                       | `import androidx.*` / Compose / COUI（判据是「这个类会不会在 system_server 里被执行」） |
 | `core/`（model/log/reflect/wire）+ `KeyModule`（只依赖公开 API）                | `inject/` 下引用 `androidx.*` / COUI，或引用 `core/config` / `host/` / `ui/`            |
 | 候选类名只写在 `bridge/Framework.kt` 的候选表里                                 | 在 `inject/KeyHooks.kt` 里就地写类名字符串                                              |
-| 系统配置只经 `bridge/host/SystemActionButtonConfig.kt`                          | 在别处自己拼 `content://` 或硬编码列名                                                  |
+| 系统配置只经 `command/src/main/java/com/lookie/opluskey/command/platform/BuiltInMessenger.kt:192` | 在别处自己拼 `content://` 或硬编码列名                                                  |
 
 framework 私有类**一律按字符串名解析**：它们会被 ROM 改名，写死引用等于「换一个 ROM 版本就 `NoClassDefFoundError`
 → 开机循环」。 `StrategyActionButtonKeyLaunchApp` 就是这一类 —— 它在 `com.android.server.policy` 与
@@ -99,5 +99,6 @@ framework 私有类**一律按字符串名解析**：它们会被 ROM 改名，�
 - 每个 Hook 单独装，装不上只记日志（`XLog.guard` / `hookGuarded`），不影响其他 Hook；
 - 候选接管点**一个都找不到**（ROM 改了类名）→ 模块完全不生效，但系统照常；
 - 找到了策略类但方法签名对不上（ColorOS 版本差异）→ 退到下一层候选，三层全落空才放弃；
-- 配置读不到 → 退回「侧键不接管」；
+- 宿主读不到配置 → 广播默认配置（总闸关），注入侧按「侧键不接管」处理；
+- 注入侧还没收到第一条配置广播 → 按「接管」处理（首次按键引导，见 `inject/ConfigChannel.takeOver`），收到后立即按总闸生效；
 - 每个动作执行失败 → 只记日志，不影响这次按键的其他环节。

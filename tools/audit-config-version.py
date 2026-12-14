@@ -28,8 +28,8 @@ import os
 import re
 import sys
 
-DTO = 'core/src/main/java/com/lookie/opluskey/core/config/ConfigDto.kt'
-CODEC = 'core/src/main/java/com/lookie/opluskey/core/config/ConfigCodec.kt'
+DTO = 'config/src/main/java/com/lookie/opluskey/core/config/ConfigDto.kt'
+CODEC = 'config/src/main/java/com/lookie/opluskey/core/config/ConfigCodec.kt'
 BASELINE = 'tools/config-shape.txt'
 
 # `data class Xxx(` —— 名字后面紧跟括号（允许换行与修饰符）

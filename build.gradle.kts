@@ -103,14 +103,41 @@ tasks.register("gate") {
         ":command:spotlessCheck",
         ":command:detekt",
         ":command:lintDebug",
-        // 单测（只有 `:core` 有：那一层是纯函数最集中的地方）。放进 `gate` 而不是单列一条口令，
-        // 是因为「提交前必过」这套判据只有一份 —— 另起一条口令，它迟早没人在跑。
+        ":contract:spotlessCheck",
+        ":contract:detekt",
+        ":contract:test",
+        ":domain:spotlessCheck",
+        ":domain:detekt",
+        ":domain:test",
+        ":config:spotlessCheck",
+        ":config:detekt",
+        ":config:lintDebug",
+        ":config:testDebugUnitTest",
+        ":wire:spotlessCheck",
+        ":wire:detekt",
+        ":wire:lintDebug",
+        ":designsystem:spotlessCheck",
+        ":designsystem:detekt",
+        ":designsystem:lintDebug",
+        ":ui:spotlessCheck",
+        ":ui:detekt",
+        ":ui:lintDebug",
+        ":inject:spotlessCheck",
+        ":inject:detekt",
+        ":inject:lintDebug",
+        ":host:spotlessCheck",
+        ":host:detekt",
+        ":host:lintDebug",
+        ":bridge-api:spotlessCheck",
+        ":bridge-api:detekt",
+        ":bridge-api:lintDebug",
+        // 单测集中在纯函数层；放进 `gate` 而不是另起口令，避免某一道闸长期没人跑。
         ":core:testDebugUnitTest",
     )
 }
 
 /**
- * 两个模块共用的全部构建期约束 —— 一处定义，两个模块都从这里拿。
+ * 全仓库共用的全部构建期约束 —— 一处定义，所有模块都从这里拿。
  *
  *  ## 为什么收在这里
  *
@@ -176,7 +203,7 @@ subprojects {
 
     // 静态检查：detekt。规则文件与基线都放在仓库根的 `config/detekt/`（detekt 的惯例位置）。
     //
-    //  基线是**两个模块共用一份**：`config/detekt/baseline.xml` 里每条都带文件与签名，
+    //  基线是全仓库共用一份：`config/detekt/baseline.xml` 里每条都带文件与签名，
     //  detekt 按「本模块扫到的文件」去匹配，匹配不上就静默忽略 —— 所以共用一份不会互相污染。
     plugins.withId("io.gitlab.arturbosch.detekt") {
         extensions.configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {

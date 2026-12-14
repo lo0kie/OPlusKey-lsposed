@@ -1,5 +1,6 @@
 package com.lookie.opluskey
 
+import com.lookie.opluskey.bridge.host.CommandPlatformImpl
 import com.lookie.opluskey.core.DEBUG_PROBE
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
@@ -86,7 +87,9 @@ class KeyModule : XposedModule() {
 
                 // 设置页进程崩了只死一个页面，但同样不把异常抛回宿主，最坏是页面回到系统原版。
                 XLog.guard("安装设置页 Hook") {
-                    SettingsPageHooks.install(this, param.classLoader)
+                    SettingsPageHooks.install(this, param.classLoader) { context ->
+                        CommandPlatformImpl { context.applicationContext }
+                    }
                 }
             }
 

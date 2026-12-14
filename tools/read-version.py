@@ -15,7 +15,7 @@ import re
 
 import _common as c
 
-MODULE_INFO = 'core/src/main/java/com/lookie/opluskey/core/ModuleInfo.kt'
+MODULE_INFO = 'contract/src/main/java/com/lookie/opluskey/core/ModuleInfo.kt'
 BUILD_GRADLE = 'app/build.gradle.kts'
 
 

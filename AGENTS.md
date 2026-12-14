@@ -7,11 +7,12 @@
 > `docs/device/`**（实现必须对齐它，它说冲突时回头修代码）、**用户可见的说明在 `README.md`**、**实现原理在
 > `docs/runtime/`**、**分包与依赖契约在 `docs/architecture/structure.md`**、**交付流程在 `docs/process/`**。
 >
-> 本项目是**三个 Gradle 模块、无测试工程**：`:app`（界面 / 宿主侧 / 注入侧）、`:core`（两进程共用的那一层）与
-> `:command`（命令能力层：命令文本 → 落地，只依赖 `:core`）。
-> `:core` 的 classpath 里没有 `:app` —— 于是「共用层不许引界面层」是**编译期**约束，不再只靠 CI 事后扫。
-> `:command` 同理：它的 classpath 里没有 `:app` 与 `bridge/`，所以「命令能力不许认识本模块的自有通道」也是编译期约束，
-> 那几样只经 `CommandPlatform` 端口进来（实现在 `app/…/bridge/host/CommandPlatformImpl.kt`）。
+> 本项目是**按进程与职责拆分的 12 个 Gradle 模块**：`:contract`（纯 JVM 契约）、`:domain`（纯 JVM 判定）、
+> `:config`（配置持久化）、`:wire`（跨进程线格式）、`:command`（命令能力）、`:bridge-api`（共享 Android 事实层与平台桥）、
+> `:inject`（system_server 注入侧）、`:host`（宿主执行侧）、`:ui`（设置页覆盖层）、`:designsystem`（设计组件）、
+> `:app`（组合根 / 清单 / 入口）与迁移期 façade `:core`。模块间的唯一契约与依赖方向见
+> `docs/architecture/structure.md`；非法依赖由 Gradle classpath 直接拒绝，不靠 CI 事后扫。
+> 单测集中在 `:contract` / `:domain` / `:config` 等纯逻辑层，Hook、反射与注入链仍必须真机验证。
 > 由另一套「无 `rules/` 派生链」的结构移植而来 —— **不引入 `rules/` 目录与派生链，改准则直接改本文件**。
 > 全文一次注入；若上下文中未见本文件全文，动手前先 Read 本文件。
 >
@@ -107,7 +108,7 @@
     - **按 kind 精确匹配方法名**，不许用模糊 / 包含式匹配（会抓错同族方法，把放行路径也接管掉）；
     - 认领按键一律走 `KeyId` 提供的判定函数，不得在 Hook 里就地比数值。
     - **真机已确认的类名、方法签名、URI 见 `docs/device/` —— 改 Hook 面前先读它，不要再靠猜。**
-8. **系统侧配置的读写只有一处出口**（`bridge/host/SystemActionButtonConfig.kt`），三条不可违反：
+8. **系统侧配置的读写只有一处出口**（`command/src/main/java/com/lookie/opluskey/command/platform/BuiltInMessenger.kt:192`），三条不可违反：
    **列名不许硬编码**（随 ROM 版本变过，一律先读 Cursor 拿列名）；**只能在宿主进程里调**；
    **它是只读的诊断项** —— 读不到不影响任何功能，写接口已删，不要再往回加。
    为什么、以及别处踩过的坑见 `docs/device/storage.md` 三（配置存储：那个 ContentProvider 的权限）与 `docs/device/lsposed.md` 六之六（`/data/adb` 对 system_server 不可读）。
@@ -178,22 +179,21 @@
 - **「任务完成」不等于「可以提交」**：本节判的是**活干完没有**；要不要 `git commit` 只看用户当轮怎么说 ——
   没让提交就**不许**顺手提交（1.2 是提交前的门槛，不是「通过了就提交」的许可）。
   任务涉及**出包**时，构建与产物检查照 1.2 执行 —— 那是交付物的一部分，与提不提交无关。
-- **本项目没有测试工程**（无 `app/src/test`）：**编译通过不等于功能验证**。凡改到 Hook 点 / 反射调用 /
-  注入侧逻辑，回复里必须标注「待真机验证」，不得凭静态分析宣称已验证。
+- **单测只覆盖纯逻辑层**（`contract` / `domain` / `config` 等）：**编译通过不等于功能验证**。凡改到 Hook 点 /
+  反射调用 / 注入侧逻辑，回复里必须标注「待真机验证」，不得凭静态分析宣称已验证。
 - **开发过程中不过闸**：`gate`（格式 / 静态检查 / Lint）与全量检查只在**要提交**那一步跑（见 1.2）。
   改一轮跑一遍闸，时间全花在与本次需求无关的存量告警上；开发中只要「改完能编过」。
 - **这一节只管「跑什么、算不算过」**；「同一个假设能试几轮、什么时候停」在 第二部分。
 
 **1.2 提交前（要入库 = 必须绿灯，与 1.1 的档位无关）**
 
-- `./gradlew gate` 全过（= `spotlessCheck detekt lintDebug testDebugUnitTest`，三个模块一起算）—— 四道闸各管一件事：**格式**、**静态检查**、**Android
-  Lint**、**纯函数的行为判据**（单测只在 `:core`）。代码写完先跑 `./gradlew spotlessApply` 把格式交给工具，别手工对齐空格。规则文件位置与历史存量的抑制方式见
+- `./gradlew gate` 全过（12 个模块一起算）—— 四道闸各管一件事：**格式**、**静态检查**、**Android
+  Lint**、**纯函数的行为判据**（`contract` / `domain` / `config` 的单测）。代码写完先跑 `./gradlew spotlessApply` 把格式交给工具，别手工对齐空格。规则文件位置与历史存量的抑制方式见
   `docs/process/pre-commit.md` 的「提交前检查」。
     - **`gate` 与打包是两条口令，别拼在一起**：`assemble*` 会带 R8（release 那一遍），
       在内存吃紧的机器上那是这几道闸本身的好几倍时间。改代码时只跑 `gate`，真要出包时才 `assemble<X>`。
     - **新代码不许再往基线里加条目** —— 加了要在提交信息里说明为什么。反过来，拆得动的存量要顺手**减**条目，别只挪签名。
-- **改了 `dependencies { }` 必须重锁**：`./gradlew :app:dependencies :core:dependencies :command:dependencies --write-locks`，把
-  三份锁文件的 diff 一起提交。忘了锁的那次**本地照样编得过**（Gradle 对没进锁文件的配置是宽松的），
+- **改了 `dependencies { }` 必须重锁**：以 `tools/relock.py` 的模块清单为准，把对应模块锁文件的 diff 一起提交。忘了锁的那次**本地照样编得过**（Gradle 对没进锁文件的配置是宽松的），
   CI 的「校验依赖锁定」那一步会重写一遍再比对，红灯在那里。
     - **校验元数据是同一件事的另一半**：`gradle/verification-metadata.xml` 逐文件记 sha256，新版本一进来
       就缺条目，CI 在**第一条**就红在「Dependency verification failed」上 —— 那时报错长在插件解析处，

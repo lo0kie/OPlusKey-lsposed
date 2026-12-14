@@ -135,7 +135,7 @@ OCR 扫描 ocrscanner         控制中心 control_center
 | 备用候选      | 服务那层的 `expandSettingsPanel(...)`（AOSP 在那里有 `enforceExpandStatusBar()`）—— **本次没用上**，留着当兜底；两条都落空时代码会把带 `Expand` / `Panel` 的方法名打进日志                                              |
 | 通知中心      | 同服务上的 **`IStatusBarService.togglePanel()`**（0 参，展开 / 收起），两条动作共用一条跨进程通道                                                                                                                       |
 
-代码在 `bridge/StatusBarBridge.expandControlCenterLocal`；⚠️ 注入侧 ⇒ 改它要整机重启。
+代码在 `bridge/inject/StatusBarHandler.expandControlCenterLocal`；⚠️ 注入侧 ⇒ 改它要整机重启。
 
 ## 七、由此确定的实现方案
 
@@ -546,3 +546,78 @@ ActionButtonKeyService.e()V
 **不要**把这条当成「`what=1` 是框架的场景派发」：框架那份 `oplus-services.jar` 里**没有**
 `Messenger->send` 的调用点，`what=1` 只有本服务的 `onStartCommand`（以及 `what=2 → c(0)`）会产生。
 `host/PressTrace` 那套「认领了才吞」照旧留着 —— 它管的是另一件事（停用的键那次原生派发该不该放行）。
+
+## 四十一、游戏输入旁路会先截走原生组合的第二颗键（用户日志，2026-12-14，PYB110 / ColorOS 17.0.3）
+
+同一份日志里，正常路径与失败路径的差别落在第二颗键是否到达侧键策略层：
+
+```text
+正常：
+Power  DOWN → StrategyActionButtonKeyLaunchApp
+Vol dn DOWN → StrategyActionButtonKeyLaunchApp → 组合判定成立
+KeyGestureController → ChordGuard 吞掉 ROM 截图
+
+失败：
+Power  DOWN → StrategyActionButtonKeyLaunchApp
+InputDispatcher: setInputByPass isGameMode=1 pid=... mode=1
+Vol dn DOWN → PhoneWindowManagerExtImpl → KeyGestureController
+KeyGestureController → ChordGuard 吞掉 ROM 截图
+StrategyActionButtonKeyLaunchApp 没收到 Vol dn
+Power  UP   → 模块按 Power 单击执行 keyevent:26 → goToSleep
+```
+
+因此失败时没有两份截图动作同时争抢：ROM 的原生组合判定已经被 `ChordGuard` 吞掉，真正导致
+熄屏的是模块自己的组合状态机只收到了 Power 和它的抬手，凑不成组合后按 Power 单击重放。
+游戏模式的 `setInputByPass` 使音量键绕过策略层，而 Telegram 等普通前台路径没有这道旁路，
+这正是同一按法只在部分全屏游戏里失败的原因。
+
+修法在输入层接管点：`ChordGuard` 确认「电源 + 音量」都归模块管后，先通知
+`SideKeyInterceptor.onInputLayerChord`；只有真实 Power DOWN 已到策略层、另一颗音量键没到时，
+才补记音量成员。输入层在 Power 抬手和单按音量时也会带着整组候选码调用，所以不能反向补
+Power，否则单按音量会凭空变成 Power 单击或长按。补记另用物理按下代号过滤输入层重载；正常
+路径两颗都到齐时不补，保持原判定。
+
+## 四十二、游戏音量条在观察者之前就截走了音量键（用户日志，2026-12-14，PLK110 / ColorOS 17.0.0）
+
+进入游戏后，日志里能看到音量条自己的拦截器先于模块的观察者 Hook 生效：
+
+```text
+InputDispatcher: setInputByPass isGameMode=1 pid=... mode=1
+KEYLOG_OplusKeyEventUtil: registerKeyEventInterceptor, interceptorFingerPrint: GameVolumeUi, configs: {24=0, 25=0}
+KEYLOG_OplusKeyEventUtil: intercept KeyEvent, fingerPrint: GameVolumeUi ...
+```
+
+`OplusKeyEventUtil#needIntercept(KeyEvent)` 先调用 `interceptKeyEvent`；`GameVolumeUi`
+返回 true 后直接结束，后面的 `onKeyEvent` 观察者派发根本不会发生。因此只挂
+`OplusKeyEventUtil#onKeyEvent` / `OnKeyEventObserver#onKeyEvent` 时，游戏里的音量加 / 减
+既不会进入策略层，也不会进入模块的组合状态机，`侧键 + 音量减` 等组合自然识别不出来。
+
+修法是在 `needIntercept` 上再挂一层：先让 ROM 原逻辑执行，返回值 true 才说明这次事件已被
+上游吞掉；此时把同一颗**物理** KeyEvent 交给 `SideKeyInterceptor.onInputLayerKey` 补进组合
+判定。返回值 false 时原样放行，仍由策略层处理，避免正常路径把同一颗键喂两遍。
+
+## 四十三、`needIntercept` 会被 ART 内联，补交要挂到真正的拦截器派发上（用户日志，2026-12-14，PLK110 / ColorOS 17.0.0）
+
+按第四十二节挂上 `needIntercept` 后，启动日志显示 Hook 已安装，但游戏里的失败段仍然只有
+ROM 自己的拦截行，没有模块的补交行：
+
+```text
+18:11:56.435 已 Hook 按键拦截器派发：com.android.server.am.OplusKeyEventUtil#needIntercept
+18:12:34.967 KEYLOG_OplusKeyEventUtil: intercept KeyEvent, fingerPrint: GameVolumeUi ...
+              （没有「按键拦截器旁路」）
+```
+
+同一轮里侧键 `780` 的 `OplusKeyEventUtil#onKeyEvent` 观察者 Hook 正常命中，说明类加载器与
+方法本身都没有问题。差别在方法大小：`needIntercept` 只有 `interceptKeyEvent` / `onKeyEvent`
+两句调用，ART 会把它内联进调用方，入口 Hook 于是可能一次都不触发；而 `onKeyEvent` 有同步块
+与观察者循环，不会被内联。
+
+修法是把补交挂到真正执行拦截的两层：
+
+- `OplusKeyEventUtil#interceptKeyEvent`：遍历所有拦截器，任意一个返回 true 就补交；
+- `OplusKeyEventUtil$OnKeyEventInterceptor#onKeyEvent`：逐条拦截器的实际回调，作为最后一层兜底。
+
+三层候选（含 `needIntercept`）看到的是同一次 `KeyEvent`，补交口按 `eventTime` / `downTime`
+去重，只允许喂给组合状态机一次。判据行仍是「按键拦截器旁路：音量键归模块管 ⇒ 补交组合判定」；
+若入口进了但事件未被认领，会另有一行「音量键未被模块认领 ⇒ 放行」，用来区分「Hook 没触发」
+与「配置没认领」。

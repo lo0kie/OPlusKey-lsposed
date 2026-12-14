@@ -8,6 +8,38 @@
 >
 > 是**重构前**的包名 —— 「三」的映射表左列就是它们，右列是重构后的位置，也就是今天的结构。
 
+## 零、当前模块契约（2026-12-10）
+
+> 本节是**当前结构的唯一口径**。下文「一」「二」「三」保留重构过程的包级历史，
+> 其中的 `core/*` 路径只用于解释当时为什么这样拆；今天以本节和 12 个模块的
+> `build.gradle.kts` 为准。
+
+| 模块 | 类型 | 职责 | 直接依赖 |
+| --- | --- | --- | --- |
+| `:contract` | 纯 JVM | 跨进程都必须认识的事实：模型、token、配置 schema、动作 / 条件 / 手势定义 | 无项目依赖 |
+| `:domain` | 纯 JVM | 可单测的纯判定逻辑：判定算术、归属判据 | `:contract` |
+| `:wire` | Android library | 跨进程线格式与广播字段 | `:contract` |
+| `:bridge-api` | Android library | 注入 / 宿主共用的 Android 事实层与平台桥：日志、反射、ROM 事实、模型运行时、桥协议 | `:contract` / `:domain` / `:wire` |
+| `:config` | Android library | 配置落盘、迁移、注册表与缓存 | `:bridge-api` |
+| `:command` | Android library | 命令文本到落地的执行能力；宿主能力只经端口 | `:core` |
+| `:core` | Android library | 迁移期 façade 与封存 / 更新检查；不再接收新业务 | `:contract` / `:domain` / `:config` / `:wire` |
+| `:inject` | Android library | system_server 注入侧：按键拦截、手势判定、配置广播消费 | `:contract` / `:domain` / `:bridge-api` |
+| `:host` | Android library | 宿主主进程：手势接收、场景状态机与命令执行接入 | `:core` / `:command` / `:bridge-api` |
+| `:ui` | Android library | 宿主设置页覆盖层与配置编辑 | `:designsystem` / `:core` / `:command` / `:bridge-api` |
+| `:designsystem` | Android library | 主题、颜色、字号与纯设计组件 | 无项目依赖 |
+| `:app` | application | Manifest、资源、跳板入口与组合根 | 上层 7 个运行模块 |
+
+**硬边界**
+
+- `:contract` / `:domain` 保持纯 JVM，`android.*` import 必须为 0；需要 Android 的共用事实放
+  `:bridge-api`，不要往这两个模块塞。
+- `:inject` 的 classpath 里没有 `:config`，因此持久化 API 在编译期不可见；也不得依赖
+  `:core` / `:ui` / `:host` / `:command`。
+- `:config` 只做持久化；模型、日志、反射、ROM 事实与线格式不再以它为归属。
+- `:bridge-api` 只收「两侧都必须认识、且确实在 Android 进程里执行」的共用事实与协议；
+  不反向依赖任何进程层模块。
+- `:core` 是迁移期 façade，不是长期业务层；新代码不得再往 `:core` 增加领域实现。
+
 ## 一、现状与问题
 
 > 本节是**重构前**的代码快照（当时的包名与文件数），不是今天的结构；今天的包契约见「二」「三」与
@@ -95,9 +127,9 @@
   里也加了 `:command`。
 
 四条硬规矩：- **`core/` 不依赖任何上层**（它不认识进程、不认识界面）；
-- **`inject/` 只准依赖 `core/model`、`core/rom`、`core/present`、`core/log`、`core/reflect`、`core/wire`、
-  `core/judge`、`core/intercept`**，
-  \*\*不准碰 `core/config`**（落盘那包）—— 这样「注入侧读不到配置文件」在**编译期\*\*就成立。
+- **`inject/` 只依赖 `:contract` / `:domain` / `:bridge-api`**，不得依赖 `:core` / `:config` / `:ui` /
+  `:host` / `:command` —— 这样「注入侧读不到配置文件」在**编译期**就成立，而不是靠 grep 兜底。
+  `core/model`、`core/log`、`core/rom`、`core/reflect` 等共享 Android 事实现在归 `:bridge-api`。
   `core/present` 只装「id / 字典键 / 字形名」这类展示层数据，**不碰界面库**（红线 1 的判据是
   「会不会在 system_server 里被执行」，而注入侧确实要认那些 token 与名字，所以它在允许之列）；
   `core/judge` / `core/intercept` 同理：它们是**纯判据**（只吃数字与模型数据，不读配置、不碰状态、
@@ -261,10 +293,9 @@ com.lookie.opluskey
 3. **键码只定义在 `KeyId` 一处**（一、5）：迁到 `core/model/KeyId.kt` 后仍是唯一处， `inject/` 与 `host/` 都从那里取。
 4. **Hook 面候选表只在 `Framework.kt`**（一、7）：随 `bridge/Framework.kt` 一起走
    （⚠️ 本文写的是 `inject/Framework.kt` —— 那是当时的位置，这一批后来又迁到了 `bridge/`，见 `decoupling.md` 动作 1）。
-5. **系统侧配置读写只有一个出口**（一、8）：`SystemActionButtonConfig.kt` 现在在 `bridge/`
-   （⚠️ 同上，本文写的是 `inject/system/`），且仍然**只在宿主进程**调 —— 注意它放在 `bridge/`
-   里是因为它是「系统侧配置」的读取器、由注入侧代码定义，但**调用点必须仍在宿主侧**；若发现调用点跑到注入侧
-   内部，说明原结构本来就错了，要单独记一笔。
+5. **系统侧配置读写只有一个出口**（一、8）：`SystemActionButtonConfig` 现在在
+   `command/src/main/java/com/lookie/opluskey/command/platform/BuiltInMessenger.kt:192`，且仍然**只在宿主进程**调。
+   若发现调用点跑到注入侧内部，说明结构退化了，要单独记一笔。
 6. **零界面入口**（一、6）：`AndroidManifest.xml` 不动，`ui/` 只是包名变化。
 7. **作用域声明**（一、9）与 `scope.list` 不动。
 8. **`page/`

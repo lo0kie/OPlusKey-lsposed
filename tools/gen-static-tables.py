@@ -5,7 +5,7 @@ r"""静态表生成器 —— `Strings.kt` 这一张**生成物**。
 
 | 生成物 | 源 | 加一条时要改哪里 |
 | --- | --- | --- |
-| `core/i18n/Strings.kt` | `app/src/main/assets/locales/zh-CN.json` 的键集合 | 两份字典各加一行 |
+| `bridge-api/core/i18n/Strings.kt` | `app/src/main/assets/locales/zh-CN.json` 的键集合 | 两份字典各加一行 |
 
 `Strings` 是**键名常量**：`zh-CN.json` 里有一个键，这里就有一条 `const val`。改动之前这两份
 靠 `tools/check-i18n-keys.py` 事后对账 —— 删一条文案要记得同时删常量与两份字典（本项目就在
@@ -53,7 +53,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-STRINGS = REPO / "core/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt"
+STRINGS = REPO / "bridge-api/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt"
 ZH = REPO / "app/src/main/assets/locales/zh-CN.json"
 EN = REPO / "app/src/main/assets/locales/en.json"
 

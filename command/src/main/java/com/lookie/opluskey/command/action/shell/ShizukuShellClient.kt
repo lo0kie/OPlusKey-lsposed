@@ -355,8 +355,7 @@ internal object ShizukuShellClient {
                 }
             }
         if (!bind(ctx, connection, "授权请求")) {
-            done.set(true)
-            onResult(ShizukuExec.GrantResult.FAILED)
+            settle(ShizukuExec.GrantResult.FAILED)
             return
         }
         main.postDelayed({ settle(ShizukuExec.GrantResult.FAILED) }, GRANT_TIMEOUT_MS)

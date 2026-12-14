@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_ROOT = REPO / "app/src/main/java/com/lookie/opluskey/ui"
+DEFAULT_ROOT = REPO / "ui/src/main/java/com/lookie/opluskey/ui"
 
 # 取字典的两个口 —— 只认这两个，`I18n.isChinese` 这类判定不算（它不出字符串）。
 I18N_READ = re.compile(r"\bI18n\.(get|format)\s*\(")

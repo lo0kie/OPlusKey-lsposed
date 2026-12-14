@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import com.lookie.opluskey.command.action.shell.SHELL_MAX_CONCURRENT
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
@@ -15,6 +16,7 @@ import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KsuCompat
 import com.lookie.opluskey.core.wire.ModuleWire
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class CustomCommandRunner(
     /**
@@ -27,8 +29,8 @@ internal class CustomCommandRunner(
      *  第四参 = **跑完之后要不要用实际输出代替命令名**（`Command.showOutput`）：只有单条命令读
      *  它自己那一位；多条命令的每一步都传假（步骤没有各自的开关）。
      *
-     *  第五参 = **跑完之后**回调一次（不论成败、也不论「根本没跑」）—— 只在有步骤间隔的多条命令里
-     *  给：那时下一步要**等这一步真的结束**才排（见 [runSteps]）。`null` = 不用回执。
+     *  第五参 = **跑完之后**回调一次（不论成败、也不论「根本没跑」）—— 顺序模式在需要等回执时给，
+     *  并行模式每一颗 shell 步骤都给（见 [runSteps] / [runParallelSteps]）。`null` = 不用回执。
      */
     private val execShell: (String, Boolean, Boolean, Boolean, (() -> Unit)?) -> Unit,
     /** 派发一个非 shell 的内置动作。 */
@@ -138,8 +140,14 @@ internal class CustomCommandRunner(
             //  （root / Shizuku）跟着被引用那条命令一起带过来**，续步 / 间隔 / 合并那套逻辑不用动。
             //  **放在 try 里**：展开要读命令库，抛出去的话占位就还不回来了（所有命令链会一起锁死）。
             val steps = expandStepRefs(cmd, onFailure)
-            XLog.w("自定义命令「$name」（多条）共 ${cmd.steps.size} 步，展开后 ${steps.size} 步")
-            runSteps(steps, 0, cmd.stepDelayMs, name)
+            val mode = if (cmd.parallel) "并行" else "顺序"
+            XLog.w("自定义命令「$name」（多条·$mode）共 ${cmd.steps.size} 步，展开后 ${steps.size} 步")
+            if (cmd.parallel) {
+                XLog.w("自定义命令「$name」按并行执行，忽略步骤间隔 ${cmd.stepDelayMs}ms（原值保留）")
+                runParallelSteps(steps, name)
+            } else {
+                runSteps(steps, 0, cmd.stepDelayMs, name)
+            }
         } catch (e: Throwable) {
             // 同步段抛了：把占位还回去，否则这条命令从此再也跑不起来（永久被自己挡住）
             runningSerial.remove(name)
@@ -178,6 +186,94 @@ internal class CustomCommandRunner(
             return
         }
         dispatch(parsed)
+    }
+
+    /**
+     * 并行执行多条命令的步骤：立刻派发非 shell 动作，shell 步骤最多 [SHELL_MAX_CONCURRENT] 条同时启动；
+     * 一条结束时由回执接着启动下一条。所有步骤都回执后才释放 [runningSerial] 占位。
+     *
+     *  · 不读 `stepDelayMs`：该值原样留在配置里，关闭并行后恢复生效；
+     *  · 不合并 shell 步骤：合并成 `&&` 就又变回串行；
+     *  · 空步骤 / 不支持的引用照旧跳过并留日志，任一步失败都不会让占位遗留在 [runningSerial] 里。
+     */
+    private fun runParallelSteps(
+        steps: List<SerialStep>,
+        name: String,
+    ) {
+        val shells = ArrayList<Pair<Int, SerialStep>>()
+        var failureReported = false
+        val reportFailure: (CommandFailure) -> Unit = { failure ->
+            if (!failureReported) {
+                failureReported = true
+                onFailure(failure)
+            }
+        }
+
+        for ((index, step) in steps.withIndex()) {
+            val shell = shellStepText(step.text)
+            if (shell != null) {
+                if (shell.isBlank()) {
+                    XLog.w("  并行第 ${index + 1} 步是空命令，跳过")
+                } else {
+                    shells.add(index to step)
+                }
+                continue
+            }
+            try {
+                val action = Action.parse(step.text)
+                if (action is Action.Custom) {
+                    XLog.w("  并行第 ${index + 1} 步引用了另一条命令（不再支持），跳过：${action.name}")
+                    reportFailure(CommandFailure.REF_NOT_ALLOWED)
+                } else {
+                    XLog.w("  并行第 ${index + 1} 步 → ${XLog.redactToken(action.token)}")
+                    dispatch(action)
+                }
+            } catch (e: Throwable) {
+                XLog.w("  并行第 ${index + 1} 步派发失败，已跳过：$name", e)
+                reportFailure(CommandFailure.UNKNOWN)
+            }
+        }
+
+        if (shells.isEmpty()) {
+            finishSerial(name)
+            return
+        }
+
+        var next = 0
+        var active = 0
+
+        fun launchMore() {
+            while (active < SHELL_MAX_CONCURRENT && next < shells.size) {
+                val (index, step) = shells[next++]
+                val shell = shellStepText(step.text) ?: continue
+                val settled = AtomicBoolean(false)
+                val settle = {
+                    if (settled.compareAndSet(false, true)) {
+                        val posted =
+                            worker.post {
+                                active--
+                                launchMore()
+                                if (active == 0 && next >= shells.size) finishSerial(name)
+                            }
+                        if (!posted) {
+                            XLog.w("并行续步排不上（执行线程要退了），中止这条链：$name")
+                            finishSerial(name)
+                        }
+                    }
+                }
+                active++
+                XLog.w("  并行第 ${index + 1} 步（shell）→ ${XLog.redactCommand(shell)}")
+                try {
+                    execShell(shell, step.root, step.viaShizuku, false, settle)
+                } catch (e: Throwable) {
+                    XLog.w("  并行第 ${index + 1} 步启动失败，已跳过：$name", e)
+                    reportFailure(CommandFailure.UNKNOWN)
+                    settle()
+                }
+            }
+            if (active == 0 && next >= shells.size) finishSerial(name)
+        }
+        launchMore()
     }
 
     /**

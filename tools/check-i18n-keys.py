@@ -9,6 +9,8 @@ r"""i18n 键集合审计 —— 三份列表必须**一一对应**。
 2. `app/src/main/assets/locales/zh-CN.json`（中文正文）；
 3. `app/src/main/assets/locales/en.json`（英文正文）。
 
+`Strings.kt` 随共享 Android 事实层归 `:bridge-api`，字典资源仍由 `:app` 提供。
+
 其中 1 与 2 之间**没有任何编译期关系**：常量写了个字典里不存在的键，`I18n.get` 会把键名本身
 显示到界面上，编译照常通过 —— 只有切到另一种语言时才会露出「这一句还是中文」。
 2 与 3 之间同理：漏翻译一条，英文界面会整句掉回中文，同样静默。
@@ -45,7 +47,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-STRINGS = REPO / "core/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt"
+STRINGS = REPO / "bridge-api/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt"
 ZH = REPO / "app/src/main/assets/locales/zh-CN.json"
 EN = REPO / "app/src/main/assets/locales/en.json"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """依赖一动，这两件事必须一起做完 —— 见 AGENTS.md 二、1.2。
 
- 1) 锁文件：`app/gradle.lockfile` / `core/gradle.lockfile` / `command/gradle.lockfile`
+ 1) 锁文件：12 个 Gradle 模块各自的 `gradle.lockfile`
     （dependabot 只改版本号，锁文件不动）；
  2) 校验元数据：`gradle/verification-metadata.xml` 逐文件记 sha256，新版本一进来就缺条目，
     CI 会在**第一条**「Dependency verification failed」上红。
@@ -62,8 +62,12 @@ def main():
     #  它自己那句错误，这正是原来那句「先看上面 gradle 的输出」所指的东西。
     #  模块清单**写死**在这里：`--write-locks` 只给「真被解析到的项目」写文件，漏一个的表现是
     #  那个模块永远没有锁文件、而 CI 的比对只看已有的那几份 —— 静默少一道锁。
+    modules = [
+        'app', 'core', 'command', 'contract', 'domain', 'config', 'wire',
+        'designsystem', 'ui', 'inject', 'host', 'bridge-api',
+    ]
     step = c.run(
-        [gradlew, ':app:dependencies', ':core:dependencies', ':command:dependencies', '--write-locks', '-q'],
+        [gradlew] + [f':{name}:dependencies' for name in modules] + ['--write-locks', '-q'],
         capture=False,
     )
     if step.returncode != 0:
@@ -82,12 +86,11 @@ def main():
 
     print()
     print('== 改动')
-    c.run(['git', '--no-pager', 'diff', '--stat',
-           'app/gradle.lockfile', 'core/gradle.lockfile', 'command/gradle.lockfile',
-           'gradle/verification-metadata.xml'],
-          capture=False)
+    lockfiles = [f'{name}/gradle.lockfile' for name in modules]
+    c.run(['git', '--no-pager', 'diff', '--stat'] + lockfiles +
+          ['gradle/verification-metadata.xml'], capture=False)
     print()
-    print('四处 diff 必须一起提交；只提交一半，CI 会在另一半上红。')
+    print('锁文件与校验元数据的 diff 必须一起提交；只提交一半，CI 会在另一半上红。')
     return 0
 
 

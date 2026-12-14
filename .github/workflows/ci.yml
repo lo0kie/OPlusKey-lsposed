@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-      # 依赖锁定（`app/gradle.lockfile` 已入库，开关见根目录 `build.gradle.kts`）。
+      # 依赖锁定（12 个模块各自的 `gradle.lockfile` 已入库，开关见根目录 `build.gradle.kts`）。
       #
       #  为什么这道闸要卡在 CI：改了 `dependencies { }` 却忘了重新锁时，**本地照样编得过**
       #  —— Gradle 对「没进锁文件的那条配置」是宽松的（按解析结果走），只有把锁文件重写一遍
@@ -124,14 +124,16 @@ jobs:
       #  判据是「重写一遍锁文件，然后看它有没有变」—— 不是「有没有锁」。
       - name: 校验依赖锁定
         run: |
-          ./gradlew :app:dependencies :core:dependencies :command:dependencies --write-locks -q > /dev/null
-          if ! git diff --quiet -- app/gradle.lockfile core/gradle.lockfile command/gradle.lockfile; then
-            git --no-pager diff -- app/gradle.lockfile core/gradle.lockfile command/gradle.lockfile | head -80
-            echo "::error::app/gradle.lockfile、core/gradle.lockfile 或 command/gradle.lockfile 与声明的依赖不一致 ——"\
-                 "本地跑 ./gradlew :app:dependencies :core:dependencies :command:dependencies --write-locks 后把锁文件一起提交"
+          MODULES="app core command contract domain config wire designsystem ui inject host bridge-api"
+          DEPS=$(for m in $MODULES; do printf ':%s:dependencies ' "$m"; done)
+          LOCKS=$(for m in $MODULES; do printf '%s/gradle.lockfile ' "$m"; done)
+          ./gradlew $DEPS --write-locks -q > /dev/null
+          if ! git diff --quiet -- $LOCKS; then
+            git --no-pager diff -- $LOCKS | head -80
+            echo "::error::模块锁文件与声明的依赖不一致 —— 本地跑 python3 tools/relock.py 后把锁文件一起提交"
             exit 1
           fi
-          echo "锁文件与声明的依赖一致（app $(grep -c '=' app/gradle.lockfile) 条 / core $(grep -c '=' core/gradle.lockfile) 条 / command $(grep -c '=' command/gradle.lockfile) 条）"
+          echo "锁文件与声明的依赖一致（$(for m in $MODULES; do printf '%s %s 条 / ' "$m" "$(grep -c '=' "$m/gradle.lockfile")"; done)）"
 
       # 耦合审计（docs/architecture/decoupling.md 七）：包级导入图 + 禁止边 + 环检测。
       # 这道闸补的是上面那三步看不见的东西 —— detekt / lint 管单文件，管不了
@@ -183,7 +185,7 @@ jobs:
         run: |
           python3 tools/gen-static-tables.py
           if ! git diff --quiet -- \
-              core/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt; then
+              bridge-api/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt; then
             echo "::error::静态表生成物过期：跑 python3 tools/gen-static-tables.py 再把 diff 一起提交"
             git --no-pager diff --stat
             exit 1

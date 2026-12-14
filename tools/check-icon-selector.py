@@ -40,10 +40,13 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-ICON_DIR = REPO / "app/src/main/java/com/lookie/opluskey/ui/model/icon"
+ICON_DIR = REPO / "ui/src/main/java/com/lookie/opluskey/ui/model/icon"
 FLUID = ICON_DIR / "FluidIcons.kt"
 DRAWN = ICON_DIR / "DrawnIcons.kt"
-SCAN_ROOTS = (REPO / "app/src", REPO / "core/src")
+SCAN_ROOTS = tuple(REPO / path for path in (
+    'app/src', 'core/src', 'config/src', 'command/src', 'contract/src', 'domain/src',
+    'wire/src', 'designsystem/src', 'ui/src', 'inject/src', 'host/src', 'bridge-api/src',
+))
 
 # `"flashlight" to DrawnIcons.Flashlight,` —— 清单里的一条
 ENTRY = re.compile(r'"([^"]+)"\s+to\s+([A-Za-z_][\w.]*)')

@@ -1,4 +1,4 @@
-pluginManagement {
+﻿pluginManagement {
     repositories {
         google()
         mavenCentral()
@@ -30,3 +30,14 @@ include(":core")
 // `:command` —— 命令能力层，只依赖 `:core`（见 command/build.gradle.kts 的说明）
 include(":command")
 include(":app")
+
+// 模块化：按进程与职责拆分的 Android library
+include(":contract")
+include(":domain")
+include(":config")
+include(":wire")
+include(":designsystem")
+include(":ui")
+include(":inject")
+include(":host")
+include(":bridge-api")

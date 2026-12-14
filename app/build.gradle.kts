@@ -1,4 +1,4 @@
-import java.io.File
+﻿import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -107,8 +107,8 @@ android {
         // 没走模块仓库；`0.2.0` 没发过）。`versionCode` 仍取 3 而不是 1：1 / 2 都被历史包用掉了
         // （手动发的 0.1.0 与本地出的 0.2.0），而管理器判「有没有新版本」是**严格大于**
         // （`RepoLoader.upgradable`），安装器也不接受比已装版本小的包 —— 只增不减。
-        versionCode = 19
-        versionName = "1.7.0"
+        versionCode = 20
+        versionName = "1.7.1"
 
         // `build_id`（出包时刻，界面版本行展示）**不在这里**声明：
         //  它是 [GenerateBuildId] 这个任务的产物，由 `androidComponents.onVariants` 挂进各变体的
@@ -361,13 +361,14 @@ dependencies {
     //  它只依赖 `:core`，再往上的东西一律经 `CommandPlatform` 端口要 —— 我们这一份实现就是
     //  `bridge/CommandPlatformImpl`。将来另起一个模块时，那一层原样复用，换一份端口实现即可。
     implementation(project(":command"))
+    // 模块化后的界面 / 宿主 / 注入 / 组合根依赖；`:app` 保留 Manifest、EntryActivity 与资源。
+    implementation(project(":ui"))
+    implementation(project(":designsystem"))
+    implementation(project(":host"))
+    implementation(project(":inject"))
+    implementation(project(":bridge-api"))
     // 只读 asset（捐赠名单）改用 kotlinx 的树 API 解析；不挂编译器插件，就不需要 @Serializable
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    // 更新说明的 Markdown：**只引解析器**，渲染自己按弹窗的色板与字号画
-    //  （`ui/MarkdownText.kt`）。不引整套渲染器：那是 CommonMark 全套 + 图片加载，
-    //  而这里要的只是「把 `## 标题`、`- 条目`、`**粗体**` 翻成 AnnotatedString」。
-    implementation("org.jetbrains:markdown:0.7.9")
-
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     // Xposed API：运行时由 LSPosed 提供
     compileOnly("io.github.libxposed:api:102.0.0")
 
@@ -397,8 +398,8 @@ dependencies {
     //  Haze 的做法不一样：`hazeSource` 记下 `positionInRoot` 与 `positionOnScreen` **两套**坐标，
     //  并在每帧 `OnPreDrawListener` 里重算；源与效果不在同一个 window 时（浮层菜单就在宿主
     //  `COUIPopupHost` 里）由 `HazePositionStrategy.Auto` 自动升级成屏幕坐标。
-    implementation("dev.chrisbanes.haze:haze:2.0.1")
-    implementation("dev.chrisbanes.haze:haze-blur:2.0.1")
+    implementation("dev.chrisbanes.haze:haze:2.2.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
     // 页面栈：NavDisplay + 连续深度转场，与 coui-ui 同版本，零依赖 androidx.navigation。
     // 栈用 navBackStackOf（纯内存、不要求 @Serializable）—— 页面进程死了本来也不该恢复栈。
     implementation("io.github.suqi8.coui.kmp:coui-nav-android:1.1.0")
@@ -409,11 +410,11 @@ dependencies {
     // （旧注释里「镜像源缺 3.45.0+ 的 AAR」已不成立：3.45.0 起的 aar 现在都在 Maven Central。）
     implementation("io.github.lyxnx.compose.ui:tabler-icons-android:3.52.0")
     // ComposeView 需要 ViewTreeLifecycleOwner / ViewModelStoreOwner，宿主树里没有，自建挂载
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.0")
-    implementation("androidx.savedstate:savedstate-ktx:1.3.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
+    implementation("androidx.savedstate:savedstate-ktx:1.5.0")
     // COUI 浮层菜单依赖 LocalNavigationEventDispatcherOwner（页面自建根 dispatcher）
-    implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
 
     // androidx 只出现在 `ui/`：`:core` 里一个 androidx import 都没有（`tools/audit-arch.py`
     //  把这条当判据在 CI 里核）。`ui/` 在 system_server 里从不执行（KeyModule 只在设置页那个

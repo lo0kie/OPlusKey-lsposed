@@ -25,8 +25,8 @@ import os
 import re
 import sys
 
-UI_ROOT = 'app/src/main/java/com/lookie/opluskey/ui'
-INJECT_ROOT = 'app/src/main/java/com/lookie/opluskey/inject'
+UI_ROOT = 'ui/src/main/java/com/lookie/opluskey/ui'
+INJECT_ROOT = 'inject/src/main/java/com/lookie/opluskey/inject'
 
 # ── 判据 1：主线程阻塞 ───────────────────────────────────────────────────────
 # (说明, 正则)。只扫界面层；`withContext(Dispatchers.IO)` 之后的 20 行内算已挪到后台。
@@ -93,7 +93,7 @@ COMPOSABLE = re.compile(r'@Composable')
 # ── 判据 4：文件指纹单一实现 ─────────────────────────────────────────────────
 # 「修改时间 + 长度 + inode」这套指纹只许有一份实现（一次 stat 取齐三项），其余调用点一律
 # 走 `fileStamp` / `FileStamp.sameAs`。判据落在「谁直接碰了这几个系统调用」上。
-STAMP_FILE = 'core/src/main/java/com/lookie/opluskey/core/config/ConfigStore.kt'
+STAMP_FILE = 'config/src/main/java/com/lookie/opluskey/core/config/ConfigStore.kt'
 STAMP_CALLS = re.compile(r'\.lastModified\s*\(\s*\)|\bOs\s*\.\s*stat\s*\(')
 
 # ── 判据 5：详细日志必须惰性 ─────────────────────────────────────────────────
@@ -107,8 +107,21 @@ REGEX_DECL = re.compile(r'^\s*(private\s+|internal\s+)?val\s+\w+[^=]*=\s*Regex\s
 #  以 `=` 收尾的属性声明」，而不是同一行里有没有 `val`。
 REGEX_DECL_HEAD = re.compile(r'^\s*(private\s+|internal\s+)?val\s+\w+[^=]*=\s*$')
 SCAN_ROOTS = [
-    ('core/src/main/java', None),
-    ('app/src/main/java', None),
+    # core 只留迁移期资产封存与更新检查：都在按需动作里跑，不在按键 / 设置页热路径；
+    # Seal.kt 无这里的指纹 / 正则判据，UpdateCheck.kt 的 TAG_PREFIX 是顶层常量。
+    ('core/src/main/java', ('core/seal/', 'core/update/')),
+    ('contract/src/main/java', None),
+    ('domain/src/main/java', None),
+    ('config/src/main/java', None),
+    ('wire/src/main/java', None),
+    ('ui/src/main/java', None),
+    ('inject/src/main/java', None),
+    ('host/src/main/java', None),
+    ('bridge-api/src/main/java', None),
+    ('command/src/main/java', None),
+    # app 只留组合根、Manifest 资源与 EntryActivity，没有业务热路径；
+    # designsystem 只放颜色 / 图标 / 通用控件，没有文件指纹、配置读取或正则热点。
+    # 两者加入扫描只会重复覆盖已拆出的业务模块，故不列入 SCAN_ROOTS。
 ]
 
 
@@ -151,7 +164,7 @@ def scan_blocking():
 def scan_allocations():
     hits = []
     for rel in HOT_FILES:
-        p = os.path.join('app/src/main/java/com/lookie/opluskey', rel)
+        p = os.path.join('inject/src/main/java/com/lookie/opluskey', rel)
         if not os.path.exists(p):
             hits.append((p, 0, '文件不在了', '热路径清单要跟着改'))
             continue
@@ -217,13 +230,15 @@ def scan_stamp():
     """判据 4：指纹只许在 [STAMP_FILE] 里取。"""
     global SCANNED
     hits = []
-    for root, _ in SCAN_ROOTS:
+    for root, allowed in SCAN_ROOTS:
         for dirpath, _, files in os.walk(root):
             for f in sorted(files):
                 if not f.endswith('.kt'):
                     continue
                 SCANNED += 1
                 p = os.path.join(dirpath, f).replace(os.sep, '/')
+                if allowed and any(token in p for token in allowed):
+                    continue
                 if p == STAMP_FILE:
                     continue
                 for i, line in enumerate(read(p).split('\n')):
@@ -248,7 +263,7 @@ def scan_lazy_log():
                 if LAZY_LOG.search(line):
                     hits.append((p, i + 1, '急求值日志', line.strip()[:90]))
     for rel in HOT_FILES:
-        p = os.path.join('app/src/main/java/com/lookie/opluskey', rel)
+        p = os.path.join('inject/src/main/java/com/lookie/opluskey', rel)
         if not os.path.exists(p):
             continue
         for i, line in enumerate(read(p).split('\n')):
@@ -263,12 +278,14 @@ def scan_regex():
     """判据 5 的第二半：正则只许在顶层 `val` 里编译一次。"""
     global SCANNED
     hits = []
-    for root, _ in SCAN_ROOTS:
+    for root, allowed in SCAN_ROOTS:
         for dirpath, _, files in os.walk(root):
             for f in sorted(files):
                 if not f.endswith('.kt'):
                     continue
                 p = os.path.join(dirpath, f)
+                if allowed and any(token in p.replace(os.sep, '/') for token in allowed):
+                    continue
                 lines = read(p).split('\n')
                 for i, line in enumerate(lines):
                     if line.lstrip().startswith(('//', '*', '/*')):

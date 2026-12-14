@@ -18,12 +18,31 @@ import os
 import re
 import sys
 import unicodedata
+from pathlib import Path
 
 APP = 'app/src/main/java/com/lookie/opluskey'
+UI = 'ui/src/main/java/com/lookie/opluskey'
 CORE = 'core/src/main/java/com/lookie/opluskey/core'
 #  命令能力层（`:command`）：动作派发与各执行器都在这里。凡是「这条规则只许有一份实现」的判据，
 #  扫描范围都必须带上它 —— 判据数的是**全项目**的实现在几处，漏一个模块就等于给那个模块放行。
 COMMAND = 'command/src/main/java/com/lookie/opluskey/command'
+SETTINGS = Path(__file__).resolve().parents[1] / 'settings.gradle.kts'
+#  模块化后的源根：业务判据可能搬到其中任一层，扫描范围必须覆盖全项目。
+PROJECT_ROOTS = [
+    APP,
+    CORE,
+    COMMAND,
+    'contract/src/main/java/com/lookie/opluskey',
+    'domain/src/main/java/com/lookie/opluskey',
+    'config/src/main/java/com/lookie/opluskey',
+    'wire/src/main/java/com/lookie/opluskey',
+    'designsystem/src/main/java/com/lookie/opluskey',
+    'ui/src/main/java/com/lookie/opluskey',
+    'ui/src/debug/java/com/lookie/opluskey',
+    'inject/src/main/java/com/lookie/opluskey',
+    'host/src/main/java/com/lookie/opluskey',
+    'bridge-api/src/main/java/com/lookie/opluskey',
+]
 
 BLOCK_COMMENT = re.compile(r'/\*.*?\*/', re.S)
 LINE_COMMENT = re.compile(r'//[^\n]*')
@@ -70,6 +89,14 @@ def pad(text: str, width: int) -> str:
 
 def main() -> int:
     strict = '--strict' in sys.argv
+
+    settings_text = SETTINGS.read_text(encoding='utf-8')
+    settings_modules = set(re.findall(r'^\s*include\(\s*["\']:([^"\']+)["\']\s*\)', settings_text, re.M))
+    root_modules = {root.split('/', 1)[0] for root in PROJECT_ROOTS}
+    for module in sorted(settings_modules - root_modules):
+        print(f'{module}: settings.gradle.kts 中有模块，但 audit-arch 的 PROJECT_ROOTS 没有扫描根')
+        if strict:
+            return 1
     rows: list[tuple[str, int, str, bool]] = []
 
     def add(name: str, value: int, rule: str, ok: bool):
@@ -82,15 +109,15 @@ def main() -> int:
     #    于是录音开着一路不收尾。所以这里数的是「还有几处在用同一个判据」，不是「必须三处」。
     add(
         'Config.isLive 的调用点',
-        count(r'\bisLive\(', APP),
+        count(r'\bisLive\(', *PROJECT_ROOTS),
         '≥ 2（注入认领 / 宿主执行；松手由执行侧状态判）',
-        count(r'\bisLive\(', APP) >= 2,
+        count(r'\bisLive\(', *PROJECT_ROOTS) >= 2,
     )
     add(
         '两级闸门就地手写（global.enabled ||）',
-        count(r'global\.enabled\s*\|\|', APP),
+        count(r'global\.enabled\s*\|\|', *PROJECT_ROOTS),
         '= 0',
-        count(r'global\.enabled\s*\|\|', APP) == 0,
+        count(r'global\.enabled\s*\|\|', *PROJECT_ROOTS) == 0,
     )
 
     # 2) 「包还在吗 → 报哪一档失败」：唯一实现是 `entryFailure`。
@@ -98,9 +125,9 @@ def main() -> int:
     #    只看 `app/` 时这一条会读成「0 / ≥3」—— 红的原因不是又长出一份实现，而是脚本还在认旧位置。
     add(
         'entryFailure 的调用点',
-        count(r'\bentryFailure\(', APP, COMMAND),
+        count(r'\bentryFailure\(', *PROJECT_ROOTS),
         '≥ 3（解析不到 / 拉起被拒 / 小窗）',
-        count(r'\bentryFailure\(', APP, COMMAND) >= 3,
+        count(r'\bentryFailure\(', *PROJECT_ROOTS) >= 3,
     )
     #  这条要排除 helper 自己（`entryFailure` 的实现就是那一句）。**按文件排除、不拿总数减一**：
     #  减一的写法在「一处都匹配不到」时会算出 -1，读起来像「有负一处手写」—— 判据本身要能分清
@@ -108,8 +135,7 @@ def main() -> int:
     inline_failure = count_excluding(
         r'if\s*\(\s*installed\s*\)\s*CommandFailure\.APP_NO_ENTRY',
         ('command/CustomCommandRunner.kt',),
-        APP,
-        COMMAND,
+        *PROJECT_ROOTS,
     )
     add(
         '失败分类就地手写（if (installed) APP_NO_ENTRY）',
@@ -134,9 +160,7 @@ def main() -> int:
     fmt_keys = count_excluding(
         r'COMMON_(?:NAME_STATE|PREFIX_NAME)_FORMAT',
         ('i18n/Strings.kt', 'present/CommandTitle.kt'),
-        CORE,
-        APP,
-        COMMAND,
+        *PROJECT_ROOTS,
     )
     add(
         '拼句子的格式键（工厂之外）',
@@ -147,7 +171,7 @@ def main() -> int:
     #  两个格式键就是两种关系：`%s: %s` 父与子、`%s - %s` 名字与状态。别处自己
     #  `I18n.format(..., " - ")` 或 `joinToString(" - ")` 就是又一套语序 —— 而且它多半只在
     #  一条分支上被写出来，另一条忘了改时，同一个动作在界面上就有两种念法。
-    joiners = count(r'\bfun (?:join|compose)\(', CORE)
+    joiners = count(r'\bprivate fun (?:join|compose)\(', *PROJECT_ROOTS)
     add(
         '拼装函数（core）',
         joiners,
@@ -156,7 +180,7 @@ def main() -> int:
     )
     #  两处就是两套语序（谁先拼父、状态粘在谁身上会不一致），所以这里卡死 1。
     #  它必须是 `private` 的，这一点 grep 数不出来，但文件里没有第二个 `fun` 拼句子时也就没处调。
-    labels = count(r'ActionCatalog\.label\(', CORE, APP, COMMAND)
+    labels = count(r'ActionCatalog\.label\(', *PROJECT_ROOTS)
     add(
         'ActionCatalog.label 的直接调用',
         labels,
@@ -171,9 +195,9 @@ def main() -> int:
     # 4) 「链路结论」：两处渲染共用一份事实 —— `LinkFacts` 的构造点只有一处。
     add(
         'LinkFacts 的构造点',
-        count(r'=\s*LinkFacts\(', APP),
-        '= 1',
-        count(r'=\s*LinkFacts\(', APP) == 1,
+        count_excluding(r'(?:=|return)\s*LinkFacts\(', ('LinkCheck.kt',), *PROJECT_ROOTS),
+        '= 0（构造只允许留在 LinkCheck 的 computeLinkFacts 与调试事实里）',
+        count_excluding(r'(?:=|return)\s*LinkFacts\(', ('LinkCheck.kt',), *PROJECT_ROOTS) == 0,
     )
 
     # 5) 共用层不许认识界面库（本来就是编译期约束，这里做事后核对）。
@@ -192,9 +216,7 @@ def main() -> int:
     key_claims = count_excluding(
         r'KeyId\.builtins\.(?:any|flatMap|filter|firstOrNull)\s*\{',
         ('model/KeyId.kt',),
-        CORE,
-        APP,
-        COMMAND,
+        *PROJECT_ROOTS,
     )
     add(
         '键码归属就地推（builtins 上跑遍历）',
@@ -205,7 +227,7 @@ def main() -> int:
     #    · 有没有绑定 —— 唯一答案 `Action.isBound`。`!is Action.None` / `== Action.None`
     #      这类取反/相等判断一处都不该再有（`when` 里的 `is Action.None ->` 不算：那是结构分派，
     #      不是判「有没有绑」）。
-    bound = count(r'(?:!\s*is|==|!=)\s*Action\.None', CORE, APP, COMMAND)
+    bound = count(r'(?:!\s*is|==|!=)\s*Action\.None', *PROJECT_ROOTS)
     add(
         '「有没有绑定」就地取反（!is / == Action.None）',
         bound,
@@ -217,9 +239,7 @@ def main() -> int:
     legacy = count_excluding(
         r'AppTarget\.label\(',
         ('model/AppName.kt', 'model/AppTarget.kt'),
-        CORE,
-        APP,
-        COMMAND,
+        *PROJECT_ROOTS,
     )
     add(
         '老 |名字 后缀在优先级链之外被读',
@@ -230,7 +250,7 @@ def main() -> int:
     #    · 「点这一格会发生什么」—— 唯一答案 `ActionCatalog.clickKind`。这条是**正向**计数：
     #      界面都在问它，才说明没有第二份判断。原先 `popsSelector` / `opensAppPicker` /
     #      `VARS_TILE` 各自判一遍，同一格在网格与抽屉里长出两种行尾记号。
-    click_kinds = count(r'ActionCatalog\.clickKind\(', APP)
+    click_kinds = count(r'ActionCatalog\.clickKind\(', *PROJECT_ROOTS)
     add(
         'clickKind 的界面调用点',
         click_kinds,
@@ -269,11 +289,11 @@ def main() -> int:
     # 规模类：只当趋势线，不判达标
     print()
     print('规模（趋势线，不判定）：')
-    page_ext = count(r'^(?:internal |private )?(?:fun|val|var) SettingsPage\.', APP)
+    page_ext = count(r'^(?:internal |private )?(?:fun|val|var) SettingsPage\.', APP, UI)
     print(f'  页面扩展成员（SettingsPage.xxx）  {page_ext:>5}')
-    print(f'  host/GestureReceiver.kt 行数      {file_lines(f"{APP}/host/GestureReceiver.kt"):>5}')
-    print(f'  host/GestureExec.kt 行数          {file_lines(f"{APP}/host/GestureExec.kt"):>5}')
-    print(f'  ui/state/signal/HintCenter.kt 行数 {file_lines(f"{APP}/ui/state/signal/HintCenter.kt"):>5}')
+    print(f'  host/GestureReceiver.kt 行数      {file_lines("host/src/main/java/com/lookie/opluskey/host/GestureReceiver.kt"):>5}')
+    print(f'  host/GestureExec.kt 行数          {file_lines("host/src/main/java/com/lookie/opluskey/host/GestureExec.kt"):>5}')
+    print(f'  ui/state/signal/HintCenter.kt 行数 {file_lines(f"{UI}/ui/state/signal/HintCenter.kt"):>5}')
 
     print()
     if failed:

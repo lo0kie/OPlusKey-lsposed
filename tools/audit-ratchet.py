@@ -63,7 +63,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-APP = REPO / "app/src/main/java/com/lookie/opluskey"
+APP = REPO / "ui/src/main/java/com/lookie/opluskey"
 SETTINGS_PAGE = APP / "ui/SettingsPage.kt"
 BASELINE = REPO / "config/detekt/baseline.xml"
 LIMITS_FILE = REPO / "tools/ratchet.txt"

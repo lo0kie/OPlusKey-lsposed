@@ -8,7 +8,7 @@
     python3 tools/config-plain.py <file.conf> --version 67 -o out.conf # 解出来改版本号、再包回去
 
 外皮是两层：先「UTF-8 字节与密钥循环异或 + 标准 Base64」，再把 Base64 按替身字母表换写、
-并按字符位置错开（实现见 `core/src/main/java/com/lookie/opluskey/core/config/FileObfuscation.kt`）。
+并按字符位置错开（实现见 `config/src/main/java/com/lookie/opluskey/core/config/FileObfuscation.kt`）。
 **这两层不是加密** —— 密钥与字母表都在包里，它挡的是「打开文件顺手改一改」的人。
 
 参数（异或密钥、替身字母表的取法、位置偏移、魔数）**从那份 Kotlin 源码现读**，不在这里
@@ -29,7 +29,7 @@ import json
 import re
 import sys
 
-SOURCE = 'core/src/main/java/com/lookie/opluskey/core/config/FileObfuscation.kt'
+SOURCE = 'config/src/main/java/com/lookie/opluskey/core/config/FileObfuscation.kt'
 
 # 第一层的标准 Base64 字母表（第二层要从它取回原始下标）
 STD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'

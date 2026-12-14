@@ -1,5 +1,5 @@
-// `:core` —— 注入侧与宿主侧**共用**的那一层：配置读写、字典、日志、数据模型、线协议、反射工具，
-// 以及**封存层**（`core/seal/`：签名派生密钥 + 容器解密 + 签名判定）。
+// `:core` —— 旧调用点兼容 façade：通过 `api` 暴露 `:contract` / `:domain` / `:config` / `:wire`。
+// 本模块自身只保留日志、反射、ROM、封存、更新检查这些需要 Android 或宿主适配能力的实现。
 //
 // 为什么单独一个模块：这一层会被**两个进程**加载（system_server 里的注入侧、宿主 App 里的
 //  界面层与宿主侧 hook），所以它有一条硬约束 —— **不许引用界面层（`ui/`）与任何只有界面才用的
@@ -315,18 +315,12 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":bridge-api"))
+    api(project(":contract"))
+    api(project(":domain"))
+    api(project(":config"))
+    api(project(":wire"))
+
     // Xposed API：只在 `core/reflect` 那几处用到，运行时由 LSPosed 提供
     compileOnly("io.github.libxposed:api:102.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-
-    // JVM 单测：**只测本层里的纯函数**（动作字符串解析 / 配置编解码），不跑 Android、不跑真机。
-    //
-    //  为什么要它：本层有一条编译期保证（不许引界面层），但「同一条规则在几个地方各写了一遍」
-    //  只有脚本能看出来，而「改了之后行为还对不对」以前只能真机按一次。动作 token 与配置
-    //  编解码这两处恰好是全项目**纯函数 + 高复用**的地方：一条 token 写错，注入侧判出来的
-    //  手势与设置页显示的动作就会不一致，而两边都不报错。
-    //
-    //  选 JUnit 4 而不是 JUnit 5：AGP 的 `testDebugUnitTest` 默认就按 JUnit 4 组织，
-    //  少一个 runner 依赖就少一处要跟着抬版本的地方。
-    testImplementation("junit:junit:4.13.2")
 }

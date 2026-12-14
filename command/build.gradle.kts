@@ -13,14 +13,14 @@
 
 plugins {
     id("com.android.library")
-    // 格式化与静态检查：规则不在这里，与另两个模块同一份（根 `build.gradle.kts` 的 `subprojects`）
+    // 格式化与静态检查：规则不在这里，与其余模块同一份（根 `build.gradle.kts` 的 `subprojects`）
     id("com.diffplug.spotless")
     id("io.gitlab.arturbosch.detekt")
 }
 
 android {
     namespace = "com.lookie.opluskey.command"
-    // 与另两个模块同一档（见 `core/build.gradle.kts` 的说明）
+    // 与其余 Android 模块同一档（见 `core/build.gradle.kts` 的说明）
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
@@ -29,7 +29,7 @@ android {
     }
 
     compileOptions {
-        // 与 `:app` / `:core` 一起抬到 21：三个模块的 target 必须一致（不一致时 Kotlin 直接拒绝内联）
+        // 与其余 Android 模块一起抬到 21：target 必须一致（不一致时 Kotlin 直接拒绝内联）
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
@@ -44,7 +44,7 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-        // 与另两个模块同一条纪律：新增告警当场拦住
+        // 与其余模块同一条纪律：新增告警当场拦住
         allWarningsAsErrors = true
         freeCompilerArgs.add("-Xjsr305=strict")
         freeCompilerArgs.add("-Xno-param-assertions")
