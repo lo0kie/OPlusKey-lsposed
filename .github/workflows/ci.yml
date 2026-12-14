@@ -177,6 +177,11 @@ jobs:
       - name: i18n 键集合（三份一一对应）
         run: python3 tools/check-i18n-keys.py
 
+      # 界面文案标点: 中文用半角逗号/句号/冒号/括号, 标点后加一个半角空格;
+      #   禁中文直角括号, 全角符号, 箭头符号与省略号字符; 箭头换成 -, 省略号直接删除.
+      - name: 中文界面文案标点
+        run: python3 tools/check-copy-punctuation.py
+
       # 静态表（`Strings.kt`）是**生成物**：源是 `assets/locales/zh-CN.json` 的键集合。
       #   判据是「重跑一遍生成器，看工作区有没有变」—— 与依赖锁定那一步同一个形状。
       #   过期不会编译失败（常量少一条就是少一条），表现只是某句文案退回键名，
