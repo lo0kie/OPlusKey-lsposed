@@ -21,7 +21,7 @@ import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.GestureTrigger
-import com.lookie.opluskey.core.model.mapActions
+import com.lookie.opluskey.core.model.renameCustomCommand
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMMAND
 import com.lookie.opluskey.ui.feedback.hint
@@ -88,12 +88,11 @@ internal fun SettingsPage.addCommand() {
     var bindingMoved = CommandsSave.Ok
     if (editingFrom != null && editingFrom != name) {
         val cfg = configState.config.value
-        val oldToken = Command.PREFIX + editingFrom
         // 五处动作位（三格手势 / 条件规则 / 组合键两档）由 `mapActions` 一次走完，
         //  这里只回答「这一处指的是不是旧名字」。逐处手写 `copy(...)` 的版本漏过两次：
         //  先漏条件规则（规则命中时解析新名字失败），再漏组合键那两档（组合按下仍是 NOT_FOUND），
         //  而界面上都看不出任何悬空 —— 只有那只手按下去没反应。遍历只留 `mapActions` 一处。
-        val next = cfg.mapActions { if (it.token == oldToken) Action.Custom(name) else it }
+        val next = cfg.renameCustomCommand(editingFrom, name)
         if (next != cfg) {
             bindingMoved = write(next, "改名后把绑定挪到新名字：$editingFrom → $name")
         }

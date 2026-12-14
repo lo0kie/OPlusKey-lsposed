@@ -435,6 +435,21 @@ data class Command(
                 CommandKind.SERIAL -> steps.isNotEmpty()
             }
 
+    /** 只有多条命令才有“逐条提示”这一档；单条命令本身就只有一句回执。 */
+    val supportsStepNotice: Boolean
+        get() = kind == CommandKind.SERIAL
+
+    /** 多条命令并行时不逐条提示 —— 顺序在执行时已经不存在，只保留整条命令名。 */
+    val stepNoticeBlockedByParallel: Boolean
+        get() = supportsStepNotice && parallel
+
+    /**
+     * 这次生效的“逐条提示”是否真正走逐条路径。
+     *
+     *  执行侧与命令级设置弹窗共用这一条判据：单条命令、空命令、并行执行都走整条命令名。
+     */
+    fun usesStepNotice(configured: Boolean): Boolean = configured && supportsStepNotice && !parallel && hasContent
+
     companion object {
         /** 自定义命令在配置里的前缀；全项目只在这里定义一次，[Action] 一侧统一引用。 */
         const val PREFIX = "cmd:"
@@ -722,4 +737,20 @@ class NoticeSpec(
     val noOutput: String,
     val token: String,
     val identity: String = "",
+)
+
+/**
+ * 串行多条命令的逐条提示参数。
+ *
+ *  每条实际执行的步骤都把自身动作与图标代入同一模板；键名、手势、模板与落点沿用**外层命令**
+ *  这一次生效的设置，避免每个步骤各换一套提示口径。并行命令不会创建这一份，只提示命令名。
+ *
+ *  @param appNames 当前配置里的应用显示名表，供步骤里的“打开应用”一类动作取名字
+ */
+class StepNoticeSpec(
+    val key: String,
+    val gesture: String,
+    val template: String,
+    val channel: NoticeMode,
+    val appNames: Map<String, String> = emptyMap(),
 )

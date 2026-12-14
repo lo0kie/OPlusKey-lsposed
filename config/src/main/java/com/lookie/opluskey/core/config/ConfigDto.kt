@@ -4,6 +4,8 @@ import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ComboKey
+import com.lookie.opluskey.core.model.CommandBehavior
+import com.lookie.opluskey.core.model.CommandBehaviorKey
 import com.lookie.opluskey.core.model.CommonCommand
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.ConfigFields
@@ -12,6 +14,7 @@ import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.KeyId
+import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.SceneRule
 import com.lookie.opluskey.core.model.trigger
 import com.lookie.opluskey.core.param.ComboParams
@@ -63,6 +66,8 @@ internal data class ConfigDto(
     val disclaimerAccepted: Boolean = false,
     val commandDisclaimerAccepted: Boolean = false,
     @SerialName("app_names") val appNames: Map<String, String> = emptyMap(),
+    /** 命令级按键行为覆盖；空表 = 全部跟随默认。 */
+    @SerialName("command_behaviors") val commandBehaviors: Map<String, CommandBehaviorDto> = emptyMap(),
     /** 组合按键（`Config.combos`）—— 与 `app_names` 同一套：单独一段，只走落盘。 */
     val combos: List<ComboDto> = emptyList(),
     /** 这份配置的唯一标识（`Config.profileId`）；空串 = 老文件，读的时候按规则补。 */
@@ -146,7 +151,16 @@ internal data class ConfigDto(
             )
             //  名字与位次都不进 `ConfigFields`（那不是「一按就生效」的东西，也不需要广播给注入侧），
             //  只走落盘这一列 —— 与 `appNames` / `combos` 同一条。
-            .copy(profileId = profileId, profileName = profileName, profileOrder = profileOrder)
+            .copy(
+                profileId = profileId,
+                profileName = profileName,
+                profileOrder = profileOrder,
+                commandBehaviors =
+                    commandBehaviors
+                        .filterKeys { it.isNotBlank() }
+                        .map { (key, value) -> CommandBehaviorKey(key) to value.toBehavior() }
+                        .toMap(),
+            )
     }
 
     companion object {
@@ -164,6 +178,10 @@ internal data class ConfigDto(
                 disclaimerAccepted = config.disclaimerAccepted,
                 commandDisclaimerAccepted = config.commandDisclaimerAccepted,
                 appNames = config.appNames,
+                commandBehaviors =
+                    config.commandBehaviors.entries.associate { (key, value) ->
+                        key.value to CommandBehaviorDto.from(value)
+                    },
                 combos = config.combos.map { ComboDto.of(it) },
                 profileId = config.profileId,
                 profileName = config.profileName,
@@ -792,6 +810,42 @@ internal data class GlobalDto(
                 detailedKeySettings = g.detailedKeySettings,
                 //  `null` 原样留着（= 用默认那几条），不要在这里换成空表 —— 见这个字段的说明
                 commonCommands = g.commonCommands.map { CommonCommandDto.of(it) },
+            )
+    }
+}
+
+/** 命令级按键行为的一份覆盖（弹窗里的七项）。 */
+@Serializable
+internal data class CommandBehaviorDto(
+    val vibrate: Boolean = false,
+    @SerialName("vibrate_on_none") val vibrateOnNone: Boolean = GlobalConfig.DEFAULT_VIBRATE_ON_NONE,
+    @SerialName("vibrate_strength") val vibrateStrength: Int = GlobalConfig.DEFAULT_VIBRATE_STRENGTH,
+    @SerialName("vibration_pattern") val vibrationPattern: String = "",
+    @SerialName("notice_mode") val noticeMode: String = NoticeMode.DEFAULT.id,
+    @SerialName("step_notice") val stepNotice: Boolean = GlobalConfig.DEFAULT_STEP_NOTICE,
+    @SerialName("toast_template") val toastTemplate: String = GlobalConfig.DEFAULT_TOAST_TEMPLATE,
+) {
+    fun toBehavior(): CommandBehavior =
+        CommandBehavior(
+            vibrate = vibrate,
+            vibrateOnNone = vibrateOnNone,
+            vibrateStrength = vibrateStrength.coerceIn(GlobalConfig.VIBRATE_STRENGTH_RANGE),
+            vibrationPattern = vibrationPattern,
+            noticeMode = NoticeMode.fromId(noticeMode) ?: NoticeMode.DEFAULT,
+            stepNotice = stepNotice,
+            toastTemplate = toastTemplate,
+        )
+
+    companion object {
+        fun from(values: CommandBehavior): CommandBehaviorDto =
+            CommandBehaviorDto(
+                vibrate = values.vibrate,
+                vibrateOnNone = values.vibrateOnNone,
+                vibrateStrength = values.vibrateStrength,
+                vibrationPattern = values.vibrationPattern,
+                noticeMode = values.noticeMode.id,
+                stepNotice = values.stepNotice,
+                toastTemplate = values.toastTemplate,
             )
     }
 }

@@ -1705,6 +1705,19 @@ object Strings {
     const val KEY_SETTINGS_NEED_OWN = "key_settings.need_own"
     const val SETTING_USE_OWN = "key_settings.use_own"
 
+    /** 公共设置「接口与显示」里的入口，以及抽屉标题。 */
+    const val COMMAND_BEHAVIOR_TITLE = "command_behavior.title"
+
+    /** 命令级设置弹窗标题下的优先级说明。 */
+    const val COMMAND_BEHAVIOR_SUBTITLE = "command_behavior.subtitle"
+
+    /** 命令级设置弹窗顶部的总开关。 */
+    const val COMMAND_BEHAVIOR_FOLLOW_DEFAULT = "command_behavior.follow_default"
+
+    /** 命令选择抽屉的两段标题。 */
+    const val COMMAND_BEHAVIOR_BUILTIN = "command_behavior.builtin"
+    const val COMMAND_BEHAVIOR_CUSTOM = "command_behavior.custom"
+
     /**
      * 「多击手势」那两行 —— 三击 / 四击各自一颗开关。
      *
@@ -2247,4 +2260,6 @@ object Strings {
     const val COMMAND_STEP_DELETE = "command.step_delete"
 
     const val COMMAND_PARALLEL_TITLE = "command.parallel_title"
+
+    const val COMMAND_BEHAVIOR_STEP_NOTICE_PARALLEL_DISABLED = "command_behavior.step_notice_parallel_disabled"
 }

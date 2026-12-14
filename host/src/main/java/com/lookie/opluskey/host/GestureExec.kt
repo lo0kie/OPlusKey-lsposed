@@ -33,6 +33,7 @@ import com.lookie.opluskey.core.model.VibrationPattern
 import com.lookie.opluskey.core.model.gestureOrNull
 import com.lookie.opluskey.core.model.isReleasePhase
 import com.lookie.opluskey.core.model.sceneIndexOf
+import com.lookie.opluskey.core.present.CommandBehaviorCatalog
 import com.lookie.opluskey.core.present.comboLabel
 import com.lookie.opluskey.core.present.keyName
 
@@ -443,8 +444,9 @@ internal object GestureExec {
         //  整段按住就是完全静默的 —— 与单键那条（`runAction` 里同一处）一字不差。
         if (!action.isBound) {
             XLog.w("$subject：这一档是无操作，不执行")
+            val own = config.effectiveFor(combo)
             if (!repeat || comboRepeatVibrate(combo, trigger)) {
-                haptic(config, combo, force = true, usePattern = !repeat)
+                haptic(own, force = true, usePattern = !repeat)
             }
             return
         }
@@ -458,13 +460,13 @@ internal object GestureExec {
         //  两套取值都从 `Config` 那两个出口来（传 combo，传单键的 `KeyConfig` 也一样）：
         //  **组合键在这一层没有特殊待遇**，它只是另一种「可以有自己的设置」的东西。
         //  一次解析：接口 / 振动 / 提示三项都读它（判据见 `Config.effectiveFor`，
-        //  「独立设置」开着才看这一组自己那份）；传给 `run` 的第二位也是同一份结论。
-        val own = config.effectiveFor(combo)
+        //  「命令级 > 这一组独立设置 > 公共」）；传给 `run` 的第二位也是同一份结论。
+        val own = config.effectiveFor(combo, CommandBehaviorCatalog.keyOf(action))
         val colorOsApi = own.colorOsApi
         if (comboShouldVibrate(action, colorOsApi) && (!repeat || comboRepeatVibrate(combo, trigger))) {
-            haptic(config, combo, usePattern = !repeat)
+            haptic(own, usePattern = !repeat)
         }
-        val pending = if (repeat) null else noticeIfNeeded(config, action, keyLabel, gestureLabel, combo)
+        val pending = if (repeat) null else noticeIfNeeded(config, own, action, keyLabel, gestureLabel)
         //  执行结果只有成功才算数：失败回执已经由执行器那边弹过（`notifyFailure`），
         //  这里不再补报；而 `lastActionAt` / 报活是「真的做成了」的凭证，失败时置位就是假绿灯。
         val ok = r.run(action, subject, colorOsApi, own.vibrate, pending)
@@ -586,7 +588,7 @@ internal object GestureExec {
                     //  **连发的重复也看那颗键的「每次触发都振动」**：这一档本来就没有动作，
                     //  按住不放时那几十下重复若也不振，整段按住就是完全静默的（用户报过）。
                     if (!repeat || repeatVibrate(keyConfig, trigger)) {
-                        haptic(config, keyConfig, force = true, usePattern = !repeat)
+                        haptic(config.effectiveFor(keyConfig), force = true, usePattern = !repeat)
                     }
                     return
                 }
@@ -600,19 +602,19 @@ internal object GestureExec {
             "${id.label} - ${trigger.label}${if (repeat) "（连续触发）" else ""} → ${XLog.redactToken(fired.token)}" +
                 "（宿主进程执行）"
         if (repeat) XLog.d(log) else XLog.w(log)
-        //  「这颗键用自己那套公共项」—— 接口与提示都从这两个出口取一次，
+        //  命令级 > 这颗键独立设置 > 公共 —— 接口与提示都从这里取一次，
         //  下面三处（振动、提示、执行）共用，别各判一遍（判据在 `Config` 那一处）
-        val own = config.effectiveFor(keyConfig)
+        val own = config.effectiveFor(keyConfig, CommandBehaviorCatalog.keyOf(fired))
         val colorOsApi = own.colorOsApi
         // 链路自检那一笔必须在 `run` **之后**，且「无操作」不算执行过：
         //  `run` 内部吞掉执行异常，绑了个解析不出来的 token 也走同一条路 —— 提前置位会让
         //  「关于模块」的「使用验证」在什么都没发生时显示已生效（假绿灯）。
         if (shouldVibrate(repeat, keyConfig, trigger, fired, colorOsApi)) {
-            haptic(config, keyConfig, usePattern = !repeat)
+            haptic(own, usePattern = !repeat)
         }
         // 提示只在第一次派发时说：连续触发的重复是同一次按压（按住不放），弹几十条没有意义。
         //  返回值 = 这一句要等命令跑完才能拼（「用输出代替命令名」那一档），交给执行侧发。
-        val pending = if (repeat) null else announceOnce(config, keyConfig, id, trigger, fired)
+        val pending = if (repeat) null else announceOnce(config, own, id, trigger, fired)
         val ok = r.run(fired, "${id.label} - ${trigger.label}", colorOsApi, own.vibrate, pending)
         //  只有**成功**才置两笔凭证：失败回执由执行器那边弹（`notifyFailure`），这里不再补；
         //  `lastActionAt` 与报活都是「真的做成了」的凭证，失败时置位会让「关于模块」显示假绿灯。
@@ -692,7 +694,7 @@ internal object GestureExec {
      */
     private fun announceOnce(
         config: Config,
-        keyConfig: KeyConfig,
+        own: OwnSettings,
         id: KeyId,
         trigger: GestureTrigger,
         fired: Action,
@@ -700,7 +702,7 @@ internal object GestureExec {
         // 语言档在拼主语**之前**对一次：`triggerParts` 里的键名 / 手势名走的都是字典。
         syncLanguage(config)
         val (keyLabel, gestureLabel) = triggerParts(id, trigger)
-        return noticeIfNeeded(config, fired, keyLabel, gestureLabel, keyConfig)
+        return noticeIfNeeded(config, own, fired, keyLabel, gestureLabel)
     }
 
     /**
@@ -754,14 +756,11 @@ internal object GestureExec {
      */
     private fun noticeIfNeeded(
         config: Config,
+        own: OwnSettings,
         action: Action,
         keyLabel: String,
         gestureLabel: String,
-        /** 这一下是谁触发的（单键那一档 / 那一组组合）—— 提示的两项都按它取，不另传布尔。 */
-        owner: OwnSettings,
     ): NoticeSpec? {
-        //  一次解析，下面两项都读它（判据见 `Config.effectiveFor`：独立设置开着才看自己那份）
-        val own = config.effectiveFor(owner)
         //  「不提示」不是一个开关：三颗布尔折成四档的唯一出口（`NoticeMode.of`），
         //  NONE 就是以前 `!toastOnRun` 那一支 —— 提示文案那一行在界面上也跟着不显示。
         val mode = own.noticeMode
@@ -892,8 +891,7 @@ internal object GestureExec {
      */
     @SuppressLint("MissingPermission")
     private fun haptic(
-        config: Config,
-        owner: OwnSettings,
+        own: OwnSettings,
         /**
          * `true` = 这一次是**「按了但没动作」**那一支（由「无操作时振动」决定振不振）。
          *
@@ -910,8 +908,6 @@ internal object GestureExec {
          */
         usePattern: Boolean = true,
     ) {
-        //  一次解析，振不振与振多强都读它（判据见 `Config.effectiveFor`）
-        val own = config.effectiveFor(owner)
         //  **「振动反馈」是总闸**：关着就一律不振，`force` 那一支也不例外
         if (!own.vibrate) return
         //  「无操作时振动」只管「按了但没动作」那一支：它开着才振

@@ -25,6 +25,7 @@ import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
 import com.lookie.opluskey.core.model.AppIdentity
 import com.lookie.opluskey.core.model.Command
+import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KeyId
@@ -33,6 +34,7 @@ import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.NoticeSpec
 import com.lookie.opluskey.core.model.ToastNotice
 import com.lookie.opluskey.core.model.expandedWith
+import com.lookie.opluskey.core.present.CommandBehaviorCatalog
 import com.lookie.opluskey.core.rom.RomKeyFamilies
 import com.lookie.opluskey.core.rom.RomProfile
 import com.lookie.opluskey.core.wire.ModuleWire
@@ -306,13 +308,16 @@ class ActionRunner(
      * **跑的是传进来的这条命令本身**，不回库里按名字查 —— 草稿态下它还没保存（或者库里存的是
      * 改之前那一版），按名字跑测的就不是眼前这份。
      */
-    fun runTest(cmd: Command) {
+    fun runTest(
+        cmd: Command,
+        config: Config,
+    ) {
         XLog.w("测试命令 → ${cmd.name.ifBlank { "（未命名）" }}")
-        //  落点照**公共**那一份：独立设置是按键级的，测试这里没有那一位。
+        //  落点：命令级覆盖优先，其余照公共那一份；按键级独立设置在这里没有上下文。
         //  四档的唯一出口是 `NoticeMode.of`（`GlobalConfig.noticeMode`），流体云在「使用 ColorOS
         //  接口」关着时由 `effective` 回落 Toast —— 与按侧键那条路同一个读法。
-        val global = ConfigStore.read().global
-        val channel = global.noticeMode.effective(global.colorOsApi)
+        val own = config.effectiveFor(config.global, CommandBehaviorCatalog.keyOf(cmd))
+        val channel = own.noticeMode.effective(own.colorOsApi)
         //  「不提示」就是**什么都不发**：这一档连测试也不念（用户已经说了不要提示），
         //  失败那一侧仍由 `notifyFailure` 照报 —— 那条是「命令没跑成」，不是回执。
         //

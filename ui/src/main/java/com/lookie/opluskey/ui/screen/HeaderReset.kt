@@ -110,6 +110,7 @@ private fun SettingsPage.applyReset(scope: ResetScope) {
 
             ResetScope.GENERAL -> {
                 cfg.copy(
+                    commandBehaviors = emptyMap(),
                     global =
                         cfg.global.copy(
                             // 接口

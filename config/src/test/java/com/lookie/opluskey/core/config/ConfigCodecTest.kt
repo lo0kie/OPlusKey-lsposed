@@ -1,9 +1,12 @@
 package com.lookie.opluskey.core.config
 
 import com.lookie.opluskey.core.model.Action
+import com.lookie.opluskey.core.model.CommandBehaviorKey
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.KeyId
+import com.lookie.opluskey.core.model.NoticeMode
+import com.lookie.opluskey.core.model.defaultCommandBehavior
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,6 +38,24 @@ class ConfigCodecTest {
     fun roundTripKeepsTheSameConfig() {
         val text = serialized()
         assertEquals("往返之后配置变了形", Config.DEFAULT, ConfigCodec.parseOrNull(text))
+    }
+
+    @Test
+    fun roundTripKeepsCommandBehaviors() {
+        val behavior =
+            defaultCommandBehavior().copy(
+                vibrate = true,
+                vibrateOnNone = true,
+                noticeMode = NoticeMode.FLUID,
+                stepNotice = true,
+                toastTemplate = "\$action",
+            )
+        val config =
+            Config.DEFAULT.copy(
+                commandBehaviors = mapOf(CommandBehaviorKey.custom("测试命令") to behavior),
+            )
+
+        assertEquals(config, ConfigCodec.parseOrNull(ConfigCodec.serialize(config)))
     }
 
     @Test
@@ -80,6 +101,28 @@ class ConfigCodecTest {
                 global = canonical.global.copy(commonCommands = shuffled.global.commonCommands.sortedBy { it.token }),
             )
         assertEquals(baseWithCommands, ConfigCodec.canonicalForTest(shuffled))
+    }
+
+    @Test
+    fun canonicalIgnoresCommandBehaviorOrder() {
+        val config =
+            Config.DEFAULT.copy(
+                commandBehaviors =
+                    mapOf(
+                        CommandBehaviorKey.custom("甲") to defaultCommandBehavior(),
+                        CommandBehaviorKey.custom("乙") to defaultCommandBehavior().copy(vibrate = true),
+                    ),
+            )
+        val dto = ConfigDto.from(config, ConfigCodec.VERSION, md5 = "")
+        val reversed =
+            dto.commandBehaviors.entries
+                .reversed()
+                .associate { it.key to it.value }
+
+        assertEquals(
+            ConfigCodec.canonicalForTest(dto),
+            ConfigCodec.canonicalForTest(dto.copy(commandBehaviors = reversed)),
+        )
     }
 
     @Test

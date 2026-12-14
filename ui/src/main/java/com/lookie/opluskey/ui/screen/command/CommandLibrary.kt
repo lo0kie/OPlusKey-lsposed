@@ -12,9 +12,11 @@ import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
+import com.lookie.opluskey.core.model.CommandBehaviorKey
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.bindsToken
+import com.lookie.opluskey.core.model.clearCommandBehavior
 import com.lookie.opluskey.core.model.mapActions
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMMAND
@@ -61,7 +63,7 @@ internal fun SettingsPage.testCommand(cmd: Command) {
     // 页面动作失败绝不外抛（本文件里其它入口都是这条纪律）：测试命令直接跑在点击回调上，
     //  从执行器里抛出来会打到 Compose 的点击处理里。
     try {
-        testRunner(context).runTest(cmd)
+        testRunner(context).runTest(cmd, configState.config.value)
     } catch (e: Throwable) {
         XLog.w("测试命令失败（已忽略）：${cmd.name}", e)
         hint(I18n.get(Strings.TOAST_COMMAND_TEST_FAILED), slot = HINT_SLOT_COMMAND)
@@ -297,7 +299,10 @@ private fun SettingsPage.clearCommandBindings(
     //  （组合按下拿不到命令、只报 NOT_FOUND），所以遍历只留那一处。
     //
     //  规则里的动作同样只换成「无操作」、不摘整条规则：摘掉会让用户的判断条件一起消失。
-    val mapped = cfg.mapActions { if (it.token == cmd.token) Action.None else it }
+    val mapped =
+        cfg
+            .mapActions { if (it.token == cmd.token) Action.None else it }
+            .clearCommandBehavior(CommandBehaviorKey.custom(cmd.name))
     //  **常用命令里指向这一条的条目一并摘掉**（用户口径）：那是一条快捷方式，源命令没了它只剩
     //  一个念不出名字的 token。与「移除常用命令」同一个口径 —— 只摘清单、不动别人的绑定。
     //  挂在同一笔写入里：分两次写就会出现「清单还指着一条已经不存在的命令」的中间态。

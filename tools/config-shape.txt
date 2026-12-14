@@ -3,6 +3,6 @@
 # 记的是「上一次抬版本时，ConfigDto 的字段清单长什么样」。加字段之后：
 #   1) 抬 ConfigCodec.VERSION；2) 跑一次 --update 把这一份刷新 —— 两步缺一不可，
 #   否则下一个人接着加字段时，这道闸看不出来（它只比「相对上一次抬版本」有没有变）。
-version=102
-shape=1e39ae24221e1064
-fields=90
+version=103
+shape=1b04e59440f9112c
+fields=98

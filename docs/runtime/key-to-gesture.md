@@ -479,6 +479,25 @@ LSPosed 这边拿到的只是「framework 调了一次侧键策略方法」，�
   两条同类手势的 `sent_at` 由转发侧保证严格递增
   （`GestureForwarder.nextSentAt`），否则宿主会把第二条当「补发」吞掉，用户看到的是「只执行了一下」。
 
+## 二之三之二、命令级按键行为覆盖
+
+命令级设置覆盖执行行为：振动反馈、振动强度、振动方式、执行时提示、多条命令逐条提示与
+提示文案。**“使用 ColorOS 接口”不在其中**，仍由按键级独立设置与公共设置决定。
+命令弹窗不显示“无操作时振动”：这一档发生在没有动作时，不存在可命中的命令身份，实际仍由
+按键 / 组合或公共设置决定。
+
+生效值统一由 `Config.effectiveFor(owner, commandKey)` 解析，优先级是：
+
+```
+命令级覆盖（存在时） > 按键 / 组合独立设置（开着时） > 公共设置
+```
+
+存储是 `Config.commandBehaviors` 的稀疏映射，缺项就是“跟随默认”；关闭跟随时写入
+`defaultCommandBehavior()`，不抄公共现值，也不抄某一颗键的独立设置。命令身份由
+`CommandBehaviorCatalog` 从 `ActionCatalog` 现推：目录里的子命令各成一档，同一命令的状态变体
+（录屏三态、开关三态、带数值的亮度 / 音量等）收敛到同一个 token；自定义命令使用
+`CommandBehaviorKey.custom(name)`。加新动作或自定义命令不需要再维护第二张映射表。
+
 ## 二之四、执行时提示：一句话模板（六个占位符）
 
 弹什么由 `GlobalConfig.toastTemplate` 这一句决定，拼装在 `ToastNotice.render`（`:core`）。

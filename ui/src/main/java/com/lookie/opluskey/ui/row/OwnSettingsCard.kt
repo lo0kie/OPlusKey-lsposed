@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.GlobalConfig
@@ -19,6 +20,7 @@ import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.kit.NameDialog
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 
 /**
  * 「按键单独设置」那张卡 —— **单键与组合键共用这一套**。
@@ -100,6 +102,18 @@ internal fun SettingsPage.OwnSettingsCard(
 }
 
 /**
+ * 「按键行为」卡里由调用方决定是否展示的字段。
+ *
+ *  公共 / 按键 / 组合三处用默认值显示完整一组；命令级弹窗按该命令的形态收紧：
+ *  “无操作时振动”没有可命中的命令身份，不显示；“逐条提示”只属于多条命令，并行时禁用并说明。
+ */
+internal data class BehaviorFieldPolicy(
+    val showVibrateOnNone: Boolean = true,
+    val showStepNotice: Boolean = true,
+    val stepNoticeDisabledHint: String? = null,
+)
+
+/**
  * 「按键行为」那张卡 —— **公共设置页与独立设置页共用这一份**。
  *
  *  两页只差「值从哪来、写到哪去」：公共页写 `global`，独立设置页写这一档自己的那份。
@@ -111,6 +125,8 @@ internal fun SettingsPage.OwnSettingsCard(
  *  @param hint 灰着被点一下时的说法；公共页没有「先开独立设置」这一层，传 `null`
  *  @param onWrite 改完的整份值与改的是哪一项
  *  @param onStrengthCommit 振动强度滑杆的落盘入口（要返回写盘成没成，失败时滑杆拨回原值）
+ *  @param cardMargin 卡片左右外边距；放进已经带边距的弹窗正文时传 `0.dp`
+ *  @param fields 由调用方收紧的字段显隐 / 禁用规则；默认显示完整一组
  */
 @Composable
 internal fun SettingsPage.BehaviorSettingsCard(
@@ -119,6 +135,8 @@ internal fun SettingsPage.BehaviorSettingsCard(
     hint: String?,
     onWrite: (OwnSettingsValues, OwnField) -> Unit,
     onStrengthCommit: (Int) -> Boolean,
+    cardMargin: Dp = PAGE_MARGIN,
+    fields: BehaviorFieldPolicy = BehaviorFieldPolicy(),
 ) {
     var editingTemplate by remember { mutableStateOf(false) }
     //  「振动方式」那个选择器开着没有 —— 与振动那几行同组（振动关着时整行都不出现）。
@@ -139,10 +157,11 @@ internal fun SettingsPage.BehaviorSettingsCard(
     ) = onWrite(transform(owner.values()), field)
 
     CardList(
+        margin = cardMargin,
         rows =
             buildList {
                 add(vibrateRow(owner, enabled, hint, ::edit))
-                add(vibrateOnNoneRow(owner, enabled, hint, ::edit))
+                add(vibrateOnNoneRow(owner, enabled, hint, fields.showVibrateOnNone, ::edit))
                 add(strengthRow(owner, enabled, hint, onStrengthCommit))
                 add(vibrationPatternRow(owner, enabled, hint) { editingPattern = true })
                 //  「执行时提示」：四档菜单（不提示 / 通知 / Toast / 流体云）
@@ -161,9 +180,9 @@ internal fun SettingsPage.BehaviorSettingsCard(
                         title = I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE),
                         icon = PageIcons.StepNotice,
                         checked = owner.stepNotice,
-                        enabled = enabled,
-                        disabledHint = hint,
-                        visible = owner.noticeMode != NoticeMode.NONE,
+                        enabled = enabled && fields.stepNoticeDisabledHint == null,
+                        disabledHint = fields.stepNoticeDisabledHint ?: hint,
+                        visible = fields.showStepNotice && owner.noticeMode != NoticeMode.NONE,
                     ) {
                         edit(OwnField.STEP_NOTICE) { v -> v.copy(stepNotice = it) }
                     },
@@ -271,6 +290,7 @@ private fun SettingsPage.vibrateOnNoneRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
     ownHint: String?,
+    visible: Boolean,
     edit: (OwnField, (OwnSettingsValues) -> OwnSettingsValues) -> Unit,
 ): CardRow =
     CardRow.Switch(
@@ -279,7 +299,7 @@ private fun SettingsPage.vibrateOnNoneRow(
         checked = show.vibrateOnNone,
         enabled = rowsEnabled,
         disabledHint = ownHint,
-        visible = show.vibrate,
+        visible = visible && show.vibrate,
     ) {
         edit(OwnField.VIBRATE_ON_NONE) { v -> v.copy(vibrateOnNone = it) }
     }

@@ -338,13 +338,16 @@ object ConfigCodec {
      *  102 = **公共设置多了「熄屏判定时短暂唤醒 CPU」**：`GlobalDto` 多了 `keep_awake`
      *        （缺键 ⇒ 开，与这一位出现之前一致）。
      *
+     *  103 = **命令级按键行为**：顶层多了 `command_behaviors`（命令身份 → 七项行为覆盖）。
+     *        老文件缺这一段 ⇒ 空表，所有命令继续跟随按键级独立设置与公共设置。
+     *
      *  注意 **往 [ConfigDto] 加字段必须同一次改动里抬这个数**：下面 [digestMatches] 的口径是
      *  「按**当前** DTO 重新编码算 md5」，`encodeDefaults = true` 会把新字段写进重编码结果 ——
      *  不抬版本的话，`version == VERSION` 那一支会拿新 DTO 去校旧文件，**每一份已有配置都当场
      *  被判读不懂**（页面只读、注入侧不接管，表现就是「配置读不出来」）。`extra_clicks` 这一轮
      *  就漏抬过一次，症状与 v3 那次一模一样。
      */
-    const val VERSION = 102
+    const val VERSION = 103
 
     /**
      * 最后一版「逐字段」格式 —— v98。
@@ -505,6 +508,7 @@ object ConfigCodec {
                         )
                     },
             appNames = dto.appNames.toSortedMap(),
+            commandBehaviors = dto.commandBehaviors.toSortedMap(),
             combos =
                 dto.combos.map { combo ->
                     combo.copy(

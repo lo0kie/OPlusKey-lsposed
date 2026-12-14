@@ -1780,6 +1780,12 @@ data class Config(
      */
     val appNames: Map<String, String> = emptyMap(),
     /**
+     * 命令级按键行为覆盖。缺项 = 跟随默认；存在 = 该命令自己的七项设置。
+     *
+     * 与 [appNames] 一样只走落盘，不进注入侧广播：执行发生在宿主，注入侧不需要认识它。
+     */
+    val commandBehaviors: Map<CommandBehaviorKey, CommandBehavior> = emptyMap(),
+    /**
      * **组合按键**（顺序 = 界面上的顺序，也是成员数相同时的优先级）。
      *
      *  与 `customKeys` / [appNames] 一样**只走落盘这一列**：它是一张列表，进不了
@@ -1843,18 +1849,28 @@ data class Config(
     fun isLive(id: KeyId): Boolean = global.enabled && key(id).enabled
 
     /**
-     * 公共项的**按键级取值** —— 这一档开了「独立设置」就看自己那份，否则看公共设置。
+     * 公共项的**生效取值** —— 命令级覆盖优先；没有命令覆盖时，这一档开了「独立设置」就看
+     * 自己那份，否则看公共设置。
      *
      *  返回的是**已经解析好的那一份**（`OwnSettings` 本体），调用点直接读字段：
      *  `config.effectiveFor(keyConfig).vibrate` / `.toastOnRun` / `.toastTemplate` …
      *  原先这里是五个 `xxxFor(owner)`，五份逐字同构的 `if (owner.useOwnSettings) owner.X else global.X`
      *  —— 规则只有一条，却要每个调用点记住「该问哪个方法、把谁当 owner 传」，改一条得改五处。
      *
+     *  [commandKey] 只带命令级那七项；“使用 ColorOS 接口”仍来自 [owner] / [global] 那一层。
+     *
      *  参数是 [OwnSettings] 而不是某个具体类型：单键与组合键在这一件事上**没有区别**，
      *  执行侧传谁进来都一样，不该有「组合那条走全局」这种分支 —— 那种分支正是把组合键
      *  当成独立存在的来源。
      */
-    fun effectiveFor(owner: OwnSettings): OwnSettings = if (owner.useOwnSettings) owner else global
+    fun effectiveFor(
+        owner: OwnSettings,
+        commandKey: CommandBehaviorKey? = null,
+    ): OwnSettings {
+        val base = if (owner.useOwnSettings) owner else global
+        val command = commandKey?.let(commandBehaviors::get) ?: return base
+        return command.asOwnSettings(base.colorOsApi)
+    }
 
     /**
      * 组合键上那几位「这一档自己写过没有」的公共项 —— 唯一一处判据。
@@ -2383,6 +2399,8 @@ data class Config(
             appNames: Map<String, String> = emptyMap(),
             /** 组合按键（`combos` 那一段）—— 同上。 */
             combos: List<ComboKey> = emptyList(),
+            /** 命令级按键行为（`command_behaviors` 那一段）—— 同上。 */
+            commandBehaviors: Map<CommandBehaviorKey, CommandBehavior> = emptyMap(),
         ): Config =
             Config(
                 keys = keys,
@@ -2391,6 +2409,7 @@ data class Config(
                 disclaimerAccepted = v.bool(ConfigFields.F_DISCLAIMER),
                 commandDisclaimerAccepted = v.bool(ConfigFields.F_COMMAND_DISCLAIMER),
                 appNames = appNames,
+                commandBehaviors = commandBehaviors,
                 combos = combos,
             )
     }

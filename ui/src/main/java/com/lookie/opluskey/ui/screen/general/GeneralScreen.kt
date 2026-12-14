@@ -3,11 +3,16 @@ package com.lookie.opluskey.ui.screen.general
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.OwnField
 import com.lookie.opluskey.core.model.OwnSettingsValues
+import com.lookie.opluskey.core.present.CommandBehaviorCatalog
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
@@ -56,6 +61,10 @@ import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 @Composable
 internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
     val pageEnabled = pageWritable()
+    var pickerOpen by remember { mutableStateOf(false) }
+    var dialogOpen by remember { mutableStateOf(false) }
+    var openDialogAfterPicker by remember { mutableStateOf(false) }
+    var selectedCommand by remember { mutableStateOf<CommandBehaviorCatalog.Choice?>(null) }
     PageScrollColumn(scrollBehavior = scrollBehavior) {
         // 顶栏叠在内容上，顶部要自己让出（动态值）。
         //  **不再另加 [PAGE_TOP_PADDING]**：这一页首行就是小标题，它自带的上间距（16 + 8）
@@ -64,7 +73,7 @@ internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
 
         //  块与块之间的间距由小标题自带（与首页同一套），页面不再写 `Spacer`。
         SectionTitle(I18n.get(Strings.GENERAL_SECTION_INTERFACE))
-        InterfaceCard(pageEnabled)
+        InterfaceCard(pageEnabled, onCommandBehavior = { pickerOpen = true })
         SectionTitle(I18n.get(Strings.HOME_BINDING_CARD_TITLE))
         ActionsCard(pageEnabled)
         //  —— 单键（判定时机 + 连击等待窗口 + 单击和多击和长按延迟）——
@@ -84,6 +93,31 @@ internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
         SectionTitle(I18n.get(Strings.COMBO_SECTION_HOLD))
         HoldComboCard(combo)
     }
+    CommandBehaviorPickerSheet(
+        show = pickerOpen,
+        commands = configState.commands.value,
+        onDismiss = {
+            pickerOpen = false
+            openDialogAfterPicker = false
+        },
+        onPick = { choice ->
+            selectedCommand = choice
+            openDialogAfterPicker = true
+            pickerOpen = false
+        },
+        onDismissFinished = {
+            if (openDialogAfterPicker) {
+                openDialogAfterPicker = false
+                dialogOpen = true
+            }
+        },
+    )
+    CommandBehaviorDialog(
+        choice = selectedCommand,
+        show = dialogOpen,
+        pageEnabled = pageEnabled,
+        onDismiss = { dialogOpen = false },
+    )
 }
 
 /**
@@ -95,7 +129,10 @@ internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
  *  与那张卡不是一件事。
  */
 @Composable
-private fun SettingsPage.InterfaceCard(pageEnabled: Boolean) {
+private fun SettingsPage.InterfaceCard(
+    pageEnabled: Boolean,
+    onCommandBehavior: () -> Unit,
+) {
     val cfg = configState.config.value
     val colorOs = cfg.global.colorOsApi
     CardList(
@@ -146,6 +183,7 @@ private fun SettingsPage.InterfaceCard(pageEnabled: Boolean) {
                         setMiniWindowAnim(it)
                     },
                 )
+                add(commandBehaviorRow(enabled = pageEnabled, onClick = onCommandBehavior))
                 //  「管理常用命令」—— 进清单页（收录哪几条、每条叫什么、换哪颗图标）。
                 //  **不再配一颗「显示常用命令」**：常用命令本来就只是快捷方式，露不露由清单里
                 //  有没有东西决定（空清单那一段只剩一行「去添加」），多一颗开关只是让人去关一个

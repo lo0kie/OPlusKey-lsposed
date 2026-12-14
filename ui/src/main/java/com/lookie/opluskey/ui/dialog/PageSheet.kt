@@ -165,6 +165,8 @@ internal val LocalSheetBringIntoView = compositionLocalOf<BringIntoViewRequester
  * @param show 开着没有 —— 原样递给库，退场动画靠它（别在外面判 true 再调）
  * @param title 抽屉标题（把手下面那一行）
  * @param onDismiss 收起：点外部 / 下拉 / 系统返回 / 换页，四条路都走它
+ * @param onDismissFinished 退场动画**播完**时回调（见 `FrostedDialog` 的同名参数）——
+ *   要接着开下一层时排在这里，别和 [onDismiss] 同一帧同时切换两层浮窗
  * @param endAction 标题行**右端**那一格（「新建」这类提交键）；`null` = 不占位
  * @param header 顶部不滚的那一块（`null` = 内容直接占满）
  * @param scrollBarModifier 右边那条滚动条的**几何** —— 默认见 [SHEET_SCROLLBAR_DEFAULT]
@@ -172,9 +174,9 @@ internal val LocalSheetBringIntoView = compositionLocalOf<BringIntoViewRequester
  *   宽度也一起给（盒子的宽度就是滚动条那一条的宽度）。
  * @param content 抽屉正文（在滚动区里，自带 [ColumnScope]）
  *
- * ## 为什么参数到 7 个（`@Suppress("LongParameterList")`）
+ * ## 为什么参数到 8 个（`@Suppress("LongParameterList")`）
  *
- *  `show` / `title` / `onDismiss` 是抽屉自己的开关与出口，`endAction` / `header` /
+ *  `show` / `title` / `onDismiss` / `onDismissFinished` 是抽屉自己的开关与出口，`endAction` / `header` /
  *  `scrollBarModifier` / `content` 是「这一层抽屉怎么摆」—— 全是行参，与 `NameDialog` /
  *  `IconInputView` 那边同一个理由：拆成 options 对象只会让四个调用点各多一层壳。
  */
@@ -183,6 +185,7 @@ internal fun SettingsPage.PageSheet(
     show: Boolean,
     title: String,
     onDismiss: () -> Unit,
+    onDismissFinished: (() -> Unit)? = null,
     endAction: (@Composable () -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
     scrollBarModifier: Modifier = SHEET_SCROLLBAR_DEFAULT,
@@ -237,10 +240,11 @@ internal fun SettingsPage.PageSheet(
         endAction = endAction,
         backgroundColor = sheetSurfaceColor(),
         onDismissRequest = onDismiss,
-        //  **不再给 `onDismissFinished`**：给成 `onDismiss` 等于让调用方的关闭回调执行两次
+        //  **不把 `onDismiss` 复用成 `onDismissFinished`**：给同一个回调等于让调用方的关闭回调执行两次
         //  （一次在请求时、一次在退场播完），带副作用的关闭（清草稿、翻页、落盘）会做两遍，
-        //  而且第二遍发生在状态已经被改过之后。需要「收场之后再做一件事」的调用点，
-        //  自己传 `PageConfirmDialog` 那个同名参数。
+        //  而且第二遍发生在状态已经被改过之后。本层另留一个独立回调，只服务
+        //  「收场之后再开下一层」那一种调用点。
+        onDismissFinished = onDismissFinished,
         //  **横向内边距全在这一个参数上**（它同时套在把手 / 标题 / 内容上）：收到 [PAGE_MARGIN]
         //  之后标题与行文字的左边线才落在同一条线上。
         insideMargin = DpSize(PAGE_MARGIN, 0.dp),
