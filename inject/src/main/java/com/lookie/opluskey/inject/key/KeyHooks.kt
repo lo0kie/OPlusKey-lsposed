@@ -50,6 +50,10 @@ object KeyHooks {
     @Volatile
     private var inputLayerKeySink: ((KeyEvent) -> Unit)? = null
 
+    /** 输入层先于游戏音量条接管音量键的判据口 —— 同样迟到绑定到 [SideKeyInterceptor]。 */
+    @Volatile
+    private var inputLayerClaimSink: ((KeyEvent) -> Boolean)? = null
+
     /**
      * 上一把唤醒锁顶到的时刻（`uptimeMillis` 截止点）。
      *
@@ -132,7 +136,12 @@ object KeyHooks {
         //  游戏里那条音量条的旁路：系统把按键派发给观察者（`OplusKeyEventUtil`）那一步。
         //  与侧键那条**分开装** —— 挂不上只是「游戏里照旧弹条」，音量键本身不受影响。
         XLog.guard("挂按键观察者派发") {
-            KeyObserverHooks.install(module, loader) { event -> inputLayerKeySink?.invoke(event) }
+            KeyObserverHooks.install(
+                module = module,
+                loader = loader,
+                claim = { event -> inputLayerClaimSink?.invoke(event) == true },
+                feed = { event -> inputLayerKeySink?.invoke(event) },
+            )
         }
 
         //  这一段是安装路径上唯一可能抛的一步（其余各步都包了 guard）：它一旦抛出去，
@@ -208,6 +217,7 @@ object KeyHooks {
                 //  整键交还的「宿主还活着吗」——只在交还位命中那一刻问（结果缓存 1s，见 `HandBackChannel`）
                 hostAlive = { HandBackChannel.hostAlive() },
             )
+        inputLayerClaimSink = interceptor::claimInputLayerChordMember
         inputLayerKeySink = interceptor::onInputLayerKey
         // 主开关翻到「不接管」时撤销已排下的手势（长按枪 / 双击窗 / 连发任务）。
         //  撤销只能由「收到配置广播」触发，不能挂在拦截点那条 early return 上（按住不放时
@@ -238,6 +248,7 @@ object KeyHooks {
         var ok = 0
         //  真正起作用的是哪一档 —— 报告里要写它，否则「装上 1 个」看不出是哪一层接的。
         var usedLabel: String? = null
+        var selectedLayer = -1
         for ((index, layer) in layers.withIndex()) {
             val hit = installPoints(layer.points)
             if (hit > 0) {
@@ -246,9 +257,15 @@ object KeyHooks {
                 }
                 ok = hit
                 usedLabel = layer.label
+                selectedLayer = index
                 break
             }
             XLog.w("${layer.label} 的 ${layer.points.size} 个接管点一个都没装上 ⇒ 试下一档")
+        }
+        if (selectedLayer >= 0 && selectedLayer + 1 < layers.size) {
+            XLog.guard("挂音量组合前置接管点") {
+                installChordFallback(module, layers, selectedLayer + 1, interceptor)
+            }
         }
         hookCount = ok
         // 输入层的组合键（电源 + 音量）：与侧键那条**分开装** —— 它吞掉 ROM 已经判好的组合，
@@ -287,6 +304,67 @@ object KeyHooks {
         }
         XLog.w("组合键 Hook 安装完成：$ok/${points.size} 个接管点")
         return ok
+    }
+
+    /**
+     * 在更低的策略层补一个**只认已配置组合成员**的音量键前置口。
+     *
+     * 游戏输入旁路会绕过已经装上的 `StrategyActionButtonKeyLaunchApp`，把音量键直接送进
+     * `PhoneWindowManagerExtImpl`；主 Hook 只装最高优先级那一层时，这颗音量键仍会被系统当成
+     * 普通音量键调一格。这里只装第一个能挂上的后续层，并且只拦「另一颗真实按下的键与本键
+     * 同属一档生效组合、且当前没有整键交还」的音量键，其余事件原样放行，避免把同一按喂两遍。
+     *
+     * @return 装上的方法数
+     */
+    private fun installChordFallback(
+        module: XposedModule,
+        layers: List<Framework.SideKeyLayer>,
+        fromIndex: Int,
+        interceptor: SideKeyInterceptor,
+    ): Int {
+        for (index in fromIndex until layers.size) {
+            val layer = layers[index]
+            var ok = 0
+            for (point in layer.points) {
+                val handle =
+                    module.hookGuarded(point.method) { chain ->
+                        handleChordFallback(interceptor, point, chain)
+                    }
+                if (handle != null) {
+                    ok++
+                    XLog.w("已 Hook 音量组合前置接管点：$point（${layer.label}）")
+                }
+            }
+            if (ok > 0) return ok
+            XLog.w("${layer.label} 的音量组合前置接管点一个都没装上 ⇒ 试下一层")
+        }
+        XLog.w("后续策略层没有可挂的前置口：游戏输入旁路下组合中的音量键仍可能被系统先调一格")
+        return 0
+    }
+
+    private fun handleChordFallback(
+        interceptor: SideKeyInterceptor,
+        point: Framework.InterceptionPoint,
+        chain: XposedInterface.Chain,
+    ): Any? {
+        val event = firstKeyEvent(chain.args) ?: return proceedOrZero(point, chain)
+        val claimed =
+            try {
+                interceptor.claimInputLayerChordMember(event)
+            } catch (e: Throwable) {
+                XLog.w("策略层组合前置判定失败（放行给系统）：$point", e)
+                false
+            }
+        if (!claimed) return proceedOrZero(point, chain)
+        try {
+            interceptor.onPolicyChordVolume(event)
+        } catch (e: Throwable) {
+            XLog.w("策略层组合补交判定失败（已忽略）：$point", e)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            XLog.w("策略层组合旁路：音量键（keyCode=${event.keyCode}）⇒ 先于系统音量处理接管")
+        }
+        return swallowValueOf(chain, "音量组合前置接管 $point")
     }
 
     /**
@@ -558,18 +636,25 @@ object KeyHooks {
 
         if (handled) return swallowValueOf(chain, "侧键接管 $point") // 接管：吞掉原方法
 
-        return try {
+        return proceedOrZero(point, chain)
+    }
+
+    /**
+     * 原方法（系统自己的那个）抛了时按声明返回类型回填零值。
+     *
+     * **不能回 `null`**：这个文件里 `null` 的含义是「接管」，而我们什么都没做；声明成 `boolean`
+     * 的接管点拿到 null，框架侧拆箱就是 NPE，把「系统自己出错」升级成 system_server 崩。
+     */
+    private fun proceedOrZero(
+        point: Framework.InterceptionPoint,
+        chain: XposedInterface.Chain,
+    ): Any? =
+        try {
             chain.proceed()
         } catch (e: Throwable) {
-            //  原方法（系统自己的那个）抛了。**不能回 `null`**：
-            //   1) 这个文件里 `null` 的含义是「接管」，而这一档我们什么都没做；
-            //   2) 声明成 `boolean` 的那些接管点拿到 null，框架侧拆箱就是 NPE ——
-            //      把「系统自己出错」升级成 system_server 崩。
-            //  按声明返回类型的零值回填：`false` = 不消费，系统那套走到它自己的异常路径上。
             XLog.w("原方法执行失败（按「不接管」返回零值）：$point", e)
             Reflect.zeroOf((chain.executable as? java.lang.reflect.Method)?.returnType)
         }
-    }
 
     /**
      * 组合键那一条的判定日志（判出哪一档、走了哪个槽位）。
@@ -621,7 +706,7 @@ object KeyHooks {
         XLog.w(
             "侧键 Hook 安装完成：装上 $ok 个（${usedLabel ?: "接管点"}）" +
                 if (rest > 0) {
-                    "；另有 $rest 个是后备档的候选，按设计不装（两档同装会把一次按压喂两遍）"
+                    "；另有 $rest 个来自后备档的候选（主侧键判定不装，两档同装会把一次按压喂两遍）"
                 } else {
                     ""
                 },
@@ -894,6 +979,7 @@ internal object KeyObserverHooks {
     fun install(
         module: XposedModule,
         loader: ClassLoader,
+        claim: ((KeyEvent) -> Boolean)? = null,
         feed: ((KeyEvent) -> Unit)? = null,
     ): Int {
         //  候选类 / 方法名只在 `Framework` 的候选表里（一、7）—— 这里只负责装
@@ -910,7 +996,7 @@ internal object KeyObserverHooks {
             XLog.w("没找到按键拦截器入口（游戏音量条会先吞掉音量键，组合判定收不到）")
         }
         for (method in interceptPoints) {
-            if (module.hookGuarded(method) { chain -> handleInterceptor(chain, feed) } != null) {
+            if (module.hookGuarded(method) { chain -> handleInterceptor(chain, claim, feed) } != null) {
                 hooked++
                 XLog.w("已 Hook 按键拦截器派发：${method.declaringClass.name}#${method.name}")
             }
@@ -931,16 +1017,38 @@ internal object KeyObserverHooks {
     }
 
     /**
-     * 在 ROM 的 `GameVolumeUi` 确认吞掉事件之后补交判定器。
+     * 游戏音量条的处理口。
      *
-     *  必须在 `proceed()` 之后：返回值 true 才说明事件不会再走策略层，此时补交不会造成
-     *  「一次物理按下喂两遍」。返回值 false 时原样放行，后面仍由策略层负责。
+     *  已配置的任意组合键 + 音量组合在 `proceed()` 之前直接吞掉并补交，避免 `GameVolumeUi`
+     *  先调一格音量；其余归模块管的音量键仍先让 ROM 拦截，返回值 true 后再补交判定，返回值
+     *  false 时原样放行。跨层重复的同一次物理事件由判定侧的 `eventTime / downTime` 指纹去重。
      */
     private fun handleInterceptor(
         chain: XposedInterface.Chain,
+        claim: ((KeyEvent) -> Boolean)?,
         feed: ((KeyEvent) -> Unit)?,
     ): Any? {
         val event = chain.args.getOrNull(0) as? KeyEvent ?: return chain.proceed()
+        //  先问已锁定的组合按压：同一按在 DOWN 时已经接管，中途场景切成整键交还也要把
+        //  repeat / UP 收完，不能在这里先按当前交还位把后半截放给系统。
+        val claimedAtInput =
+            try {
+                claim?.invoke(event) == true
+            } catch (e: Throwable) {
+                XLog.w("输入层组合判定失败（放行给游戏音量条）：${e.javaClass.simpleName}", e)
+                false
+            }
+        if (claimedAtInput) {
+            try {
+                if (feed != null) feedOnce(event, feed)
+            } catch (e: Throwable) {
+                XLog.w("按键拦截器补交判定失败（已忽略）：${e.javaClass.simpleName}", e)
+            }
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                XLog.w("按键拦截器旁路：组合键音量成员（keyCode=${event.keyCode}）⇒ 直接吞掉，不再交给游戏音量条")
+            }
+            return true
+        }
         if (!claimedByModule(event)) {
             if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 XLog.w("按键拦截器入口：音量键未被模块认领（keyCode=${event.keyCode}）⇒ 放行")

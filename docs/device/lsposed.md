@@ -559,7 +559,8 @@ ColorOS 的启动管理把 `startService` / `bindService` 那一档对所有调�
 - **「侧键 Hook 安装完成：1/3 个接管点」不是故障**：`total` 是**所有档**加起来的候选数
   （策略类 1 + PM 覆写 1 + AOSP PM 1），而档与档之间是逐层降级、第一档装上就停 —— `1/3`
   正是设计结果。原来那行写成 `1/3`，读的人（含这次用户反馈）一律当成「三处只挂上一处、
-  坏了两处」。现在写成「装上 1 个（ColorOS 侧键策略类）；另有 2 个是后备档的候选，按设计不装」。
+  坏了两处」。现在写成「装上 1 个（ColorOS 侧键策略类）；另有 2 个来自后备档的候选（主侧键判定不装，
+  两档同装会把一次按压喂两遍）」。
 - **`ActivityThread#mAllApplicationThreads` 在 Android 17 上已经没有了**：日志里先是
   「找不到字段：…mAllApplicationThreads」，紧接着又「拿到可用 Context（来源：mAllApplicationThreads）」
   —— 后半句是**写死的文案**，真正命中的是 `mAllApplications`。现在把命中的字段名带进日志；

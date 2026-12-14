@@ -621,3 +621,53 @@ ROM 自己的拦截行，没有模块的补交行：
 去重，只允许喂给组合状态机一次。判据行仍是「按键拦截器旁路：音量键归模块管 ⇒ 补交组合判定」；
 若入口进了但事件未被认领，会另有一行「音量键未被模块认领 ⇒ 放行」，用来区分「Hook 没触发」
 与「配置没认领」。
+
+## 四十四、合成组合成员不能进入单键判定，音量键要在游戏音量条前接管（用户日志，2026-12-14，PYB110 / ColorOS 17.0.3）
+
+这一轮用户日志里有两个独立问题，都落在输入层旁路：
+
+1. **截图组合后媒体音量掉一格。** 游戏里的 `setInputByPass` 会绕过
+   `StrategyActionButtonKeyLaunchApp`，把音量键送到 `PhoneWindowManagerExtImpl` →
+   `KeyGestureController`；模块主 Hook 只装优先级最高的策略层，所以音量键仍按系统默认路径
+   调了一格媒体音量。若游戏同时注册了 `GameVolumeUi`，它也会在 `OplusKeyEventUtil` 的拦截器
+   入口先于模块的 `chain.proceed()` 之后补交执行；同时 `Power` 在观察者旁路被模块吞掉，
+   `GameVolumeUi` 侧看不到电源键按下（`GameSpaceUI.GameVolumeUi_Key: volume key first down ... screenshot=false`）。
+2. **合成成员泄漏进单键长按，形成持续负载。** 日志在截图组合之外出现了约 50ms 一次的长按连发：
+
+```text
+Power（StrategyActionButtonKeyLaunchApp）：DOWN keyCode=26
+Vol up（输入层组合）：补记 DOWN keyCode=24
+Vol up（输入层组合）：DOWN 明细 deviceId=-1 source=0 repeat=0 flags=0
+Vol up：长按
+已把侧键手势转给宿主：long（连续触发）
+（每约 50ms 重复，直到 30000ms 兜底停止）
+```
+
+`SideKeyInterceptor.fillMissingChordMembers` 为 ROM 报出的每一对「电源 + 音量」都补记一个
+合成 `DOWN`，即使这一对没有配成任何模块组合；合成事件没有对应的物理 `UP`，却继续落入
+单键 `GestureDetector`。当音量键绑定了长按 / 长按连续触发时，它会一直重复派发、反复唤醒
+宿主并修改音量，直到 `GestureDetector.REPEAT_MAX_MS`（30 秒）保护停止。日志里没有电池 /
+温度采样，不能仅凭日志证明这是发热的唯一来源，但这条失控循环是明确的持续负载与耗电点。
+
+修法：
+
+- `fillMissingChordMembers` 只在该音量键与真实按下的电源键同属一档生效中的已配置组合时补记；
+  合成 `DOWN` 只喂 `ComboDetector`，不进入 `HeldPresses`、`ComboOnlyNative` 或单键
+  `GestureDetector`，没匹配到组合就丢弃。
+- 主接管层之后的第一档可用策略层（通常是 `PhoneWindowManagerExtImpl`）再挂一个极窄的前置口：
+  只认「已真实按住的同组组合成员且这一对配了组合」的音量键，在系统调音量之前吞掉 `DOWN` /
+  `UP` 并补交组合判定；其余事件原样 `chain.proceed()`。同组首键不限于电源键，侧键与用户
+  收集的自定义键同样适用。主策略层正常收到的同一按靠 `downTime` 去重，不会被喂两遍。
+- `KeyObserverHooks` 在 `GameVolumeUi` 执行前也问同一个
+  `SideKeyInterceptor.claimInputLayerChordMember`：命中时直接吞掉音量键的 `DOWN` 与后续
+  `UP` 并补交组合判定；单按音量或没有按着同组键时仍按原路径交给系统。
+- 前置认领本身先走 `claimedByModule`：当前场景把音量键整键交还系统时，输入层与策略兜底
+  都不抢占，原事件继续交给系统；已经认领的同一按仍靠 `downTime` 维持到抬手，不受中途
+  场景变化影响。
+- 原生「电源 + 音量」组合闸门 `ChordGuard` 也按同一交还口径检查两颗成员键：任一成员被
+  场景整键交还时不再吞 ROM 判定，原方法继续交给系统；全部成员都未交还时才按既有规则接管。
+
+新增判据行：`已 Hook 音量组合前置接管点`、`策略层组合旁路：音量键…⇒ 先于系统音量处理接管`、
+`…（输入层组合）：组合中的另一颗键已按下 ⇒ 先于系统音量处理接管` 与
+`按键拦截器旁路：组合键音量成员（keyCode=…）⇒ 直接吞掉，不再交给游戏音量条`。它们只在
+对应的旁路确实接管时出现；该路径属输入层 / 策略层 Hook，改完必须真机验证。

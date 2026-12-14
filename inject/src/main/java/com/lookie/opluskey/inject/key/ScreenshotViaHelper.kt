@@ -10,6 +10,7 @@ import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.inject.wire.ConfigChannel
+import com.lookie.opluskey.inject.wire.HandBackChannel
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
 import java.util.function.Consumer
@@ -270,13 +271,15 @@ internal object ScreenshotViaHelper {
  *  （`com.android.server.input` 那一层）就判完并派发下去了，比 policy 早。policy 上吞掉的
  *  那一下对它不可见 —— 表现就是「两颗键都加到自定义按键里了，一起按还是截图」。
  *
- * ## 判据：**接管即归我们**（用户口径）
+ * ## 判据：**接管且未整键交还即归我们**（用户口径）
  *
- *  两颗键都在配置里、且都开着接管 ⇒ 吞。不再额外要求「这一对恰好配了一档组合」：
+ *  两颗键都在配置里、都开着接管，且此刻没有任何一颗被场景整键交还 ⇒ 吞。不再额外要求
+ *  「这一对恰好配了一档组合」：
  *  「接管」这个动作的语义就是「这套键归模块」，系统那一下该让位 —— 接管了却还让 ROM 截一张图，
  *  用户读到的是「接管没生效」。
  *
- *  想让系统那一下照常发生，唯一的出口是把这两颗键里的一颗停用（或关掉总闸）——
+ *  想让系统那一下照常发生，出口是把这两颗键里的一颗停用、关掉总闸，或由场景状态机把任一
+ *  成员整键交还系统 ——
  *  「这一档没绑动作」不算出口：留空只表示「这一档什么都不做」，不代表这一次要交回 ROM。
  *
  *  返回值按原方法的**声明返回类型**回填（[swallowValueOf]）：`void` 用 `null`（框架里 `null`
@@ -363,6 +366,10 @@ internal object ChordGuard {
             val key = config.keyForRawCode(code) ?: return null
             //  `enabledOf` 里已含主开关：总闸关着时一律 false，行为与原生一致。
             if (!ConfigChannel.enabledOf(key.id)) return null
+            if (HandBackChannel.handBackOf(key.id.id) && HandBackChannel.hostAlive()) {
+                XLog.w("组合键：${key.id.label} 场景命中整键交还 ⇒ 不吞 ROM 判定，放行给系统")
+                return null
+            }
             found += key
         }
         return found
