@@ -26,7 +26,6 @@ import com.lookie.opluskey.inject.wire.ConfigChannel
 import com.lookie.opluskey.inject.wire.HandBackChannel
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 「不在白名单」那条日志**不报**的几个键码 —— 音量 / 电源。
@@ -152,22 +151,11 @@ internal class SideKeyInterceptor(
             holdAwake = holdAwake,
         )
 
-    /**
-     * 真正到达侧键策略层的按下。输入层组合判定可能走游戏模式的输入旁路，提前吞掉第二颗键；
-     * 这张表只用来分辨「这一颗已经由正常路径送进来了」，补记的键盘外状态不能反过来冒充它。
-     */
+    /** 真正到达侧键策略层的按下。整键交还和组合前置认领都以这张表为凭。 */
     private val physicalDown = ConcurrentHashMap.newKeySet<String>()
 
     /** 每颗真实按下的 `downTime` —— 多层 Hook 看到同一次事件时用来认出「这一按已经喂过」。 */
     private val physicalDownAt = ConcurrentHashMap<String, Long>()
-
-    /** 每颗键真实按下的代号；同一按被输入层重载调用多次时，整组代号不变。 */
-    private val physicalDownVersion = ConcurrentHashMap<String, Long>()
-    private val physicalDownCounter = AtomicLong()
-
-    /** 上一次已处理的输入层组合对应哪一组真实按下代号。 */
-    @Volatile
-    private var lastInputLayerChord: String? = null
 
     /**
      * 已被输入层 / 策略层前置口接管的音量键：键码 → 这次按压的 `downTime`。
@@ -178,6 +166,15 @@ internal class SideKeyInterceptor(
      */
     private val inputLayerClaimed = ConcurrentHashMap<Int, Long>()
 
+    /**
+     * 已被前置口判定为「这一下不归模块」的音量键：键码 → 这次按压的 `downTime`。
+     *
+     *  「只参与组合」的音量键在组合尚未成立时必须原样交给系统，但同一次物理按下会被输入层、
+     *  策略层等多处看到；不记住这个否定结论，后面一层会把它重新喂进判定器，甚至按「同组已有
+     *  按键」又吞掉。新的一次按下会覆盖旧记录，抬手仍按 [inputLayerClaimed] 决定后续是否吞。
+     */
+    private val inputLayerPassed = ConcurrentHashMap<Int, Long>()
+
     /** 上一件已喂判定器的物理事件：多个 Hook 层看到同一次事件时只处理一次。 */
     private var lastFedEventTime = Long.MIN_VALUE
     private var lastFedDownTime = Long.MIN_VALUE
@@ -185,8 +182,9 @@ internal class SideKeyInterceptor(
     private var lastFedKeyCode = -1
     private var lastFedRepeat = -1
 
-    /** 计算 [lastInputLayerChord] 的复用缓冲区，避免输入层每次回调都新建集合或拼接字符串。 */
-    private val chordSignature = StringBuilder(64)
+    /** 上一件已喂事件的结果；同一次物理事件跨层重见时要原样返回，不能把「放行」改判成「吞掉」。 */
+    @Volatile
+    private var lastFedSwallowed = false
 
     /**
      * 一档组合 → 判定层的 [ComboBinding]。
@@ -260,9 +258,8 @@ internal class SideKeyInterceptor(
         runCatching { combo.reset() }
         runCatching { physicalDown.clear() }
         runCatching { physicalDownAt.clear() }
-        runCatching { physicalDownVersion.clear() }
         runCatching { inputLayerClaimed.clear() }
-        runCatching { lastInputLayerChord = null }
+        runCatching { inputLayerPassed.clear() }
     }
 
     /**
@@ -471,9 +468,8 @@ internal class SideKeyInterceptor(
             //  物理按下表也会参与组合理由的前置认领：旧配置留下的「假按住」不能抢下一次音量。
             physicalDown.clear()
             physicalDownAt.clear()
-            physicalDownVersion.clear()
-            lastInputLayerChord = null
             inputLayerClaimed.clear()
+            inputLayerPassed.clear()
         } catch (e: Throwable) {
             XLog.w("撤销待定手势失败（已忽略）：${e.javaClass.simpleName}", e)
         }
@@ -536,20 +532,20 @@ internal class SideKeyInterceptor(
      * 字段按 `eventTime / downTime / action / keyCode / repeat` 定格，第二次见到直接忽略。
      */
     @Synchronized
-    private fun alreadyFed(keyEvent: KeyEvent): Boolean {
+    private fun alreadyFed(keyEvent: KeyEvent): Boolean? {
         val duplicate =
             keyEvent.eventTime == lastFedEventTime &&
                 keyEvent.downTime == lastFedDownTime &&
                 keyEvent.action == lastFedAction &&
                 keyEvent.keyCode == lastFedKeyCode &&
                 keyEvent.repeatCount == lastFedRepeat
-        if (duplicate) return true
+        if (duplicate) return lastFedSwallowed
         lastFedEventTime = keyEvent.eventTime
         lastFedDownTime = keyEvent.downTime
         lastFedAction = keyEvent.action
         lastFedKeyCode = keyEvent.keyCode
         lastFedRepeat = keyEvent.repeatCount
-        return false
+        return null
     }
 
     /**
@@ -570,8 +566,10 @@ internal class SideKeyInterceptor(
             return inputLayerClaimed[code] == downTime
         }
         if (inputLayerClaimed[code] == downTime) return true
+        if (inputLayerPassed[code] == downTime) return false
         //  新的一次按下重新判：上一次 UP 丢了时不能被旧账一直吞掉
         inputLayerClaimed.remove(code)
+        inputLayerPassed.remove(code)
         //  收集期由判定入口统一上报并吞键；前置口先吞掉会让 KeyWatch 永远收不到这颗音量键。
         if (KeyWatch.active) return false
         //  与所有拦截路径共用同一份归属判据：场景把音量键整键交还系统时，组合前置口也不能抢。
@@ -585,79 +583,19 @@ internal class SideKeyInterceptor(
             physicalDown.remove(volume.id.id)
             physicalDownAt.remove(volume.id.id)
         }
+        //  「只参与组合」的音量键没有单键动作：这一下该不该压，只由 ComboOnlyNative 说了算。
+        //  「同组另一颗键按着」不等于组合已成立（按住档还有起点时长与先后条件）—— 先喂一次，
+        //  真吞才接管；返回放行时由 [feedDetector] 清掉判定器里的临时按下并记下这次否定结论。
+        if (volume.comboOnly) {
+            if (!feedDetector(volume.id, "输入层组合", keyEvent, volume)) return false
+            inputLayerClaimed[code] = downTime
+            XLog.w("${volume.id.label}（输入层组合）：组合已成立或需要等待 ⇒ 先于系统音量处理接管")
+            return true
+        }
         if (!ConfigChannel.hasLiveComboWithAny(volume.id, physicalDown)) return false
         inputLayerClaimed[code] = downTime
         XLog.w("${volume.id.label}（输入层组合）：组合中的另一颗键已按下 ⇒ 先于系统音量处理接管")
         return true
-    }
-
-    /**
-     * ROM 已在输入层确认了一组「电源 + 音量」。策略层若被游戏输入旁路避开，只会送来 Power；
-     * 这里把仍缺的成员补进同一个组合状态机。
-     *
-     * 正常路径已看到两颗键时全部跳过；同一事件被输入层重载调用多次时，真实按下代号不变，
-     * 也不会重复补记。只有真实 Power 仍在按着时才补其它成员，绝不反向制造 Power：输入层在
-     * Power 抬手或单按音量时也会带着整组候选码调用。
-     */
-    @Synchronized
-    fun onInputLayerChord(codes: IntArray) {
-        // 输入层在 Power 抬手、单独按音量等事件上也会带着整组候选码调用。只有真实 Power DOWN
-        // 已经到达策略层时，才说明这是一次 Power 已到、另一颗成员被输入旁路截掉的组合；
-        // 反过来补 Power 会把单按音量凭空变成 Power 单击或长按。
-        val powerKey = enabledPowerIn(codes) ?: return
-        if (!physicalDown.contains(powerKey.id.id)) return
-        if (!chordSignatureChanged(codes)) return
-        fillMissingChordMembers(codes, powerKey)
-    }
-
-    private fun enabledPowerIn(codes: IntArray): KeyConfig? {
-        for (code in codes) {
-            if (code != KeyEvent.KEYCODE_POWER) continue
-            val key = ConfigChannel.config.keyForRawCode(code) ?: continue
-            if (ConfigChannel.enabledOf(key.id)) return key
-        }
-        return null
-    }
-
-    private fun chordSignatureChanged(codes: IntArray): Boolean {
-        chordSignature.setLength(0)
-        for (code in codes) {
-            val key = ConfigChannel.config.keyForRawCode(code) ?: continue
-            if (!ConfigChannel.enabledOf(key.id)) continue
-            if (chordSignature.isNotEmpty()) chordSignature.append(',')
-            chordSignature
-                .append(key.id.id)
-                .append('=')
-                .append(physicalDownVersion[key.id.id] ?: 0L)
-        }
-        if (lastInputLayerChord?.contentEquals(chordSignature) == true) return false
-        lastInputLayerChord = chordSignature.toString()
-        return true
-    }
-
-    private fun fillMissingChordMembers(
-        codes: IntArray,
-        powerKey: KeyConfig,
-    ) {
-        for (code in codes) {
-            val key = ConfigChannel.config.keyForRawCode(code) ?: continue
-            if (!ConfigChannel.enabledOf(key.id)) continue
-            if (key.id == powerKey.id) continue
-            if (physicalDown.contains(key.id.id)) continue
-            val ref = keyRefOf(key.id)
-            if (combo.isInActiveCombo(ref)) continue
-            if (combo.isDown(ref)) combo.discardOrphan(ref)
-            if (!ConfigChannel.hasLiveComboWith(powerKey.id, key.id)) continue
-            XLog.w("${key.id.label}（输入层组合）：补记 DOWN keyCode=$code")
-            feedDetector(
-                id = key.id,
-                point = "输入层组合",
-                keyEvent = KeyEvent(KeyEvent.ACTION_DOWN, code),
-                keyConfig = key,
-                recordPhysical = false,
-                synthetic = true,
-            )
-        }
     }
 
     /**
@@ -970,18 +908,49 @@ internal class SideKeyInterceptor(
         point: String,
         keyEvent: KeyEvent,
         keyConfig: KeyConfig,
-        recordPhysical: Boolean = true,
-        synthetic: Boolean = false,
+    ): Boolean {
+        if (keyEvent.deviceId >= 0) {
+            alreadyFed(keyEvent)?.let { return it }
+        }
+        val swallowed = feedDetectorOnce(id, point, keyEvent, keyConfig)
+        if (keyEvent.deviceId >= 0) recordFedOutcome(swallowed)
+        if (
+            !swallowed &&
+            keyConfig.comboOnly &&
+            keyEvent.action == KeyEvent.ACTION_DOWN &&
+            keyEvent.repeatCount == 0
+        ) {
+            // ComboOnlyNative 接住后会先喂组合状态机，再按触发方式决定压不压。PASS 表示这一下
+            // 连临时按下都不该留在组合账上 —— 清掉，否则系统收下音量键、模块却以为它还按着。
+            combo.discardOrphan(keyRefOf(id))
+            physicalDown.remove(id.id)
+            physicalDownAt.remove(id.id)
+            val code = keyEvent.keyCode
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                inputLayerPassed[code] = keyEvent.downTime
+            }
+        }
+        return swallowed
+    }
+
+    @Synchronized
+    private fun recordFedOutcome(swallowed: Boolean) {
+        lastFedSwallowed = swallowed
+    }
+
+    private fun feedDetectorOnce(
+        id: KeyId,
+        point: String,
+        keyEvent: KeyEvent,
+        keyConfig: KeyConfig,
     ): Boolean =
         try {
-            if (recordPhysical && keyEvent.deviceId >= 0 && alreadyFed(keyEvent)) return true
-            if (recordPhysical && keyEvent.deviceId >= 0) {
+            if (keyEvent.deviceId >= 0) {
                 when (keyEvent.action) {
                     KeyEvent.ACTION_DOWN -> {
                         if (keyEvent.repeatCount == 0) {
                             physicalDown.add(id.id)
                             physicalDownAt[id.id] = keyEvent.downTime
-                            physicalDownVersion[id.id] = physicalDownCounter.incrementAndGet()
                         }
                     }
 
@@ -993,7 +962,7 @@ internal class SideKeyInterceptor(
             }
             //  「只参与非首键的按住组合」的键走另一条更短的路：不判单键手势，收发都交给那本账
             //  （压住 / 什么时候还回去，见 `ComboOnlyNative`）。
-            if (keyConfig.comboOnly && !synthetic) {
+            if (keyConfig.comboOnly) {
                 return comboOnlyNative.onKey(id, point, keyEvent)
             }
             // 判定参数**不在这里刷**：判定器直接读传进去的 `keyConfig`（每颗键各一份）。
@@ -1044,19 +1013,11 @@ internal class SideKeyInterceptor(
                                 //  压住 ⇒ 吞掉这条 DOWN，等窗口到点再补交。
                                 //  **压不住**（快速连按的第二击、且这颗键配了多击）⇒ 落到下面那条
                                 //  单键判定 —— 连击看的是两击间隔，再压一遍必断（见 `HeldPresses.hold`）。
-                                //  合成成员没有自己的抬手：只能留在组合账上等别的成员，绝不交给单键。
-                                if (synthetic) return true
                                 if (held.hold(ref, spec, ConfigChannel.holdWindowMsFor(id))) return true
                             }
 
                             //  与组合无关：照旧立刻判单键（这条路上没有可等的东西）
-                            ComboDetector.Down.PASS -> {
-                                if (synthetic) {
-                                    combo.discardOrphan(ref)
-                                    XLog.w("${id.label}（输入层组合）：未匹配已配置组合 ⇒ 丢弃合成按下，不进入单键判定")
-                                    return true
-                                }
-                            }
+                            ComboDetector.Down.PASS -> {}
                         }
                         detector.onKeyDown(ref, spec)
                         true

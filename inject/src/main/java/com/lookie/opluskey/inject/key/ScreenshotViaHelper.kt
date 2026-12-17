@@ -264,12 +264,14 @@ internal object ScreenshotViaHelper {
 
 /**
  * ROM 自己判的「电源 + 音量」组合键 —— 这一对键**都归模块管**时，把这次判定吞掉。
- * 同时把策略层被游戏输入旁路截掉的成员补交 [SideKeyInterceptor]，否则模块自己的状态机只收到
- * 先到的 Power，最终会把这一按当成 Power 单击执行。
  *
  *  为什么要在输入层再拦一次：侧键接管点落在 policy 的策略类上，而组合键在**输入层**
  *  （`com.android.server.input` 那一层）就判完并派发下去了，比 policy 早。policy 上吞掉的
  *  那一下对它不可见 —— 表现就是「两颗键都加到自定义按键里了，一起按还是截图」。
+ *
+ *  **输入层这张表只用于吞 ROM 判定，绝不拿来合成按键。** ROM 在单按 Power 时也会用
+ *  「Power + 音量上 / 下」的候选表调用这个方法；若把表内成员当成真实按下，就会凭空补出
+ *  音量下并误触发截图。真实音量成员由 `OplusKeyEventUtil` 旁路和策略层前置口补交。
  *
  * ## 判据：**接管且未整键交还即归我们**（用户口径）
  *
@@ -305,10 +307,7 @@ internal object ChordGuard {
      *
      * @return 吞掉时按 [swallowValueOf] 回填；不吞时原样放行
      */
-    fun handle(
-        chain: XposedInterface.Chain,
-        onOwnedChord: ((IntArray) -> Unit)? = null,
-    ): Any? {
+    fun handle(chain: XposedInterface.Chain): Any? {
         //  键码表是这一层的唯一入口判据：两种参数形态都要认（见 [codesOf]），一只都取不到就当
         //  不是组合键，原样放行。
         val codes = codesOf(chain.args)
@@ -338,13 +337,6 @@ internal object ChordGuard {
                 XLog.w("组合键：判定失败（放行给 ROM）：${e.javaClass.simpleName}", e)
                 null
             } ?: return chain.proceed()
-        if (onOwnedChord != null) {
-            try {
-                onOwnedChord(pair)
-            } catch (e: Throwable) {
-                XLog.w("组合键：输入层补记失败（已忽略）：${e.javaClass.simpleName}", e)
-            }
-        }
         //  判据行：这一行出现就说明「组合键确实走到输入层」且被拦下了 —— 排查时先看它。
         XLog.w("组合键（${pair.joinToString("+")}）：两颗键都归模块管 ⇒ 吞掉 ROM 的这次判定")
         return swallowValueOf(chain, keys.joinToString("+") { it.id.id })

@@ -571,11 +571,10 @@ Power  UP   → 模块按 Power 单击执行 keyevent:26 → goToSleep
 游戏模式的 `setInputByPass` 使音量键绕过策略层，而 Telegram 等普通前台路径没有这道旁路，
 这正是同一按法只在部分全屏游戏里失败的原因。
 
-修法在输入层接管点：`ChordGuard` 确认「电源 + 音量」都归模块管后，先通知
-`SideKeyInterceptor.onInputLayerChord`；只有真实 Power DOWN 已到策略层、另一颗音量键没到时，
-才补记音量成员。输入层在 Power 抬手和单按音量时也会带着整组候选码调用，所以不能反向补
-Power，否则单按音量会凭空变成 Power 单击或长按。补记另用物理按下代号过滤输入层重载；正常
-路径两颗都到齐时不补，保持原判定。
+修法分两层：真实音量成员由游戏输入旁路的 `OplusKeyEventUtil.needIntercept` 前置口与
+`PhoneWindowManagerExtImpl` 前置口补交组合判定；`ChordGuard` 只吞 ROM 已经判好的组合，
+不从输入层键码表合成成员。输入层在单按 Power、Power 抬手、单按音量等场景都会带着候选码
+调用，那张表不能证明成员真的按下（见第四十五节）。
 
 ## 四十二、游戏音量条在观察者之前就截走了音量键（用户日志，2026-12-14，PLK110 / ColorOS 17.0.0）
 
@@ -643,7 +642,7 @@ Vol up：长按
 （每约 50ms 重复，直到 30000ms 兜底停止）
 ```
 
-`SideKeyInterceptor.fillMissingChordMembers` 为 ROM 报出的每一对「电源 + 音量」都补记一个
+修复前的 `SideKeyInterceptor.fillMissingChordMembers` 为 ROM 报出的每一对「电源 + 音量」都补记一个
 合成 `DOWN`，即使这一对没有配成任何模块组合；合成事件没有对应的物理 `UP`，却继续落入
 单键 `GestureDetector`。当音量键绑定了长按 / 长按连续触发时，它会一直重复派发、反复唤醒
 宿主并修改音量，直到 `GestureDetector.REPEAT_MAX_MS`（30 秒）保护停止。日志里没有电池 /
@@ -651,9 +650,8 @@ Vol up：长按
 
 修法：
 
-- `fillMissingChordMembers` 只在该音量键与真实按下的电源键同属一档生效中的已配置组合时补记；
-  合成 `DOWN` 只喂 `ComboDetector`，不进入 `HeldPresses`、`ComboOnlyNative` 或单键
-  `GestureDetector`，没匹配到组合就丢弃。
+- 输入层候选键表不再生成任何按键；`ChordGuard` 只吞 ROM 判定，真实音量成员只由下述前置口
+  按实际 `KeyEvent` 补交。
 - 主接管层之后的第一档可用策略层（通常是 `PhoneWindowManagerExtImpl`）再挂一个极窄的前置口：
   只认「已真实按住的同组组合成员且这一对配了组合」的音量键，在系统调音量之前吞掉 `DOWN` /
   `UP` 并补交组合判定；其余事件原样 `chain.proceed()`。同组首键不限于电源键，侧键与用户
@@ -671,3 +669,25 @@ Vol up：长按
 `…（输入层组合）：组合中的另一颗键已按下 ⇒ 先于系统音量处理接管` 与
 `按键拦截器旁路：组合键音量成员（keyCode=…）⇒ 直接吞掉，不再交给游戏音量条`。它们只在
 对应的旁路确实接管时出现；该路径属输入层 / 策略层 Hook，改完必须真机验证。
+
+## 四十五、输入层候选键表不是真实按键证据（用户日志，2026-12-15，PYB110 / ColorOS 17.0.2）
+
+单按 Power 时，策略层只出现 Power `DOWN`，随后输入层以两张候选表调用 `handleKeyGesture`：
+
+```text
+Power DOWN keyCode=26
+组合键手势：keycodes=[24,26]
+组合键（26+24）：两颗键都归模块管 ⇒ 吞掉 ROM 的这次判定
+Vol down（输入层组合）：补记 DOWN keyCode=25
+Vol down（输入层组合）：DOWN keyCode=25
+组合键：Power + Vol down 同时按下（cmb1）
+组合键：cmb1（ck1 + ck2）单击 → screenshot:full
+```
+
+同一按中 `[24,26]` 与 `[25,26]` 都是 ROM 的候选组合，音量键并未真实到达策略层；旧逻辑只看
+Power 仍在按住，就从候选表补出音量下，导致单按 Power 误触发截图。输入层这张表只能回答
+「ROM 正在判哪组组合」，不能证明表中每颗键都真实按下。
+
+判据：`ChordGuard` 只吞 ROM 判定，绝不根据候选表合成 `DOWN`。模块组合的成员只能来自真实
+`KeyEvent`：策略层、`OplusKeyEventUtil.needIntercept` 前置口或 `PhoneWindowManagerExtImpl`
+前置口。

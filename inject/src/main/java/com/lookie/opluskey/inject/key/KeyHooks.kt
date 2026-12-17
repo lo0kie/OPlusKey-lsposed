@@ -268,9 +268,9 @@ object KeyHooks {
             }
         }
         hookCount = ok
-        // 输入层的组合键（电源 + 音量）：与侧键那条**分开装** —— 它吞掉 ROM 已经判好的组合，
-        //  并把游戏输入旁路没送到策略层的成员补交同一个判定器。装不上时侧键照常工作，各记一行 w。
-        XLog.guard("挂组合键接管点") { installChordHooks(module, loader, interceptor) }
+        // 输入层的组合键（电源 + 音量）：与侧键那条**分开装** —— 它只吞掉 ROM 已经判好的组合，
+        //  不根据候选键表合成成员。装不上时侧键照常工作，各记一行 w。
+        XLog.guard("挂组合键接管点") { installChordHooks(module, loader) }
         //  **只要有接管点就算装过**，不能用 `ok > 0`：接管点 0 个时安装照样已经把广播入口、
         //  组合键 Hook、KeyWatch 挂上了，再进来一次会各挂第二份（同一条广播处理两遍）。
         installed = true
@@ -287,7 +287,6 @@ object KeyHooks {
     private fun installChordHooks(
         module: XposedModule,
         loader: ClassLoader,
-        interceptor: SideKeyInterceptor? = null,
     ): Int {
         val points = Framework.findChordPoints(loader)
         if (points.isEmpty()) return 0
@@ -295,7 +294,7 @@ object KeyHooks {
         for (p in points) {
             if (
                 module.hookGuarded(p.method) { chain ->
-                    ChordGuard.handle(chain, interceptor?.let { it::onInputLayerChord })
+                    ChordGuard.handle(chain)
                 } != null
             ) {
                 ok++
