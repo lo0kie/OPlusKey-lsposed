@@ -29,8 +29,8 @@ import org.junit.Test
  *  当前版本改过正文就拒收。
  */
 class ConfigCodecTest {
-    private val versionLine = Regex("\"version\"\\s*:\\s*\\d+")
-    private val md5Line = Regex("\"md5\"\\s*:\\s*\"[^\"]*\"")
+    private val versionLine = Regex("""["]version["]\s*:\s*\d+""")
+    private val md5Line = Regex("""["]md5["]\s*:\s*["][^"]*["]""")
 
     private fun serialized(): String = ConfigCodec.serialize(Config.DEFAULT)
 
@@ -131,7 +131,7 @@ class ConfigCodecTest {
         val text =
             serialized()
                 .replace(versionLine, "\"version\": ${ConfigCodec.VERSION - 1}")
-                .replace(md5Line, "\"md5\": \"00000000000000000000000000000000\"")
+                .replace(md5Line, """"md5": "00000000000000000000000000000000"""")
         assertNotNull("老版本文件被 md5 拦掉了（那一支不该校验）", ConfigCodec.parseOrNull(text))
     }
 
@@ -143,7 +143,7 @@ class ConfigCodecTest {
         val text =
             serialized()
                 .replace(versionLine, "\"version\": ${ConfigCodec.VERSION + 1}")
-                .replace(md5Line, "\"md5\": \"00000000000000000000000000000000\"")
+                .replace(md5Line, """"md5": "00000000000000000000000000000000"""")
         assertNotNull("更新的版本写下的文件被 md5 拦掉了（那一支不该校验）", ConfigCodec.parseOrNull(text))
     }
 
@@ -172,7 +172,7 @@ class ConfigCodecTest {
         //  md5 是「按当前 DTO 重新编码」算的，所以只有**改一个取值**才算改正文 ——
         //  改空白、改键序都会被重编码抹平（那是设计如此：md5 认的是语义，不是字节）。
         val text = serialized()
-        val tampered = text.replace(Regex("\"language\"\\s*:\\s*\"auto\""), "\"language\": \"en\"")
+        val tampered = text.replace(Regex("""["]language["]\s*:\s*["]auto["]"""), """"language": "en"""")
         assertNotEquals("这一条测试自己没改到正文（线格式的字段名变了？）", text, tampered)
         assertNull("当前版本改过正文却仍然解析成功 —— md5 那一支没起作用", ConfigCodec.parseOrNull(tampered))
     }

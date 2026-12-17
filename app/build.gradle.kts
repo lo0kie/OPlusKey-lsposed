@@ -86,7 +86,7 @@ plugins {
     // 格式化（引擎 ktlint，规则见根目录 .editorconfig）
     id("com.diffplug.spotless")
     // 静态检查（规则见 config/detekt/detekt.yml，存量见同目录 baseline.xml）
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 android {

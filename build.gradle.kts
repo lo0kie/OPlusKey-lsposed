@@ -8,7 +8,7 @@ plugins {
     // 格式化：Spotless 管仓库形态（缩进 / 换行 / 导入顺序），引擎用 ktlint
     id("com.diffplug.spotless") version "8.10.4" apply false
     // 静态检查：detekt 管「代码本身」的问题（复杂度 / 可疑写法 / 死代码），与 ktlint 不重叠
-    id("io.gitlab.arturbosch.detekt") version "1.23.8" apply false
+    id("dev.detekt") version "2.0.0-alpha.8" apply false
 }
 
 /**
@@ -32,7 +32,7 @@ val ktlintRules =
         "max_line_length" to "140",
         // 死 import：这条规则在 ktlint 1.8 的默认配置里**不生效**（实测：完全无引用的 import
         //  也原地不动），必须显式打开。它按 PSI 的引用表达式判，不是按文本出现 —— 所以
-        //  `val size = 1` 这种同名局部变量不会把它糊弄过去（detekt 的 UnusedImports 会）。
+        //  `val size = 1` 这种同名局部变量不会把它糊弄过去（detekt 的 UnusedImport 会）。
         "ktlint_standard_no-unused-imports" to "enabled",
     )
 
@@ -205,17 +205,17 @@ subprojects {
     //
     //  基线是全仓库共用一份：`config/detekt/baseline.xml` 里每条都带文件与签名，
     //  detekt 按「本模块扫到的文件」去匹配，匹配不上就静默忽略 —— 所以共用一份不会互相污染。
-    plugins.withId("io.gitlab.arturbosch.detekt") {
-        extensions.configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {
+    plugins.withId("dev.detekt") {
+        extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
             // 默认规则集全开，`detekt.yml` 只做少量覆盖（见那份文件的说明）
-            buildUponDefaultConfig = true
+            buildUponDefaultConfig.set(true)
             config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-            baseline = rootProject.file("config/detekt/baseline.xml")
-            parallel = true
+            baseline.set(rootProject.file("config/detekt/baseline.xml"))
+            parallel.set(true)
         }
-        tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
-            // 与 Kotlin 的 jvmTarget 一档：detekt 自己也要能读 Java 21 的字节码
-            jvmTarget = "21"
+        tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+            // 与 Kotlin 的 jvmTarget 一档：detekt 运行在 JDK 25 上，分析目标仍是 Java 21 字节码
+            jvmTarget.set("21")
             //  **把所有变体源集都扫进来**：detekt 对 Android 项目默认只看 `src/main/java`，
             //  而「哪一档有什么能力」正是由 `src/{debug,release,releaseLog}/…/BuildFlags.kt` 决定的
             //  —— 那十来个文件从没进过静态检查，等于最该被管的代码正好在规则之外
@@ -233,9 +233,8 @@ subprojects {
             reports {
                 html.required.set(true)
                 sarif.required.set(true)
-                md.required.set(false)
-                xml.required.set(false)
-                txt.required.set(false)
+                markdown.required.set(false)
+                checkstyle.required.set(false)
             }
         }
     }

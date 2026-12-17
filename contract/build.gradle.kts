@@ -2,7 +2,7 @@ plugins {
     id("java-library")
     id("org.jetbrains.kotlin.jvm")
     id("com.diffplug.spotless")
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 java {

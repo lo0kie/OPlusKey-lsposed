@@ -197,7 +197,7 @@
   CI 的「校验依赖锁定」那一步会重写一遍再比对，红灯在那里。
     - **校验元数据是同一件事的另一半**：`gradle/verification-metadata.xml` 逐文件记 sha256，新版本一进来
       就缺条目，CI 在**第一条**就红在「Dependency verification failed」上 —— 那时报错长在插件解析处，
-      看着像别的问题。一条命令把两半做完：**`python3 tools/relock.py`**（要求 JDK 21）。
+      看着像别的问题。一条命令把两半做完：**`python3 tools/relock.py`**（要求 JDK 25）。
       **不许把它放宽成 `lenient` / `off`**：这份白名单是唯一拦得住「依赖被换掉」的东西。
     - **补齐只覆盖「这一趟真正解析到的」配置**：只跑 `help` 会漏掉 lint / aapt2 那一批，于是补完还红、
       表现成「一轮又一轮」。所以脚本带的是 `gate :app:assembleDebug` 那一整条，别自己简化成最小目标。

@@ -39,11 +39,11 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CI 里别赌那次下载。
-      - name: 装 JDK 21
+      - name: 装 JDK 25
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       # compileSdk = 37 对应 `platforms;android-37.0`（Android 17 带小版本，目录也带）。
       - name: 装 Android SDK（platform 37.0 / build-tools 36.0.0）
@@ -87,30 +87,28 @@ jobs:
       # （= `spotlessCheck detekt lintDebug testDebugUnitTest`，三个模块一起算），与本地同一条命令
       #  （AGENTS.md 二、1.2）。单测只有 `:core` 有 —— 那一层是纯函数最集中的地方，跑在本机 JVM 上。
       #
-      #  构建期那条 Gradle 弃用警告来自 **detekt 自己的 Gradle 插件**：`DetektPlugin.apply`
-      #  一进来就调 `ReportingExtension.file(...)`（Gradle 9 起弃用，Gradle 10 删除）。
-      #  1.23.8 已是最新稳定版、上游修复只在未发布的 2.0，项目侧无法规避 ——
-      #  所以把**只有这一条**记为已知项放行；换成白名单而不是关警告：
-      #  之后任何**新的**弃用都会让这一步失败（关掉 `--warning-mode` 就等于连回归一起盖住）。
+      #  构建期任何 Gradle 弃用都会让这一步失败（关掉 `--warning-mode` 就等于连回归一起盖住）。
+      #  detekt 1.23.8 曾经触发 `ReportingExtension.file(String)` 弃用, 升到 detekt 2 后已消失,
+      #  所以不再保留任何已知项白名单。
       - name: 静态检查（格式化 / detekt / lint）
         run: |
           set -o pipefail
           log="${RUNNER_TEMP:-/tmp}/gate.log"
           ./gradlew gate --warning-mode all 2>&1 | tee "$log"
-          #  **`grep -v` 无命中时返回 1**（那正是「没有新的弃用」），但 `|| true` 也会把
+          #  **`grep` 无命中时返回 1**（那正是「没有弃用」），但 `|| true` 也会把
           #  退出码 2（正则写坏 / 文件读不了）吞成空结果 —— 那一步就成了一条空转的闸。
           #  所以分开判：0 与 1 都算正常，2 及以上报错。
           set +e
-          extra=$(grep -i "has been deprecated" "$log" | grep -v "ReportingExtension.file(String)")
-          extra_status=$?
+          deprecated=$(grep -i "has been deprecated" "$log")
+          deprecated_status=$?
           set -e
-          if [ "$extra_status" -gt 1 ]; then
-            echo "::error::弃用扫描本身出错（grep 退出码 $extra_status）"
+          if [ "$deprecated_status" -gt 1 ]; then
+            echo "::error::弃用扫描本身出错（grep 退出码 $deprecated_status）"
             exit 1
           fi
-          if [ -n "$extra" ]; then
-            echo "::error::出现了新的 Gradle 弃用用法（已知的那条只有 detekt 的 ReportingExtension.file）"
-            echo "$extra"
+          if [ -n "$deprecated" ]; then
+            echo "::error::出现了 Gradle 弃用用法"
+            echo "$deprecated"
             exit 1
           fi
 

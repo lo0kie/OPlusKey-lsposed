@@ -29,7 +29,7 @@
 | 宿主入口编排                             | `GestureReceiver` **346** 行 + `GestureExec` **650** 行                | `python3 tools/audit-arch.py`                                                       |
 | 业务规则的副本数                         | 8 条判据全达标（两级闸门 0 处手写、失败分类 0 处手写、动作标题 1 处实现 …） | `python3 tools/audit-arch.py`                                                       |
 | 屏文件 import 页面                       | 68 —— 屏目录按功能切成 3~4 块之后跟着涨，**不是耦合指标**，别做趋势线  | `grep -rl 'import com.lookie.opluskey.ui.SettingsPage' ui/screen/`                  |
-| 零引用 import                            | 0，且由 detekt 拦下                                                    | `./gradlew :app:detekt`（`UnusedImports` 已在 `config/detekt/detekt.yml` 显式打开） |
+| 零引用 import                            | 0，且由 detekt 拦下                                                    | `./gradlew :app:detekt`（`UnusedImport` 已在 `config/detekt/detekt.yml` 显式打开） |
 
 **规模那几项现在的口径（2026-11-13 改过）**：`SettingsPage` 状态字段与页面扩展成员由
 `tools/audit-ratchet.py` 按**绝对阈值**看着（当前 45 / 700，阈值在 `tools/ratchet.txt`）——

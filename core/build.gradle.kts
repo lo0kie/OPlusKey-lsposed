@@ -194,7 +194,7 @@ plugins {
     //  的 `subprojects { }` 里（一处定义，两个模块都从这里拿）。
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.diffplug.spotless")
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 android {
@@ -242,25 +242,25 @@ android {
     // lint 的策略与 `:app` 同一份，收在根 `build.gradle.kts` 里。
 }
 
-// 单测进程必须跑在 **JDK 21 或更高**上 —— 这一条不是偏好，是硬约束：
+// 单测进程必须跑在 **JDK 25** 上 —— 与 CI / 构建文档的工具链要求一致：
 //
-//  `jvmTarget = JVM_21` 编出来的 class 是 65，而测试进程用的是 Gradle 守护进程那个 JVM。
-//  `JAVA_HOME` 指着 17 时，Kotlin 照样能编出 65（它不校验宿主 JDK），测试进程却在加载第一
-//  个类时就抛 `UnsupportedClassVersionError` —— 六行栈里没有一句提到「换个 JDK」，看起来
-//  像测试代码本身坏了。这里在开跑前先说清楚该改哪个环境变量。
+//  项目统一用 JDK 25 构建与验证；本模块按 `jvmTarget = JVM_21` 编译（class 版本 65），
+//  而测试进程用的是 Gradle 守护进程那个 JVM。`JAVA_HOME` 指错版本时，Kotlin 照样能编出 65，
+//  测试进程却可能在加载第一个类时就抛 `UnsupportedClassVersionError` —— 六行栈里没有一句提到
+//  「换个 JDK」，看起来像测试代码本身坏了。这里在开跑前先说清楚该改哪个环境变量。
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // 在配置期取一次（`map` 是惰性的），动作里只捕获这个 Provider —— 别让 `doFirst` 去抓
     //  脚本作用域里的东西，那会让 configuration cache 失效。
     val testJvmMajor = javaLauncher.map { it.metadata.languageVersion.asInt() }
     doFirst {
         val major = testJvmMajor.get()
-        if (major < 21) {
+        if (major < 25) {
             throw GradleException(
-                "单测要跑在 JDK 21+ 上，当前是 JDK $major。\n" +
-                    "  原因：本模块按 `jvmTarget = JVM_21` 编译（class 版本 65），JDK $major 的 JVM 读不了。\n" +
-                    "  改法：把 `JAVA_HOME` 指到 21+（Android Studio 自带的那份 `jbr` 也可以），\n" +
-                    "       或给 Gradle 传 `-Dorg.gradle.java.home=<JDK 21 的目录>`。\n" +
-                    "  这与「编译要 JDK 21」是同一条要求的另一面，见 AGENTS.md 二、1.2。",
+                "项目工具链要求 JDK 25，单测当前跑在 JDK $major 上。\n" +
+                    "  原因：本模块按 `jvmTarget = JVM_21` 编译（class 版本 65），且项目统一用 JDK 25 构建与验证。\n" +
+                    "  改法：把 `JAVA_HOME` 指到 JDK 25，\n" +
+                    "       或给 Gradle 传 `-Dorg.gradle.java.home=<JDK 25 的目录>`。\n" +
+                    "  见 AGENTS.md 二、1.2。",
             )
         }
     }

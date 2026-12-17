@@ -274,7 +274,16 @@ internal object ConfigTransfer {
                         //  异常栈附在正文之后：缓冲里那一行只有「类型 + message」，
                         //  完整栈是另存的一格（见 `XLog.lastStack`）
                         val stack =
-                            XLog.lastStack()?.let { "\n==== 最近一次异常 ====\n$it\n" }.orEmpty()
+                            XLog
+                                .lastStack()
+                                ?.let {
+                                    """
+                                |
+                                |==== 最近一次异常 ====
+                                |$it
+                                |
+                                    """.trimMargin()
+                                }.orEmpty()
                         openExportPicker(activity, head + body + stack, now)
                     } catch (e: Throwable) {
                         XLog.w("导出日志：拼文本 / 弹选择器失败（已忽略）：${e.javaClass.simpleName}", e)

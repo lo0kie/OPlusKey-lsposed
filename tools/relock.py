@@ -11,30 +11,28 @@
 
 用法（仓库根）：`python3 tools/relock.py`，跑完看 `git diff --stat` 把两处 diff 一起提交。
 
-JDK：必须 21。detekt 跑不动 25（它会直接报一句 `25.0.2`），lint 又要求 >= 项目目标 21。
+JDK：必须 25。与 CI 和当前本地工具链保持一致，避免锁出来的产物与 CI 不一致。
 """
 
 import os
 
 import _common as c
 
-REQUIRED_JAVA = '21'
+REQUIRED_JAVA = '25'
 
 
 def check_java():
     """返回退出码（0 = 通过）。两档都要查：`JAVA_HOME` 优先，没设就看 PATH。
 
     **没设 JAVA_HOME 也要查**：脚本调 `gradlew`，它用的是 PATH 上那个 java。
-    跳过这道检查的后果是 —— 半小时后 detekt 在 JDK 25 上直接崩（只输出一行版本号），
-    或者更糟：锁出来的产物与 CI 用的 JDK 不一致，而后者的错误信息指向别处。
+    跳过这道检查的后果是 —— 锁出来的产物与 CI 用的 JDK 不一致，而后者的错误信息指向别处。
     """
     home = os.environ.get('JAVA_HOME')
     if home:
         java = os.path.join(home, 'bin', 'java')
         major = c.java_major(java)
         if major != REQUIRED_JAVA:
-            c.err(f'JAVA_HOME 指向的是 JDK {major} —— 这个脚本要求 JDK {REQUIRED_JAVA}'
-                  '（detekt 不认 25、lint 要 >= 21）')
+            c.err(f'JAVA_HOME 指向的是 JDK {major} —— 这个脚本要求 JDK {REQUIRED_JAVA}')
             return 1
         return 0
 
@@ -45,7 +43,7 @@ def check_java():
     major = c.java_major(java)
     if major != REQUIRED_JAVA:
         c.err(f'PATH 上的 java 是 JDK {major} —— 要求 JDK {REQUIRED_JAVA}；'
-              '把 JAVA_HOME 指到那份 21 上再跑')
+              f'把 JAVA_HOME 指到那份 {REQUIRED_JAVA} 上再跑')
         return 1
     return 0
 

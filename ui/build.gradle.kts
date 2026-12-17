@@ -2,7 +2,7 @@
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.diffplug.spotless")
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 android {

@@ -15,7 +15,7 @@ plugins {
     id("com.android.library")
     // 格式化与静态检查：规则不在这里，与其余模块同一份（根 `build.gradle.kts` 的 `subprojects`）
     id("com.diffplug.spotless")
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 android {

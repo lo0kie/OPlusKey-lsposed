@@ -1,7 +1,7 @@
 ﻿plugins {
     id("com.android.library")
     id("com.diffplug.spotless")
-    id("io.gitlab.arturbosch.detekt")
+    id("dev.detekt")
 }
 
 android {

@@ -43,7 +43,7 @@ LSPosed 管理器那颗「打开模块」的按钮也能用 —— 它只是把�
 
 ## 编译
 
-JDK 21 + Android SDK；release 签名读根目录 `keystore.properties`（不入库）。
+JDK 25 + Android SDK；release 签名读根目录 `keystore.properties`（不入库）。
 `debug` 用自己的调试签名、`release` 用发布签名 —— **两者不能互相覆盖安装**（要换档先卸载）。
 
 ```bash

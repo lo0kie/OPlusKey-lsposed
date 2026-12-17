@@ -24,7 +24,7 @@
   这类「基线变短」的 diff 比「挪签名」有价值得多。
 - 行长上限的值写在根 `build.gradle.kts` 的 `ktlintRules` 里。
 - **死 import 由 ktlint 的 `no-unused-imports` 管**（`ktlintRules` 里显式 `enabled` —— ktlint 1.8 默认
-  不跑它，实测「完全无引用的 import」也原地不动）。它按 PSI 引用判，比 detekt 的 `UnusedImports` 准；
+  不跑它，实测「完全无引用的 import」也原地不动）。它按 PSI 引用判，比 detekt 的 `UnusedImport` 准；
   detekt 那条留着兜底。
 - **`remember` 里缓存字典文案**两道闸都看不见（`AppLanguage` 是运行期状态，lint / detekt 都表达不了）：
   切语言不会重建页面，键里没有语言档的 `remember` 会把旧语言的字符串留在界面上 —— 真机上就是
