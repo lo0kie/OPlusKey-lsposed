@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""图标选择器审计 —— 源码里用到的字形，必须都能在选择器里点到。
+r"""图标选择器审计 —— 源码里用到的字形，必须都能在选择器里点到；选择器里也不能只有弹窗在用的字形。
 
 ## 为什么要有这一份
 
@@ -11,7 +11,9 @@ r"""图标选择器审计 —— 源码里用到的字形，必须都能在选�
 反向的漏法同样存在：`DrawnIcons` 里画好了一颗、忘了往 `ALL` 里加，那颗字形就只活在代码里，
 谁也点不到（连「有这个图标」都看不出来）。
 
-## 判据（五条，任一不满足即 exit 1）
+还有一种反向残留：只在 `ALL` 里挂着、实际没人引用 —— 只有图标弹窗会把它画出来，这种应该删掉。
+
+## 判据（六条，任一不满足即 exit 1）
 
 1. 源码里出现的 `TablerIcons.Outline.X` / `TablerIcons.Filled.X`（含 `import` 之后用短名
    引用的那种写法）都能在 `ALL` 里找到**同一个字形**；
@@ -20,6 +22,8 @@ r"""图标选择器审计 —— 源码里用到的字形，必须都能在选�
 4. `ALL` 的 id 不重复（重复的 id 会让后一颗永远点不到，`LazyVerticalGrid` 的 key 也会撞）；
 5. `ALL` 每一条的右值都是认得的三种写法之一（`TablerIcons.Outline.*` / `TablerIcons.Filled.*`
    / `DrawnIcons.*`）—— 认不出的写法会被静默跳过，等于漏判。
+6. `ALL` 里的每一颗字形，在 `FluidIcons.kt` 之外还必须至少被引用一次 —— 只在选择器清单里出现，
+   等于只有图标弹窗在用；
 
 比的是**字形**而不是 id：id 的拼法（小写、filled 加 `-filled` 后缀）是 `FluidIcons` 自己的
 约定，这里只认「同一个字形在不在清单里」，改 id 不会让这道闸红。
@@ -132,11 +136,13 @@ def collect_drawn_decls(problems: list[str]) -> dict[str, int]:
     return {m.group(1): line_of(text, m.start()) for m in DRAWN_DECL.finditer(stripped)}
 
 
-def collect_usages() -> dict[str, list[str]]:
-    """源码里用到的字形 → `文件:行` 列表。"""
+def collect_usages(skip: Path | None = None) -> dict[str, list[str]]:
+    """源码里用到的字形 → `文件:行` 列表；`skip` 用于排除选择器清单本身。"""
     used: dict[str, list[str]] = {}
     for root in SCAN_ROOTS:
         for path in sorted(root.rglob("*.kt")):
+            if skip is not None and path == skip:
+                continue
             text = strip_comments(read(path))
             where = rel(path)
 
@@ -178,6 +184,7 @@ def main() -> int:
     selected, count = collect_selector(problems)
     decls = collect_drawn_decls(problems)
     used = collect_usages()
+    used_outside_selector = collect_usages(skip=FLUID)
 
     # 判据 1 / 2：用到的都得在清单里
     for key in sorted(used):
@@ -191,6 +198,13 @@ def main() -> int:
         if f"drawn:{name}" not in selected:
             problems.append(f"DrawnIcons.{name} 画好了没进选择器（{rel(DRAWN)}:{line}，判据 3）")
 
+    # 判据 6：选择器里不能有只有图标弹窗在用的字形
+    for key in sorted(selected):
+        if key not in used_outside_selector:
+            problems.append(
+                f"{describe(key)} 只有图标弹窗在用 —— 除了 `FluidIcons.kt` 的 `ALL`，源码里没有引用（判据 6）"
+            )
+
     tabler_used = sum(1 for k in used if k.startswith("tabler-"))
     print(f"选择器 {count} 颗；源码用到 Tabler {tabler_used} 种、手绘 {len(decls)} 颗")
     if problems:
@@ -198,7 +212,7 @@ def main() -> int:
         for line in problems:
             print(f"  - {line}")
         return 1
-    print("\n[达标] 源码里用到的字形与画好的字形，全都在选择器里。")
+    print("\n[达标] 源码里用到的字形与画好的字形，全都在选择器里；选择器里也没有只有弹窗在用的字形。")
     return 0
 
 

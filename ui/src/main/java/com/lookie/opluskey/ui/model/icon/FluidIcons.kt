@@ -9,7 +9,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AdjustmentsAlt
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertSquare
 import io.github.lyxnx.compose.ui.tablericons.outline.AlignBoxCenterMiddle
-import io.github.lyxnx.compose.ui.tablericons.outline.AlignLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.AlphabetChinese
 import io.github.lyxnx.compose.ui.tablericons.outline.AppWindow
 import io.github.lyxnx.compose.ui.tablericons.outline.Apps
@@ -21,7 +20,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
 import io.github.lyxnx.compose.ui.tablericons.outline.Ban
-import io.github.lyxnx.compose.ui.tablericons.outline.BaselineDensitySmall
 import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
@@ -45,7 +43,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.BrandTelegram
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandWechat
 import io.github.lyxnx.compose.ui.tablericons.outline.BrightnessAuto
 import io.github.lyxnx.compose.ui.tablericons.outline.BrightnessUp
-import io.github.lyxnx.compose.ui.tablericons.outline.BubbleText
 import io.github.lyxnx.compose.ui.tablericons.outline.Calculator
 import io.github.lyxnx.compose.ui.tablericons.outline.Camera
 import io.github.lyxnx.compose.ui.tablericons.outline.Cancel
@@ -58,8 +55,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.CellSignal4
 import io.github.lyxnx.compose.ui.tablericons.outline.Check
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronDown
 import io.github.lyxnx.compose.ui.tablericons.outline.ChevronRight
-import io.github.lyxnx.compose.ui.tablericons.outline.ChevronUp
-import io.github.lyxnx.compose.ui.tablericons.outline.Circle
 import io.github.lyxnx.compose.ui.tablericons.outline.CircleCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.Click
 import io.github.lyxnx.compose.ui.tablericons.outline.Clock
@@ -105,8 +100,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.HandClick
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFinger
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFingerLeft
-import io.github.lyxnx.compose.ui.tablericons.outline.HandMove
-import io.github.lyxnx.compose.ui.tablericons.outline.HandRingFinger
 import io.github.lyxnx.compose.ui.tablericons.outline.HandThreeFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.HandTwoFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.Hash
@@ -130,7 +123,9 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Logs
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import io.github.lyxnx.compose.ui.tablericons.outline.Message2
 import io.github.lyxnx.compose.ui.tablericons.outline.MessageAi
+import io.github.lyxnx.compose.ui.tablericons.outline.MessageCode
 import io.github.lyxnx.compose.ui.tablericons.outline.Microphone
+import io.github.lyxnx.compose.ui.tablericons.outline.Mist
 import io.github.lyxnx.compose.ui.tablericons.outline.MoodEmpty
 import io.github.lyxnx.compose.ui.tablericons.outline.MoodHeart
 import io.github.lyxnx.compose.ui.tablericons.outline.Moon
@@ -220,6 +215,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.UserScreen
 import io.github.lyxnx.compose.ui.tablericons.outline.Variable
 import io.github.lyxnx.compose.ui.tablericons.outline.Versions
 import io.github.lyxnx.compose.ui.tablericons.outline.Video
+import io.github.lyxnx.compose.ui.tablericons.outline.WashDryDip
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 import io.github.lyxnx.compose.ui.tablericons.outline.Window
 import io.github.lyxnx.compose.ui.tablericons.outline.WindowMinimize
@@ -258,7 +254,6 @@ internal object FluidIcons {
             "alertcircle" to TablerIcons.Outline.AlertCircle,
             "alertsquare" to TablerIcons.Outline.AlertSquare,
             "alignboxcentermiddle" to TablerIcons.Outline.AlignBoxCenterMiddle,
-            "alignleft" to TablerIcons.Outline.AlignLeft,
             "alphabetchinese" to TablerIcons.Outline.AlphabetChinese,
             "appwindow" to TablerIcons.Outline.AppWindow,
             "apps" to TablerIcons.Outline.Apps,
@@ -270,7 +265,6 @@ internal object FluidIcons {
             "arrowsright" to TablerIcons.Outline.ArrowsRight,
             "backspace" to TablerIcons.Outline.Backspace,
             "ban" to TablerIcons.Outline.Ban,
-            "baselinedensitysmall" to TablerIcons.Outline.BaselineDensitySmall,
             "battery1" to TablerIcons.Outline.Battery1,
             "batteryeco" to TablerIcons.Outline.BatteryEco,
             "bell" to TablerIcons.Outline.Bell,
@@ -294,7 +288,6 @@ internal object FluidIcons {
             "brandwechat" to TablerIcons.Outline.BrandWechat,
             "brightnessauto" to TablerIcons.Outline.BrightnessAuto,
             "brightnessup" to TablerIcons.Outline.BrightnessUp,
-            "bubbletext" to TablerIcons.Outline.BubbleText,
             "calculator" to TablerIcons.Outline.Calculator,
             "camera" to TablerIcons.Outline.Camera,
             "cancel" to TablerIcons.Outline.Cancel,
@@ -307,8 +300,6 @@ internal object FluidIcons {
             "check" to TablerIcons.Outline.Check,
             "chevrondown" to TablerIcons.Outline.ChevronDown,
             "chevronright" to TablerIcons.Outline.ChevronRight,
-            "chevronup" to TablerIcons.Outline.ChevronUp,
-            "circle" to TablerIcons.Outline.Circle,
             "circlecheck" to TablerIcons.Outline.CircleCheck,
             "circlecheck-filled" to TablerIcons.Filled.CircleCheck,
             "click" to TablerIcons.Outline.Click,
@@ -355,8 +346,6 @@ internal object FluidIcons {
             "handclick" to TablerIcons.Outline.HandClick,
             "handfinger" to TablerIcons.Outline.HandFinger,
             "handfingerleft" to TablerIcons.Outline.HandFingerLeft,
-            "handmove" to TablerIcons.Outline.HandMove,
-            "handringfinger" to TablerIcons.Outline.HandRingFinger,
             "handthreefingers" to TablerIcons.Outline.HandThreeFingers,
             "handtwofingers" to TablerIcons.Outline.HandTwoFingers,
             "hash" to TablerIcons.Outline.Hash,
@@ -380,7 +369,9 @@ internal object FluidIcons {
             "message" to TablerIcons.Outline.Message,
             "message2" to TablerIcons.Outline.Message2,
             "messageai" to TablerIcons.Outline.MessageAi,
+            "messagecode" to TablerIcons.Outline.MessageCode,
             "microphone" to TablerIcons.Outline.Microphone,
+            "mist" to TablerIcons.Outline.Mist,
             "moodempty" to TablerIcons.Outline.MoodEmpty,
             "moodheart" to TablerIcons.Outline.MoodHeart,
             "moon" to TablerIcons.Outline.Moon,
@@ -471,6 +462,7 @@ internal object FluidIcons {
             "variable" to TablerIcons.Outline.Variable,
             "versions" to TablerIcons.Outline.Versions,
             "video" to TablerIcons.Outline.Video,
+            "washdrydip" to TablerIcons.Outline.WashDryDip,
             "wifi" to TablerIcons.Outline.Wifi,
             "window" to TablerIcons.Outline.Window,
             "windowminimize" to TablerIcons.Outline.WindowMinimize,

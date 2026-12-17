@@ -114,7 +114,7 @@ internal fun vibrationPatternRow(
         summary =
             VibrationPattern.ofId(show.vibrationPattern)?.let(::patternLabel)
                 ?: I18n.get(Strings.KEY_SETTINGS_PATTERN_NONE),
-        icon = PageIcons.DensitySmall,
+        icon = PageIcons.VibrationPattern,
         arrow = true,
         enabled = enabled,
         disabledHint = disabledHint,

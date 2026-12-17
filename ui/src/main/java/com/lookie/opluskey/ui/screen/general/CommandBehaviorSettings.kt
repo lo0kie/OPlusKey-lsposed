@@ -51,7 +51,7 @@ internal fun SettingsPage.commandBehaviorRow(
 ): CardRow =
     CardRow.Item(
         title = I18n.get(Strings.COMMAND_BEHAVIOR_TITLE),
-        icon = PageIcons.Vibrate,
+        icon = PageIcons.CommandBehavior,
         arrow = true,
         enabled = enabled,
         onClick = onClick,

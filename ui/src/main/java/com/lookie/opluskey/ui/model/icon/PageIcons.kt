@@ -22,7 +22,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsDoubleNeSw
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
-import io.github.lyxnx.compose.ui.tablericons.outline.BaselineDensitySmall
 import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
@@ -32,7 +31,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.BrandGithub
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandQq
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandTelegram
 import io.github.lyxnx.compose.ui.tablericons.outline.BrandWechat
-import io.github.lyxnx.compose.ui.tablericons.outline.BubbleText
 import io.github.lyxnx.compose.ui.tablericons.outline.Cancel
 import io.github.lyxnx.compose.ui.tablericons.outline.CapsuleHorizontal
 import io.github.lyxnx.compose.ui.tablericons.outline.CategoryMinus
@@ -95,6 +93,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.LockOpen
 import io.github.lyxnx.compose.ui.tablericons.outline.Logs
 import io.github.lyxnx.compose.ui.tablericons.outline.Message
 import io.github.lyxnx.compose.ui.tablericons.outline.Message2
+import io.github.lyxnx.compose.ui.tablericons.outline.MessageCode
+import io.github.lyxnx.compose.ui.tablericons.outline.Mist
 import io.github.lyxnx.compose.ui.tablericons.outline.MoodEmpty
 import io.github.lyxnx.compose.ui.tablericons.outline.MoodHeart
 import io.github.lyxnx.compose.ui.tablericons.outline.Moon
@@ -163,6 +163,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.TransitionTop
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
 import io.github.lyxnx.compose.ui.tablericons.outline.UserScreen
 import io.github.lyxnx.compose.ui.tablericons.outline.Versions
+import io.github.lyxnx.compose.ui.tablericons.outline.WashDryDip
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 import io.github.lyxnx.compose.ui.tablericons.outline.Window
 import io.github.lyxnx.compose.ui.tablericons.outline.World
@@ -884,8 +885,8 @@ internal object PageIcons {
     /** 「振动反馈」行的行首 —— `DeviceMobileVibration`（手机 + 两道声波）。 */
     val Vibrate: ImageVector get() = TablerIcons.Outline.DeviceMobileVibration
 
-    /** 「振动方式」行的行首 —— Tabler 的 `baseline-density-small`（三颗小方块 + 三条横线）。 */
-    val DensitySmall: ImageVector get() = TablerIcons.Outline.BaselineDensitySmall
+    /** 「振动方式」行的行首 —— `wash-dry-dip`（用户指定）。 */
+    val VibrationPattern: ImageVector get() = TablerIcons.Outline.WashDryDip
 
     /**
      * 「无操作时振动」行的行首 —— `MoodEmpty`（空脸）。
@@ -940,13 +941,16 @@ internal object PageIcons {
     /** 「执行时提示」行的行首 —— `tooltip`（气泡提示）。 */
     val CommandToast: ImageVector get() = TablerIcons.Outline.Tooltip
 
+    /** 「命令级按键行为」入口 —— `mist`（用户指定）。 */
+    val CommandBehavior: ImageVector get() = TablerIcons.Outline.Mist
+
     /**
-     * 「提示文案」行的行首 —— `bubble-text`（带三行文字的对话气泡）。
+     * 「提示文案」行的行首 —— `message-code`（用户指定）。
      *
      *  气泡说明这是「提示」，里面的文字说明这一行改的是提示内容；与「执行时提示」那几行
      *  同一族，不再借用通用的左对齐横线。
      */
-    val ToastTemplate: ImageVector get() = TablerIcons.Outline.BubbleText
+    val ToastTemplate: ImageVector get() = TablerIcons.Outline.MessageCode
 
     /**
      * 「多条命令逐条提示」行的行首 —— `step-into` **逆时针转 90°**（用户指定）。
