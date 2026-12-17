@@ -1,9 +1,8 @@
-# 目标 API 必须是 101：LSPosed 2.0（lsposed-it-7598 起）已废弃 API 100 模块，
-# targetApiVersion=100 会被判定为「与 API 101 的变更不兼容」而拒绝加载（表现为日志页空白）。
-# API 101 的行为变化只有一条：模块不再注入 zygote、只在作用域进程内加载。
-# 编译期依赖 io.github.libxposed:api:102.0.0，用到的都是 API 101 就有的能力。
+# 目标 API 102：与编译期依赖 io.github.libxposed:api:102.0.0 对齐。
+# API 102 起，目标为 102 的模块不得调用旧版 de.robv.android.xposed API；本模块只用现代 libxposed API。
+# 实际使用的都是 API 101 已有的能力，最低 API 保持 101。
 minApiVersion=101
-targetApiVersion=101
+targetApiVersion=102
 # 作用域在构建期写死在 scope.list 里，用户无需（也不能）在管理器里改。
 # 两个作用域，各管一件事：
 #   system             → 侧键接管（system_server 里的 StrategyActionButtonKeyLaunchApp）
