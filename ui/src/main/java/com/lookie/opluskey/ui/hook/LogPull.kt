@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.config.ConfigCodec
@@ -21,8 +23,6 @@ import com.lookie.opluskey.ui.chrome.appVersionText
 import com.lookie.opluskey.ui.state.page.deviceModel
 import com.lookie.opluskey.ui.state.page.deviceSupport
 import com.lookie.opluskey.ui.wire.registerLocalReceiver
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -216,10 +216,10 @@ internal object FileResultHook {
     private val hookedDeclarations = mutableSetOf<Class<*>>()
 
     /** 装平台 hook 时记下的模块实例（本文件在 `ui/hook`，与那处安装同一个进程）。 */
-    private var module: XposedModule? = null
+    private var hookApi: PackageParam? = null
 
-    fun install(module: XposedModule) {
-        this.module = module
+    fun install(hookApi: PackageParam) {
+        this.hookApi = hookApi
     }
 
     /**
@@ -228,10 +228,10 @@ internal object FileResultHook {
      */
     fun arm(
         activity: Activity,
-        hooker: XposedInterface.Hooker,
+        hooker: (HookChain) -> Any?,
     ) {
-        val module =
-            this.module ?: run {
+        val hookApi =
+            this.hookApi ?: run {
                 //  静默 return 的表现是「点了没反应、日志一行都没有」——这一行是那种现象的唯一线索。
                 XLog.w("文件选择：模块实例还没装上，这次 arm 放弃（导入/导出会收不到结果）")
                 return
@@ -255,7 +255,7 @@ internal object FileResultHook {
                 //  挂钩**成功**才记账。没记上就把 `hookedClass` 提前写上、还打一句「已挂钩」，
                 //  后面每次进来都会被开头那句 `hookedClass === cls` 挡回去 —— 结果是这条路
                 //  **一次都没接上、日志还说自己接上了**（导入导出整条静默归零）。
-                if (module.hookGuarded(declared, hooker) != null) {
+                if (hookApi.hookGuarded(declared, hooker) != null) {
                     hookedClasses += cls
                     //  **声明类也记一笔**：同一个方法可能被不同的 Activity 子类各 arm 一次
                     //  （分身、不同入口各是一个叶子类），记了它就不会把同一个方法挂第二遍

@@ -1,12 +1,12 @@
 package com.lookie.opluskey.ui.hook
 
 import androidx.annotation.RequiresApi
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.input.hideIme
 import com.lookie.opluskey.ui.input.isImeVisible
-import io.github.libxposed.api.XposedModule
 
 /**
  * 系统返回的处理 —— 按需挂 / 摘 `OnBackInvokedCallback`（API 33+），以及平台 `onBackPressed` 那两条兜底。
@@ -46,7 +46,7 @@ internal object BackInterception {
 
     /** 拦截「系统返回 / 返回手势」，让子页先回上一层。 */
     internal fun installBackInterception(
-        module: XposedModule,
+        module: PackageParam,
         activity: android.app.Activity,
     ) {
         HostSession.activity = activity
@@ -108,12 +108,12 @@ internal object BackInterception {
      * @return 挂上了没有（[origin] 为 null 时直接 false）
      */
     private fun hookOnBackPressed(
-        module: XposedModule,
+        module: PackageParam,
         origin: java.lang.reflect.Method?,
     ): Boolean {
         if (origin == null) return false
         return module.hookGuarded(origin) { chain ->
-            if (chain.thisObject === HostSession.activity) {
+            if (chain.instanceOrNull === HostSession.activity) {
                 when {
                     //  键盘优先于页面栈：与 `registerBackCallback` 那条保持同一个顺序，
                     //    两条路谁先收到都不能让「键盘开着却退了页面」。

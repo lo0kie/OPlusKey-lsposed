@@ -1,4 +1,4 @@
-﻿import java.io.File
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -87,6 +87,7 @@ plugins {
     id("com.diffplug.spotless")
     // 静态检查（规则见 config/detekt/detekt.yml，存量见同目录 baseline.xml）
     id("dev.detekt")
+    id("com.google.devtools.ksp")
 }
 
 android {
@@ -358,7 +359,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     // Xposed API：运行时由 LSPosed 提供
     compileOnly("io.github.libxposed:api:102.0.0")
-
+    implementation("com.highcapable.yukihookapi:yukihook-runtime-libxposed:1.5.2")
+    implementation("com.highcapable.yukihookapi:yukihook-core:1.5.2")
+    ksp("com.highcapable.yukihookapi:yukihook-compiler:1.5.2")
     // Shizuku：无 root 时借 adb 权限跑 shell（`shell:` 动作的一条执行通道）。
     //
     //  `provider` 那一支不能省：权限申请（`Shizuku.requestPermission`）要靠它注册的

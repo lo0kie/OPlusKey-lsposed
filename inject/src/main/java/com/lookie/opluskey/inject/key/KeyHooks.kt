@@ -8,6 +8,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.FlexibleWindowBridge
 import com.lookie.opluskey.bridge.Framework
 import com.lookie.opluskey.bridge.StatusBarBridge
@@ -33,8 +35,6 @@ import com.lookie.opluskey.inject.wire.GestureForwarder
 import com.lookie.opluskey.inject.wire.HandBackChannel
 import com.lookie.opluskey.inject.wire.NetChannel
 import com.lookie.opluskey.inject.wire.ProbeChannel
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 
 /** 侧键 Hook 的安装入口（本模块只接管侧键）。 */
 object KeyHooks {
@@ -114,7 +114,7 @@ object KeyHooks {
      * 每个接管点独立安装 —— 一个装不上不影响其他。
      */
     fun install(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
     ) {
         if (installed) {
@@ -131,13 +131,13 @@ object KeyHooks {
         //  包一层 guard：它跑在安装路径上，任何一环出错都只能记日志，绝不许连带把安装整条打断（五、1）。
         XLog.guard("ROM 档位对账") { XLog.w(Framework.describeTables()) }
 
-        XLog.guard("挂广播入口") { installBroadcastHook(module, loader) }
+        XLog.guard("挂广播入口") { installBroadcastHook(hookApi, loader) }
 
         //  游戏里那条音量条的旁路：系统把按键派发给观察者（`OplusKeyEventUtil`）那一步。
         //  与侧键那条**分开装** —— 挂不上只是「游戏里照旧弹条」，音量键本身不受影响。
         XLog.guard("挂按键观察者派发") {
             KeyObserverHooks.install(
-                module = module,
+                hookApi = hookApi,
                 loader = loader,
                 claim = { event -> inputLayerClaimSink?.invoke(event) == true },
                 feed = { event -> inputLayerKeySink?.invoke(event) },
@@ -162,7 +162,7 @@ object KeyHooks {
             //  **不在这里 return**：组合键那条与侧键那条并列（见 `installChordHooks` 的注释）——
             //  换 ROM 只有侧键方法改名、输入层方法还在时，这里一 return 就连组合拦截也一起不装了，
             //  而日志只会说「侧键没找到」，看起来像整条链路都没救。
-            XLog.guard("挂组合键接管点（侧键落空之后）") { installChordHooks(module, loader) }
+            XLog.guard("挂组合键接管点（侧键落空之后）") { installChordHooks(hookApi, loader) }
             XLog.w("侧键 Hook 0/0 个接管点 —— 侧键完全不被接管（组合键那条见上一行）")
             //  **仍然算装过**：广播入口与组合键 Hook 已经挂上了，再进来一次会各挂第二份
             //  （同一条广播处理两遍）。`KeyWatch` 那一条不装 —— 它收集自定义按键是为了喂判定，
@@ -228,7 +228,7 @@ object KeyHooks {
             var ok = 0
             for (point in points) {
                 val handle =
-                    module.hookGuarded(point.method) { chain ->
+                    hookApi.hookGuarded(point.method) { chain ->
                         onIntercept(interceptor, point, chain)
                     }
                 if (handle != null) {
@@ -264,13 +264,13 @@ object KeyHooks {
         }
         if (selectedLayer >= 0 && selectedLayer + 1 < layers.size) {
             XLog.guard("挂音量组合前置接管点") {
-                installChordFallback(module, layers, selectedLayer + 1, interceptor)
+                installChordFallback(hookApi, layers, selectedLayer + 1, interceptor)
             }
         }
         hookCount = ok
         // 输入层的组合键（电源 + 音量）：与侧键那条**分开装** —— 它只吞掉 ROM 已经判好的组合，
         //  不根据候选键表合成成员。装不上时侧键照常工作，各记一行 w。
-        XLog.guard("挂组合键接管点") { installChordHooks(module, loader) }
+        XLog.guard("挂组合键接管点") { installChordHooks(hookApi, loader) }
         //  **只要有接管点就算装过**，不能用 `ok > 0`：接管点 0 个时安装照样已经把广播入口、
         //  组合键 Hook、KeyWatch 挂上了，再进来一次会各挂第二份（同一条广播处理两遍）。
         installed = true
@@ -285,7 +285,7 @@ object KeyHooks {
      * @return 装上几个
      */
     private fun installChordHooks(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
     ): Int {
         val points = Framework.findChordPoints(loader)
@@ -293,7 +293,7 @@ object KeyHooks {
         var ok = 0
         for (p in points) {
             if (
-                module.hookGuarded(p.method) { chain ->
+                hookApi.hookGuarded(p.method) { chain ->
                     ChordGuard.handle(chain)
                 } != null
             ) {
@@ -316,7 +316,7 @@ object KeyHooks {
      * @return 装上的方法数
      */
     private fun installChordFallback(
-        module: XposedModule,
+        hookApi: PackageParam,
         layers: List<Framework.SideKeyLayer>,
         fromIndex: Int,
         interceptor: SideKeyInterceptor,
@@ -326,7 +326,7 @@ object KeyHooks {
             var ok = 0
             for (point in layer.points) {
                 val handle =
-                    module.hookGuarded(point.method) { chain ->
+                    hookApi.hookGuarded(point.method) { chain ->
                         handleChordFallback(interceptor, point, chain)
                     }
                 if (handle != null) {
@@ -344,7 +344,7 @@ object KeyHooks {
     private fun handleChordFallback(
         interceptor: SideKeyInterceptor,
         point: Framework.InterceptionPoint,
-        chain: XposedInterface.Chain,
+        chain: HookChain,
     ): Any? {
         val event = firstKeyEvent(chain.args) ?: return proceedOrZero(point, chain)
         val claimed =
@@ -373,7 +373,7 @@ object KeyHooks {
      * @return 装上几个方法（`broadcastIntentWithFeature` / `broadcastIntent` 可能各有一个重载）
      */
     private fun installBroadcastHook(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
     ): Int {
         // 类名与方法名一律来自 `Framework` 的候选表（一、7）：这里只负责装，不认名字。
@@ -389,7 +389,7 @@ object KeyHooks {
         }
         var n = 0
         for (m in points) {
-            if (module.hookGuarded(m) { chain ->
+            if (hookApi.hookGuarded(m) { chain ->
                     readBroadcast(chain.args)
                     chain.proceed()
                 } != null
@@ -620,7 +620,7 @@ object KeyHooks {
     private fun onIntercept(
         interceptor: SideKeyInterceptor,
         point: Framework.InterceptionPoint,
-        chain: XposedInterface.Chain,
+        chain: HookChain,
     ): Any? {
         val handled: Boolean =
             try {
@@ -646,13 +646,13 @@ object KeyHooks {
      */
     private fun proceedOrZero(
         point: Framework.InterceptionPoint,
-        chain: XposedInterface.Chain,
+        chain: HookChain,
     ): Any? =
         try {
             chain.proceed()
         } catch (e: Throwable) {
             XLog.w("原方法执行失败（按「不接管」返回零值）：$point", e)
-            Reflect.zeroOf((chain.executable as? java.lang.reflect.Method)?.returnType)
+            Reflect.zeroOf((chain.member as? java.lang.reflect.Method)?.returnType)
         }
 
     /**
@@ -976,7 +976,7 @@ internal object KeyObserverHooks {
     private var lastFedRepeat = -1
 
     fun install(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
         claim: ((KeyEvent) -> Boolean)? = null,
         feed: ((KeyEvent) -> Unit)? = null,
@@ -985,7 +985,7 @@ internal object KeyObserverHooks {
         val points = Framework.findObserverPoints(loader)
         var hooked = 0
         for (method in points) {
-            if (module.hookGuarded(method) { chain -> handle(chain) } != null) {
+            if (hookApi.hookGuarded(method) { chain -> handle(chain) } != null) {
                 hooked++
                 XLog.w("已 Hook 按键观察者派发：${method.declaringClass.name}#${method.name}")
             }
@@ -995,7 +995,7 @@ internal object KeyObserverHooks {
             XLog.w("没找到按键拦截器入口（游戏音量条会先吞掉音量键，组合判定收不到）")
         }
         for (method in interceptPoints) {
-            if (module.hookGuarded(method) { chain -> handleInterceptor(chain, claim, feed) } != null) {
+            if (hookApi.hookGuarded(method) { chain -> handleInterceptor(chain, claim, feed) } != null) {
                 hooked++
                 XLog.w("已 Hook 按键拦截器派发：${method.declaringClass.name}#${method.name}")
             }
@@ -1006,7 +1006,7 @@ internal object KeyObserverHooks {
         return hooked
     }
 
-    private fun handle(chain: XposedInterface.Chain): Any? {
+    private fun handle(chain: HookChain): Any? {
         val event = chain.args.getOrNull(0) as? KeyEvent ?: return chain.proceed()
         if (!claimedByModule(event)) return chain.proceed()
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1023,7 +1023,7 @@ internal object KeyObserverHooks {
      *  false 时原样放行。跨层重复的同一次物理事件由判定侧的 `eventTime / downTime` 指纹去重。
      */
     private fun handleInterceptor(
-        chain: XposedInterface.Chain,
+        chain: HookChain,
         claim: ((KeyEvent) -> Boolean)?,
         feed: ((KeyEvent) -> Unit)?,
     ): Any? {

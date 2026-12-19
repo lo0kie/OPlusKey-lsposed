@@ -31,5 +31,4 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":command"))
     implementation(project(":bridge-api"))
-    compileOnly("io.github.libxposed:api:102.0.0")
 }

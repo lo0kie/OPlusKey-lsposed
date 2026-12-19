@@ -3,6 +3,7 @@ package com.lookie.opluskey.inject.key
 import android.os.Handler
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.highcapable.yukihookapi.hook.param.HookChain
 import com.lookie.opluskey.bridge.Framework
 import com.lookie.opluskey.core.intercept.ClaimKind
 import com.lookie.opluskey.core.intercept.HoldStep
@@ -24,7 +25,6 @@ import com.lookie.opluskey.inject.input.GestureDetector
 import com.lookie.opluskey.inject.input.HeldPresses
 import com.lookie.opluskey.inject.wire.ConfigChannel
 import com.lookie.opluskey.inject.wire.HandBackChannel
-import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -478,7 +478,7 @@ internal class SideKeyInterceptor(
     /** @return true = 接管（吞掉原方法）；false = 原样放行给系统。 */
     fun handle(
         point: Framework.InterceptionPoint,
-        chain: XposedInterface.Chain,
+        chain: HookChain,
     ): Boolean {
         //  这里**不再有**「主开关关着就整条放行」的早退：那一句是侧键的主开关，却挡在所有键前面
         //  —— 自定义按键出现之后它会变成两个错误（侧键关着时自定义键完全无效；侧键开着时自定义键
@@ -605,7 +605,7 @@ internal class SideKeyInterceptor(
      * debug 日志靠这两项定位重复转发。
      */
     private fun onStrategyCall(
-        chain: XposedInterface.Chain,
+        chain: HookChain,
         point: Framework.InterceptionPoint,
         config: Config,
     ): Boolean {
@@ -638,7 +638,7 @@ internal class SideKeyInterceptor(
 
     /** PM 路径：从参数里取 KeyEvent，按 action 喂给判定器。 */
     private fun onPhoneWindowManagerCall(
-        chain: XposedInterface.Chain,
+        chain: HookChain,
         point: Framework.InterceptionPoint,
         config: Config,
     ): Boolean {

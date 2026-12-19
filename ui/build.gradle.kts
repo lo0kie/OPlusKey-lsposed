@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.diffplug.spotless")
@@ -45,5 +45,4 @@ dependencies {
     implementation("org.jetbrains:markdown:0.7.18")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation(project(":bridge-api"))
-    compileOnly("io.github.libxposed:api:102.0.0")
 }

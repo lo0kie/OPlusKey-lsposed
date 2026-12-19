@@ -341,7 +341,7 @@ object ProbeChannel {
         label: String,
         attempt: Int,
     ) {
-        // onPackageReady 时 Application 未必挂上（`currentApplication()` 可能是 null），
+        // 宿主进程加载时 Application 未必挂上（`currentApplication()` 可能是 null），
         // 所以拿不到就退后重试 —— 否则整条通道静默失效（同 host/GestureReceiver 的踩坑）。
         val ctx = ActivityThreadCompat.currentApplication(loader)
         if (ctx == null) {

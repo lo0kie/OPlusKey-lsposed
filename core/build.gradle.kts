@@ -322,5 +322,4 @@ dependencies {
     api(project(":wire"))
 
     // Xposed API：只在 `core/reflect` 那几处用到，运行时由 LSPosed 提供
-    compileOnly("io.github.libxposed:api:102.0.0")
 }

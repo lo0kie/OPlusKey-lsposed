@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.Framework
 import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.command.platform.SystemActionButtonConfig
@@ -15,8 +17,6 @@ import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.reflect.ActivityThreadCompat
 import com.lookie.opluskey.core.reflect.Reflect
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 
 /**
  * 劫持系统自己判好的侧键手势（宿主主进程 `com.oplus.gesture`）。
@@ -112,7 +112,7 @@ object SideKeyGestureHooks {
     //  判据在 [PressTrace]：那条消息不带键的身份，只能问「刚刚有没有认领过一下」。
 
     fun install(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
     ) {
         if (installed) {
@@ -132,9 +132,9 @@ object SideKeyGestureHooks {
         mainHandler.post { probeSystemConfig(loader) }
 
         var n = 0
-        n += hookService(module, loader, START_APP_SERVICE)
-        n += hookService(module, loader, KEY_SERVICE)
-        n += hookKeyServiceStart(module, loader)
+        n += hookService(hookApi, loader, START_APP_SERVICE)
+        n += hookService(hookApi, loader, KEY_SERVICE)
+        n += hookKeyServiceStart(hookApi, loader)
 
         installed = n > 0
         if (n > 0) {
@@ -165,7 +165,7 @@ object SideKeyGestureHooks {
      * @return 这次装上的 hook 数
      */
     private fun hookService(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
         className: String,
     ): Int {
@@ -189,7 +189,7 @@ object SideKeyGestureHooks {
                 XLog.w("${handlerCls.name} 上没有 $method(Message) —— 这个方法名也随 ROM 变")
                 return 0
             }
-        return if (module.hookGuarded(m) { chain ->
+        return if (hookApi.hookGuarded(m) { chain ->
                 val msg = chain.args.getOrNull(0) as? Message
                 val what = msg?.what ?: -1
                 // 这条是每次 Message 都打的（含每条按键消息），只能 XLog.d ——
@@ -238,7 +238,7 @@ object SideKeyGestureHooks {
      * @return 这一次装上算一个接管点（0 = 没装上，已记日志）
      */
     private fun hookKeyServiceStart(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
     ): Int {
         val cls =
@@ -257,7 +257,7 @@ object SideKeyGestureHooks {
                 XLog.w("${cls.name} 上没有 $ON_START_COMMAND(Intent, I, I) —— 这个方法名也随 ROM 变")
                 return 0
             }
-        return if (module.hookGuarded(m) {
+        return if (hookApi.hookGuarded(m) {
                 //  判据级：这一行是「模块页为什么不再自己弹出来」的唯一凭据，只能用 w；
                 //  而这条正文每次唤醒都会走（每个手势一条），只报第一次，之后压回 d 免刷屏。
                 if (!startSwallowedLogged) {
@@ -292,7 +292,7 @@ object SideKeyGestureHooks {
      * @return `null` = 吞掉；其余 = 放行（`chain.proceed()` 的返回值）
      */
     private fun onSceneDispatch(
-        chain: XposedInterface.Chain,
+        chain: HookChain,
         msg: Message?,
     ): Any? {
         //  补投回来的那一条：上一次已经判过「没认领」⇒ 直接放行。
@@ -308,7 +308,7 @@ object SideKeyGestureHooks {
             XLog.w("场景派发已吞掉（这一下是模块认领的，判定在 ${since}ms 前到）")
             return null
         }
-        val handler = chain.thisObject as? Handler
+        val handler = chain.instanceOrNull as? Handler
         if (handler == null || msg == null) {
             XLog.w("场景派发已放行（拿不到 Handler / Message，不扣留 → 原生行为）")
             return chain.proceed()

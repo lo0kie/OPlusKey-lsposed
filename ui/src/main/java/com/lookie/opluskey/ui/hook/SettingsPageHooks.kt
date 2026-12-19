@@ -2,6 +2,8 @@ package com.lookie.opluskey.ui.hook
 
 import android.content.Context
 import android.view.ViewGroup
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.Framework
 import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.command.CommandPlatform
@@ -11,8 +13,6 @@ import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.screen.createView
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.style.pageBackgroundColor
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 
 /**
  * 「首帧已绘制」那条诊断监听最多挂多久（毫秒）。
@@ -54,12 +54,12 @@ object SettingsPageHooks {
     private var installed = false
 
     /**
-     * 安装入口带进来的 `module`。
+     * 安装入口带进来的 `hookApi`。
      *
      * 留着是因为**返回拦截**要装 Hook，而 `install()` 之后才会真正换页
-     * （那时已经没有 `module` 参数了）。
+     * （那时已经没有 `hookApi` 参数了）。
      */
-    private var moduleRef: XposedModule? = null
+    private var moduleRef: PackageParam? = null
 
     /** 由 app 组合根注入的命令平台工厂；页面创建时才拿得到真实 Context。 */
     private var commandPlatformFactory: ((Context) -> CommandPlatform)? = null
@@ -146,12 +146,12 @@ object SettingsPageHooks {
     }
 
     fun install(
-        module: XposedModule,
+        hookApi: PackageParam,
         loader: ClassLoader,
         platformFactory: (Context) -> CommandPlatform,
     ) {
         if (bypassed()) return
-        moduleRef = module
+        moduleRef = hookApi
         commandPlatformFactory = platformFactory
 
         if (installed) {
@@ -183,13 +183,13 @@ object SettingsPageHooks {
         baseClass = base
 
         val handle =
-            module.hookGuarded(onCreate) { chain ->
+            hookApi.hookGuarded(onCreate) { chain ->
                 onAfterCreate(chain)
             }
 
         // 「导出日志 / 导出配置 / 导入配置」都要从宿主的 onActivityResult 收结果
         // （宿主 Activity 不是我们的，SAF 的结果只走它）
-        ConfigTransfer.installFileResultHook(module)
+        ConfigTransfer.installFileResultHook(hookApi)
 
         // 生命周期转发：**从「设置 → 快捷键」重新进来**时把页面栈清回首页
         //   宿主这个 Activity 被系统复用、再进来不重建，栈会残留在子页）。
@@ -210,10 +210,10 @@ object SettingsPageHooks {
                 android.content.Intent::class.java,
             )
         if (onNewIntent != null) {
-            if (module.hookGuarded(onNewIntent) { chain ->
+            if (hookApi.hookGuarded(onNewIntent) { chain ->
                     // 前置动作单独兜住：它抛了也不能把宿主自己的 onNewIntent 一并跳过
                     try {
-                        if (chain.thisObject === HostSession.activity) {
+                        if (chain.instanceOrNull === HostSession.activity) {
                             // 从设置重进：若上一轮停在「露出宿主原版页面」那一档
                             // （用户从 ⋮ 菜单点过「打开自带的快捷键界面」，按 Home 走了、
                             //  再从设置进来），必须先把模块页面切回来 —— 否则重进看到的
@@ -242,7 +242,7 @@ object SettingsPageHooks {
         //  `hostContainer`）—— 直到下次进页才被覆盖。
         //  挂法与上面一致；实例过滤交给 [clearPageRefs] 自己（`HostSession.activity !== activity` 直接返回），
         //  因为 `onDestroy` 必然落在 `Activity` 上、进程里每个 Activity 都会进来。
-        if (installDestroyHook(base, module)) {
+        if (installDestroyHook(base, hookApi)) {
             lifecycleHooks[0]++
         } else {
             XLog.w("$BASE_ACTIVITY 上没找到 onDestroy，关页后页面引用不会松")
@@ -270,14 +270,14 @@ object SettingsPageHooks {
      */
     private fun installDestroyHook(
         base: Class<*>,
-        module: XposedModule,
+        hookApi: PackageParam,
     ): Boolean {
         val onDestroy =
             com.lookie.opluskey.core.reflect.Reflect
                 .method(base, "onDestroy") ?: return false
-        return module.hookGuarded(onDestroy) { chain ->
+        return hookApi.hookGuarded(onDestroy) { chain ->
             try {
-                val activity = chain.thisObject
+                val activity = chain.instanceOrNull
                 if (activity is android.app.Activity) clearPageRefs(activity)
             } catch (e: Throwable) {
                 XLog.w("关页清理失败（onDestroy 照常 proceed）", e)
@@ -299,14 +299,14 @@ object SettingsPageHooks {
      * 原方法自身的异常**原样抛出**（不是我们该吞的），
      * 只有「换页」这一步的异常才归我们消化。
      */
-    private fun onAfterCreate(chain: XposedInterface.Chain): Any? {
+    private fun onAfterCreate(chain: HookChain): Any? {
         //  **先按实例过滤，再动任何东西**：`Reflect.method` 沿父链上溯，宿主没重写
         // `onCreate` 时这个 hook 落在平台 `Activity#onCreate` 上 —— 那时这个进程里
         // 每一个 Activity 都会进来。判 `is baseClass` 才算「这是侧键设置页」；
         // 判不出来的（`baseClass` 为空）按「不是」处理，宁可这次不换页，
         // 也不能去改别的页面的主题、更不能往别人的 container 上盖模块页。
         //  主题必须在 `setContentView` 之前定下来，所以这条过滤得排在 `HostChrome.applyHostTheme` 前面。
-        if (baseClass?.isInstance(chain.thisObject) != true) {
+        if (baseClass?.isInstance(chain.instanceOrNull) != true) {
             return chain.proceed()
         }
         //  主题这一步是**前置动作**：它抛了会让下面的 `chain.proceed()` 整条不执行，
@@ -314,7 +314,7 @@ object SettingsPageHooks {
         //  `proceed()` 无论如何都跑（与本文件另一处「前置动作单独 try、proceed 无条件」同口径）。
         //  保护用 `catch (Throwable)`：这里要表达的是「保护宿主」，不是「预期内的失败」
         //  （`runCatching` 在 AGENTS.md 五之二、2 里只留给日志出口与反射查找）。
-        (chain.thisObject as? android.app.Activity)?.let {
+        (chain.instanceOrNull as? android.app.Activity)?.let {
             try {
                 HostChrome.applyHostTheme(it)
             } catch (e: Throwable) {
@@ -325,7 +325,7 @@ object SettingsPageHooks {
         // 再把宿主自己的 onCreate 跑完。这一步失败是宿主的 bug，让它照常崩。
         val result = chain.proceed()
 
-        val activity = chain.thisObject
+        val activity = chain.instanceOrNull
         if (activity !is android.app.Activity) {
             XLog.w("hook 到的不是 Activity（${activity?.javaClass?.name}），跳过换页")
             return result

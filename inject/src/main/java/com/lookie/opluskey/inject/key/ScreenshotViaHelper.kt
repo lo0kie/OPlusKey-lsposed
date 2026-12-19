@@ -5,13 +5,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import com.highcapable.yukihookapi.hook.param.HookChain
 import com.lookie.opluskey.bridge.Framework
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.inject.wire.ConfigChannel
 import com.lookie.opluskey.inject.wire.HandBackChannel
-import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
 import java.util.function.Consumer
 
@@ -307,12 +307,12 @@ internal object ChordGuard {
      *
      * @return 吞掉时按 [swallowValueOf] 回填；不吞时原样放行
      */
-    fun handle(chain: XposedInterface.Chain): Any? {
+    fun handle(chain: HookChain): Any? {
         //  键码表是这一层的唯一入口判据：两种参数形态都要认（见 [codesOf]），一只都取不到就当
         //  不是组合键，原样放行。
         val codes = codesOf(chain.args)
         if (codes == null) {
-            val method = (chain.executable as? java.lang.reflect.Method)?.toGenericString()
+            val method = (chain.member as? java.lang.reflect.Method)?.toGenericString()
             XLog.w("组合键手势：两种参数形态都取不到键码（$method）")
             return chain.proceed()
         }
@@ -382,10 +382,10 @@ internal object ChordGuard {
  *  @param label 只进日志：这一次吞掉的是哪条路径（组合键 / 侧键接管点）
  */
 internal fun swallowValueOf(
-    chain: XposedInterface.Chain,
+    chain: HookChain,
     label: String,
 ): Any? {
-    val type = (chain.executable as? java.lang.reflect.Method)?.returnType
+    val type = (chain.member as? java.lang.reflect.Method)?.returnType
     val value =
         when (type) {
             java.lang.Boolean.TYPE -> true

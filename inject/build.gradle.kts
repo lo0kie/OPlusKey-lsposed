@@ -33,5 +33,4 @@ dependencies {
     implementation(project(":domain"))
     implementation(project(":bridge-api"))
     // 运行时由 LSPosed 提供
-    compileOnly("io.github.libxposed:api:102.0.0")
 }

@@ -6,7 +6,6 @@ import com.lookie.opluskey.core.TokenSyntax
 import com.lookie.opluskey.core.VERBOSE_LOG
 import com.lookie.opluskey.core.wire.WireLog
 import com.lookie.opluskey.core.wire.WireLogSink
-import io.github.libxposed.api.XposedModule
 
 /**
  * 日志统一出口。级别约定：
@@ -34,13 +33,6 @@ object XLog {
                 override val buildId: String = ModuleInfo.BUILD_ID
             },
         )
-    }
-
-    @Volatile
-    private var module: XposedModule? = null
-
-    fun bind(module: XposedModule) {
-        this.module = module
     }
 
     /**
@@ -169,11 +161,6 @@ object XLog {
             if (tr != null) lastStack = clipStack("$msg\n${Log.getStackTraceString(tr)}")
         }
         runCatching { Log.println(priority, TAG, text) }
-        module?.let { m ->
-            runCatching {
-                if (tr == null) m.log(priority, TAG, msg) else m.log(priority, TAG, msg, tr)
-            }
-        }
     }
 
     /**
@@ -193,7 +180,7 @@ object XLog {
     /**
      * 执行一段可能碰 system_server 类的代码，任何失败都吞掉、只打日志。读静态字段会触发宿主类
      * 初始化，可能抛 `ExceptionInInitializerError` / `NoClassDefFoundError`，一旦顺着
-     * `onPackageReady` 抛回框架就是开机循环。本函数把「模块出错」与「宿主出错」彻底隔开。
+     * 宿主进程加载 抛回框架就是开机循环。本函数把「模块出错」与「宿主出错」彻底隔开。
      *
      *  界面层那几处「同一件事的兜底」也走这一份（系统回调、写盘），别再各写一遍 try/catch：
      *  只是它们的失败含义不同，所以留了两个口子 —— [note] 换掉日志末尾那句说明（「不影响系统」

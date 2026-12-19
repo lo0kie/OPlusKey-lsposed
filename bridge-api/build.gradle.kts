@@ -34,5 +34,5 @@ dependencies {
     api(project(":domain"))
     api(project(":wire"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    compileOnly("io.github.libxposed:api:102.0.0")
+    api("com.highcapable.yukihookapi:yukihook-core:1.5.2")
 }

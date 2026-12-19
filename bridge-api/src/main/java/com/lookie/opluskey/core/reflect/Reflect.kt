@@ -822,7 +822,7 @@ object ActivityThreadCompat {
     /**
      * `ActivityThread.currentApplication()` —— **当前进程**的 Application Context；拿不到返回 null。
      *
-     * 取不到的两种正常情形（不是故障）：`onPackageReady` 那一刻 Application 可能还没挂上；
+     * 取不到的两种正常情形（不是故障）：宿主进程加载 那一刻 Application 可能还没挂上；
      * 注入侧（`system_server`）本就没有可用的 Application（那边要 Context 走 `SystemContext`）。
      *
      * 这里**只记 `d` 级**：真正「为什么拿不到」由 [Reflect] 那边按 `w` 报（类 / 方法找不到会记账），

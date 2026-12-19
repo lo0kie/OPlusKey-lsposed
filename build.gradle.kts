@@ -9,6 +9,7 @@ plugins {
     id("com.diffplug.spotless") version "8.10.4" apply false
     // 静态检查：detekt 管「代码本身」的问题（复杂度 / 可疑写法 / 死代码），与 ktlint 不重叠
     id("dev.detekt") version "2.0.0-alpha.8" apply false
+    id("com.google.devtools.ksp") version "2.3.12" apply false
 }
 
 /**

@@ -1,10 +1,13 @@
 package com.lookie.opluskey.bridge
 
 import android.os.Binder
+import com.highcapable.yukihookapi.hook.core.YukiHookCreator
+import com.highcapable.yukihookapi.hook.core.api.priority.YukiHookPriority
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.core.log.XLog
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Executable
+import java.lang.reflect.Member
 
 /**
  * 以 **system_server 自己的身份**（uid 1000）执行 [block] —— 注入侧那几条系统服务调用共用这一份。
@@ -38,20 +41,25 @@ internal inline fun <T> asSystem(block: () -> T): T {
 }
 
 /** Hook 安装的统一收口，失败只记日志、逐项降级。 */
-fun XposedModule.hookGuarded(
+fun PackageParam.hookGuarded(
     origin: Executable?,
-    hooker: XposedInterface.Hooker,
-): XposedInterface.HookHandle? {
+    hooker: (HookChain) -> Any?,
+): YukiHookCreator.ChainMemberHooker.Handle? {
     if (origin == null) {
         XLog.w("Hook 目标为 null，本次跳过（调用方应已打过更具体的原因）")
         return null
     }
     return try {
-        hook(origin)
-            // hooker 运行期抛异常时由框架拦下（PASSTHROUGH 会往外抛、DEFAULT 语义不设防）——
-            // 这是「失败只降级、不拖垮宿主进程 / system_server」的最后兜底，所有 hook 点都走这一处。
-            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept(hooker)
+        val member: Member = origin
+        member
+            .intercept(YukiHookPriority.DEFAULT) { hooker(this) }
+            .onCallbackFailure { _, error ->
+                XLog.w(
+                    "Hook 回调失败（已跳过本次调用，后续调用继续）：" +
+                        "${origin.declaringClass.name}#${origin.name}",
+                    error,
+                )
+            }
     } catch (e: Throwable) {
         // Throwable 而非 Exception：框架侧失败有可能是 Error 系，一并吞掉只降级不扩散
         XLog.w("装 Hook 失败（已跳过，后续 Hook 继续）：${origin.declaringClass.name}#${origin.name}", e)

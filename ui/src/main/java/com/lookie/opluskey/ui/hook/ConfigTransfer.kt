@@ -1,5 +1,7 @@
 package com.lookie.opluskey.ui.hook
 
+import com.highcapable.yukihookapi.hook.param.HookChain
+import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.core.config.ConfigBundle
 import com.lookie.opluskey.core.config.ConfigProfiles
@@ -18,8 +20,6 @@ import com.lookie.opluskey.ui.feedback.retireHint
 import com.lookie.opluskey.ui.model.text.UNKNOWN_CONFIG_FORMAT
 import com.lookie.opluskey.ui.screen.configWritable
 import com.lookie.opluskey.ui.write.dedupeByName
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -600,8 +600,8 @@ internal object ConfigTransfer {
     }
 
     /** 收「保存到 / 打开」的结果 —— 平台 `Activity#onActivityResult`，进程内只装一次。 */
-    internal fun installFileResultHook(module: XposedModule) {
-        FileResultHook.install(module)
+    internal fun installFileResultHook(hookApi: PackageParam) {
+        FileResultHook.install(hookApi)
         if (exportResultHooked) return
         val origin =
             Reflect.method(
@@ -614,7 +614,7 @@ internal object ConfigTransfer {
                 XLog.w("文件选择：找不到 Activity#onActivityResult")
                 null
             } ?: return
-        exportResultHooked = module.hookGuarded(origin) { chain -> handleFileResult(chain) } != null
+        exportResultHooked = hookApi.hookGuarded(origin) { chain -> handleFileResult(chain) } != null
         XLog.w("文件选择：结果回调 hook=$exportResultHooked")
     }
 
@@ -628,8 +628,8 @@ internal object ConfigTransfer {
      *  取舍：SAF 打开期间宿主 Activity 若被重建、而 `HostSession.activity` 还没指向新实例，
      *  这一次会放行给宿主 —— 宁可不导入，也不误吞宿主回调。
      */
-    private fun handleFileResult(chain: XposedInterface.Chain): Any? {
-        if (chain.thisObject !== HostSession.activity) return chain.proceed()
+    private fun handleFileResult(chain: HookChain): Any? {
+        if (chain.instanceOrNull !== HostSession.activity) return chain.proceed()
         val requestCode = chain.args.getOrNull(0) as? Int
         val resultCode = chain.args.getOrNull(1) as? Int
         val resultIntent = chain.args.getOrNull(2) as? android.content.Intent

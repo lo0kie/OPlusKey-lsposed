@@ -95,7 +95,7 @@ object GestureReceiver {
             XLog.w("手势接收器已经注册过，跳过")
             return
         }
-        // `onPackageReady` 时 Application 未必已经挂上（`currentApplication()` 可能是 null），
+        // 宿主进程加载 时 Application 未必已经挂上（`currentApplication()` 可能是 null），
         // 所以拿不到就退后重试，而不是直接放弃 —— 否则整条链路静默失效。
         // 首次这条也要包：重试那条（下面）已经包了，首发这次原先露在外面 ——
         //  `currentApplication()` 在安装期抛出来会顺接收器回调外溢。
@@ -106,7 +106,7 @@ object GestureReceiver {
      * 签名闸：**只有 [Verdict.OFFICIAL] 才放行**。
      *
      *  判据与核心防线同一处（`core/seal/Seal`）；判在这里是因为**此刻才拿得到 Context**
-     *  （`KeyModule.onPackageReady` 那一刻 `currentApplication()` 往往还是 null，见那边的说明）。
+     *  （`KeyModule` 宿主进程加载 那一刻 `currentApplication()` 往往还是 null，见那边的说明）。
      *
      *  三档一起判，**判不出来也算不放行**：`UNKNOWN`（读不到本包签名）原先从这条 gate 溜过去
      *  （只拦 `UNOFFICIAL`），一个被改过、又把签名读崩的包于是照常执行动作。读签名可能是瞬时失败，
