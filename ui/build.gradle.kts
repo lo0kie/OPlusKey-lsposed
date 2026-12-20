@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.diffplug.spotless")
@@ -34,8 +34,8 @@ dependencies {
         version { strictly("1.1.0-title2r16") }
     }
     implementation("io.github.suqi8.coui.kmp:coui-preference-android:1.1.0")
-    implementation("dev.chrisbanes.haze:haze:2.2.0")
-    implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
+    implementation("dev.chrisbanes.haze:haze:2.3.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.3.0")
     implementation("io.github.suqi8.coui.kmp:coui-nav-android:1.1.0")
     implementation("io.github.lyxnx.compose.ui:tabler-icons-android:3.52.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
