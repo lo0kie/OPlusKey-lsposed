@@ -138,6 +138,16 @@
 `TransparentActivity`）。要拆出「只开始 / 只结束」，先得回答「谁能让它停」。反编译
 `com.coloros.soundrecorder`（`/data/app/…/com.coloros.soundrecorder_17008008.apk`，4 个 dex）逐条核过：
 
+**海外版包名不同（2026-12-28，CPH2745 / ColorOS 17.0.2，issue #27）**：国行录音机是
+`com.coloros.soundrecorder`，海外版是 `com.oneplus.soundrecorder`（17.10.6 / `versionCode 37010006`
+的 APK 逐项核过）。两者清单里 `TransparentActivity` 的 action
+`oplus.intent.action.START_RECORD_FROM_CUBE_BUTTON`、导出服务
+`oplus.multimedia.soundrecorder.RecordStateService`（`oplus.permission.OPLUS_COMPONENT_SAFE`）
+以及 `ISoundRecordInterface` 的描述符、事务号（`queryStatus`=1 / `stopRecord`=6）完全一致，只有包名不同。
+issue #27 的日志里 `bindService` 返回 false、随后那条界面意图抛 `ActivityNotFoundException`，
+三者都指向 `com.coloros.soundrecorder` —— 海外机上只有 `com.oneplus.soundrecorder`，固定写国行包必然两个落点都空。
+落点因此按本机实际可解析的包挑：主落点是国行包，解析不到就回退海外包（见 `AppLauncher.pickLanding`）。
+
 | 三态 | 通道 | 判据 |
 | --- | --- | --- |
 | 切换 | **同一条意图** | 它自己就是开关：`TransparentActivity.handleFromCubeOrLockScreenBefore` → `saveRecordInfo(true)`，条件 `K()`（`RecorderService != null`）+ `manager.s.c()`（状态 1/2）+ `rk.a.z()` 成立时调 `d6.l.E(vm, 6)` = `RecorderViewModel.i0(6)` → `RecorderService.q(…, true, 6)` 停录保存 |

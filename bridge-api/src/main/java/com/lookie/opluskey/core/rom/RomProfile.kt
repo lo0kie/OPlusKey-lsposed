@@ -556,6 +556,12 @@ object RomProfile {
     /** 录音的入口 action —— 场景表 `recording` 的 `long_press_action_info` 原文。 */
     private const val RECORD_ACTION = "oplus.intent.action.START_RECORD_FROM_CUBE_BUTTON"
 
+    /** 录音机的国行包名。 */
+    private const val RECORD_OWNER_CN = "com.coloros.soundrecorder"
+
+    /** 录音机的海外包名（OxygenOS / 海外版 ROM 用这个包）。 */
+    private const val RECORD_OWNER_GLOBAL = "com.oneplus.soundrecorder"
+
     /**
      * 录音那一族的 AIDL 通道 —— 三档共用一套名字与事务号，只换 [AidlControl.mode]。
      *
@@ -576,6 +582,26 @@ object RomProfile {
         )
 
     /**
+     * 录音机的海外落点：与国行包同名组件、同名 action、同一套 AIDL 描述符与事务号，只有包名不同
+     * （17.10.6 的 `com.oneplus.soundrecorder` 清单与 dex 核过，见 `docs/device/actions/capture.md` 十七之七）。
+     */
+    private fun recordBuiltIn(
+        owner: String,
+        mode: AidlControl.Mode,
+    ): BuiltIn =
+        if (mode == AidlControl.Mode.STOP) {
+            BuiltIn(owner = owner, service = "", aidl = recordAidl(mode))
+        } else {
+            BuiltIn(
+                owner = owner,
+                service = RECORD_ACTION,
+                action = RECORD_ACTION,
+                activity = true,
+                aidl = recordAidl(mode),
+            )
+        }
+
+    /**
      * 录音 —— **切换**（场景表 `recording`）。
      *
      * 只有长按档能录音 —— 单击档那条 `KeyMagicMessengerService` 只回一句提示文案，全程不碰录音机。
@@ -584,21 +610,23 @@ object RomProfile {
      */
     private val RECORDING =
         BuiltIn(
-            owner = "com.coloros.soundrecorder",
+            owner = RECORD_OWNER_CN,
             service = RECORD_ACTION,
             action = RECORD_ACTION,
             activity = true,
             aidl = recordAidl(AidlControl.Mode.TOGGLE),
+            fallback = recordBuiltIn(RECORD_OWNER_GLOBAL, AidlControl.Mode.TOGGLE),
         )
 
     /** 录音 —— **只开始**：同一个界面，但已经在录就什么都不做（否则那条意图会把在录的停掉）。 */
     private val RECORDING_START =
         BuiltIn(
-            owner = "com.coloros.soundrecorder",
+            owner = RECORD_OWNER_CN,
             service = RECORD_ACTION,
             action = RECORD_ACTION,
             activity = true,
             aidl = recordAidl(AidlControl.Mode.START),
+            fallback = recordBuiltIn(RECORD_OWNER_GLOBAL, AidlControl.Mode.START),
         )
 
     /**
@@ -609,9 +637,10 @@ object RomProfile {
      */
     private val RECORDING_STOP =
         BuiltIn(
-            owner = "com.coloros.soundrecorder",
+            owner = RECORD_OWNER_CN,
             service = "",
             aidl = recordAidl(AidlControl.Mode.STOP),
+            fallback = recordBuiltIn(RECORD_OWNER_GLOBAL, AidlControl.Mode.STOP),
         )
 
     /**

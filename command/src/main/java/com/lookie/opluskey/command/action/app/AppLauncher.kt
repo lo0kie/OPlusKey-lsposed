@@ -583,7 +583,18 @@ internal class AppLauncher(
         target: RomProfile.BuiltIn,
     ): Boolean {
         val action = target.action
-        if (action != null && !target.activity) {
+        if (action != null && target.activity) {
+            val hits =
+                runCatching {
+                    ctx.packageManager.queryIntentActivities(Intent(action).setPackage(target.owner), 0)
+                }.getOrDefault(emptyList())
+            XLog.d(
+                "oplus 落点：${target.owner} 的界面 $action 在本机落到 " +
+                    (hits.firstOrNull()?.activityInfo?.name ?: "没有受理者"),
+            )
+            return hits.isNotEmpty()
+        }
+        if (action != null) {
             val hits =
                 runCatching {
                     ctx.packageManager.queryIntentServices(Intent(action).setPackage(target.owner), 0)
@@ -594,9 +605,15 @@ internal class AppLauncher(
             )
             return hits.isNotEmpty()
         }
-        //  与 [tryComponentFallback] 同一条：`service` 不总是类名（录音那族把 action 写在同一格）,
-        //  拿它拼出来的组件必然解析不到 —— 那一档不该被判成「本机没有」。
-        if (action != null && !target.service.contains('.')) return true
+        val aidl = target.aidl
+        if (aidl != null) {
+            return runCatching {
+                ctx.packageManager.resolveService(
+                    Intent().setComponent(ComponentName(target.owner, aidl.service)),
+                    0,
+                )
+            }.getOrNull() != null
+        }
         val intent = Intent().setComponent(ComponentName(target.owner, target.service))
         return runCatching {
             val pm = ctx.packageManager
