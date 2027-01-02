@@ -37,28 +37,27 @@
   「还在用」。`tools/find_shadowed_imports.py` 只把「import 短名与文件内声明同名」的文件列出来
   （十来行，人工扫一眼即可）；它**不做判定**，因为文本层分不清 `Modifier.padding()`（扩展调用，import
   有用）与 `cfg.key()`（成员调用，import 无用）。
-- **兜底文案不再写在调用点**：`I18n.get(key)` 的第二个参数默认就是 key 本身，而 `Strings` 常量与
-  两份字典的键集合由 `tools/check-i18n-keys.py` 逐键对齐（`verify-apk.py` 还核一遍占位符）——
-  发布包里不可能缺键。所以调用点只写 `I18n.get(Strings.X)`，**字典是唯一文本来源**；
-  第二参只留给**动态键**（`I18n.get(it.summaryKey, it.summaryFallback)` 那种，键在枚举 / 配置里，
-  编译器看不见它有没有进字典）。
+- **兜底文案不再写在调用点**：文案真源是 `bridge-api/src/main/res/values/strings.xml` 与
+  `values-en/strings.xml` 两份原生字符串资源表，调用点直接写资源名字符串 `I18n.get("key")`；
+  `tools/check-i18n-keys.py` 核对两份表的键集合一致，并检查 `I18n.get` / `I18n.format` /
+  `I18n.getOr` 调用点第一个参数里的字面量键都能在表里找到（`verify-apk.py` 还核一遍占位符）——
+  发布包里不可能缺键，**资源表是唯一文本来源**。
+  第二参只留给**动态键**（键在枚举 / 配置里，编译器看不见它有没有进表），写成
+  `I18n.getOr(key, fallback)`；静态键不走那个出口。
   存量那 867 处兜底已经全删，`tools/check-i18n-fallbacks.py` 随之撤掉（它存在的唯一理由是维护
-  那份重复文本）；改一句文案现在只改字典。
-- **界面文案标点**由 `tools/check-copy-punctuation.py` 审计全部 `locales/*.json`: 中文逗号 /
+  那份重复文本）；改一句文案现在只改两份 `strings.xml`。
+- **界面文案标点**由 `tools/check-copy-punctuation.py` 审计两份 `strings.xml`: 中文逗号 /
   句号 / 冒号 / 分号 / 括号用半角, 标点后与正文间一个半角空格; 禁中文直角括号, 全角符号与
   箭头符号, 箭头统一换成 `-`; 省略号字符直接删除. 版本号, 命令前缀等纯 ASCII 技术字段及
   `–` 保留. 已接入 CI.
 - 「注入侧不得引用界面层依赖」的复核命令见 `../architecture/structure.md` §六。
 
-## 静态表（`Strings.kt`）
+## 文案资源（`strings.xml`）
 
-- 它是**生成物**：源是 `bridge-api/src/main/res/values/strings.xml` 的 `<string name>` 集合。
-  改文案改**源**，
-  再跑 `python3 tools/gen-static-tables.py`；手改生成物会被下一次生成覆盖。
-- **只有注释能手工补**：生成器按「上一条常量之后、这一条之前」整段搬运，给某条常量补一句说明是安全的；
-  改名字 / 改取值 / 调顺序都会被覆盖。
-- CI 有一道「静态表与生成物一致」—— 重跑一遍生成器再看 `git diff`（与「校验依赖锁定」同形）。
-  过期**不会**编译失败：表现只是某句文案退回键名，所以这道闸不能靠人记得跑。
+- 真源是 `bridge-api/src/main/res/values/strings.xml` 与 `values-en/strings.xml` 两份原生字符串资源；
+  改文案改这两份，代码里直接写资源名字符串，不再经过 `Strings.kt` 常量表或生成脚本。
+- 两份表的键集合一致、调用点的字面量键都能在表里找到，由 `tools/check-i18n-keys.py` 在 CI 里核对；
+  占位符一致性由 `tools/verify-apk.py` 再核一遍。
 
 ## 依赖锁定（`app/gradle.lockfile` + `core/gradle.lockfile` + `command/gradle.lockfile`）
 

@@ -137,8 +137,8 @@ android {
 
     // 语言资源只留中英两档。
     //
-    //  这**不是**本模块自己的文案：界面字典是 `assets/locales/*.json`（走 `core/i18n`，
-    //  与 Android 资源无关），所以这一刀动不了模块的一个字。它砍的是**依赖**带进来的字符串 ——
+    //  界面文案的真源是 `bridge-api/src/main/res/values*/strings.xml`（只有 zh / en 两份，都在下面
+    //  保留清单里），所以这一刀不动模块自己的文案，砍的是**依赖**带进来的字符串 ——
     //  androidx（Compose 文本选择工具条那几颗「复制 / 粘贴 / 全选」）、COUI 这些 AAR
     //  各自带了一整套本地化，实测合并后 **89 种语言配置**全进了 `resources.arsc`。
     //

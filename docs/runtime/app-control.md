@@ -94,6 +94,6 @@
 - **搜索框的占位带条数**（`搜索应用 (42)`，两页共用 `PickerSearchBand` 的那一个 `count`）：
   只在**搜索框空着**时才加 —— 一有输入，那行字读的是「你在搜什么」，再挂个数字会被当成搜出来的
   条数；`null` / 0 也不加（清单还没读到时不摆一个 `(0)`）。句式收在
-  `Strings.COMMON_SEARCH_COUNT_FORMAT` 一处。条数从哪来：选择应用读 `appPickerUi.shown.size`；
+  `common_search_count_format` 一处（`bridge-api/src/main/res/values/strings.xml`）。条数从哪来：选择应用读 `appPickerUi.shown.size`；
   应用组件那一页的清单在**页内容那棵树**里 `remember`，顶栏那条带子读不到，所以由页面在
   清单到手那一刻写到页面对象上（`AppPickerState.activityCount`）。

@@ -46,13 +46,13 @@ fun applyLanguage(code: String?) {
  *
  * 文案真源是 `bridge-api/src/main/res/values/strings.xml` 与 `values-en/strings.xml`，
  * 运行时按 [effectiveLanguage] 对应的 [Locale] 从模块 `Resources` 读成 `Map<String, String>`，
- * 键就是 `<string name>`（见 `Strings` 常量）。
+ * 键就是 `<string name>`；代码调用点直接写这个字符串字面量（例如 "setting.key_binding"）。
  *
  * **资源从哪来**归 [DictionaryLoader]（借 [ActivityThreadCompat] 拿 Context，再
  * `createPackageContext` 读模块原生资源，理由写在那边）；本类只管**状态与查询**：当前语言、
  * 字典表、界面层的订阅口。
  *
- * 读不到字典时退回键名，不静默退成某一种语言（覆盖由 CI 逐键核对）。
+ * 读不到字典时退回键名，不静默退成某一种语言（两份资源表与调用点字面量键由 `check-i18n-keys.py` 核对）。
  */
 object I18n {
     @Volatile
@@ -161,7 +161,7 @@ object I18n {
      *
      *  空表时**有限重试**：`I18n` 的 `<clinit>` 可能在 Application 挂上之前就跑了（宿主进程里
      *  首次取文案的时机由手势决定，一般在挂上之后，但不能假设），那时第二条路拿不到 Context。
-     *  上限 [MAX_LOAD_ATTEMPTS] 次 —— 字典真的读不到时，不能让每一次取文案都去开一次 zip。
+     *  上限 [MAX_LOAD_ATTEMPTS] 次 —— 字典真的读不到时，不能让每一次取文案都去读一次整张原生资源表。
      */
     private fun dict(): Map<String, String> {
         reader?.let { return it() }
@@ -172,8 +172,8 @@ object I18n {
     /**
      * 重载语言字典。
      *
-     *  同一份文件不重读：语言是**跟着配置**走的（每次配置落盘都会重设一遍，见
-     *  `ui/state/ConfigWrite.write`），不设这道闸，拨任何一个开关都要把 JSON 再解一遍。
+     *  同一档语言不重读：语言是**跟着配置**走的（每次配置落盘都会重设一遍，见
+     *  `ui/state/ConfigWrite.write`），不设这道闸，拨任何一个开关都要把整张原生资源表重新读一遍。
      *
      *  **失败也受 [MAX_LOAD_ATTEMPTS] 封顶**：字典读不到时不封顶就是每次按键都重开一遍
      *  `createPackageContext`、再打一条 W。[loadDictionary] 成功时把计数清零。
@@ -222,10 +222,10 @@ object I18n {
     /**
      * 获取指定 key 的国际化文本 —— **只有这一个参数**，兜底由字典自己负责。
      *
-     *  为什么没有「兜底文案」这个参数：`Strings` 常量与两份字典的键集合由 `check-i18n-keys.py`
-     *  逐键对齐（`verify-apk.py` 还核一遍占位符），发布包里不可能缺键；抄一份中文在调用点只会
-     *  让同一句有两个来源，改字典还得回头改代码。**这里靠签名拦，不靠约定** —— 想写第三参根本
-     *  编译不过，所以不会像早先那 867 处一样慢慢长回来。
+     *  为什么没有「兜底文案」这个参数：中英两份原生资源表的键集合与调用点字面量键由
+     *  `check-i18n-keys.py` 核对（`verify-apk.py` 还核一遍占位符），发布包里不可能缺键；
+     *  抄一份中文在调用点只会让同一句有两个来源，改资源还得回头改代码。**这里靠签名拦，不靠约定** ——
+     *  想写第三参根本编译不过，所以不会像早先那 867 处一样慢慢长回来。
      *
      *  确实需要一句「字典里没有时说什么」的，只有**动态键**（键名来自枚举 / 配置，编译器看不见
      *  它有没有进字典）：那是少数几处，写成 [getOr]，名字本身就把「这里是例外」说清楚了。
@@ -233,7 +233,7 @@ object I18n {
      * @param key 字典中的键（例如 "setting.key_binding"）；查不到时返回 key 本身
      */
     operator fun get(key: String): String =
-        //  **空串也算「没有」**：字典加载时把 JSON null / 非标量值写成了空串（见 [loadJson]），
+        //  **空串也算「没有」**：字典加载时单条 `getString` 失败会写成空串（见 `DictionaryLoader.read`），
         //  只判 null 的话回退链会取到空串而不是 key —— 界面上出现一个空格子。
         dict()[key]?.takeIf { it.isNotEmpty() } ?: key
 
@@ -251,12 +251,9 @@ object I18n {
     /**
      * 带格式化参数的国际化文本获取（`%s` / `%d`）。
      *
-     *  **带参数必须走这一个入口，不能写成 `get(key, 参数)`**：[get] 的第二个参数是「兜底文案」，
-     *  而它比 vararg 那支更具体 —— `get(key, 参数)` 会被解析到 [get] 上，于是模板原样留在界面上
-     *  （真机踩到：「打开应用:%s」「以小窗口打开:%s」、删除确认里那个 `%s`）。
-     *  所以这里**不叫** `get`：名字分开，编译器才拦得住这种写法。
+     *  **带参数走这一个入口**：格式化模板带参数插值，与静态查询 [get] 分开命名，避免混用。
      *
-     *  字典里没有这个键时用 key 本身当模板（与 [get] 的兜底同一条口径）。
+     *  字典里没有这个键时用 key 本身当模板（与 [get] 相同：查不到返回 key 本身）。
      *
      *  格式化**显式给 `Locale.ROOT`**：不带 Locale 的 `String.format` 吃系统区域设置 ——
      *  阿拉伯语环境里 `%d` 会被写成阿拉伯-印度数字（`٣`），界面上是数字的地方全变样。
@@ -266,8 +263,8 @@ object I18n {
         key: String,
         vararg args: Any,
     ): String {
-        //  空串与缺失同义：字典里写成 `""`（或 JSON null 被读成空）时，裸返回空串会让界面留一个
-        //  空格子，而同一个 key 走 `get` 却会回退到兜底文案。
+        //  空串与缺失同义：资源里写成 `""`（或单条 `getString` 失败被读成空）时，裸返回空串会让界面留一个
+        //  空格子，而同一个 key 走 `get` 却会回退到 key 本身。
         val pattern = dict()[key]?.takeIf { it.isNotEmpty() } ?: key
         return try {
             if (args.isEmpty()) pattern else String.format(Locale.ROOT, pattern, *args)

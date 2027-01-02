@@ -1,6 +1,5 @@
 package com.lookie.opluskey.ui.screen
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -44,14 +43,20 @@ import io.github.suqi8.coui.kmp.squircle.squircleSurface
 import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicLong
 
 /** 页面级唯一一条消息条 —— 后来的覆盖前一句，几秒自己消失，不排队列。 */
 internal data class PageHint(
     val text: String,
     val holdMs: Long = HINT_HOLD_MS,
     val loading: Boolean = false,
-    val token: Long = SystemClock.elapsedRealtime(),
+    val token: Long = nextHintToken(),
 )
+
+private val hintTokenCounter = AtomicLong(0)
+
+/** 自增序号作 token：同一毫秒内连发两条也各不相同，`LaunchedEffect` 会按新 token 重新计时。 */
+private fun nextHintToken(): Long = hintTokenCounter.incrementAndGet()
 
 internal const val HINT_HOLD_MS = 2200L
 private const val HINT_SPIN_MS = 800

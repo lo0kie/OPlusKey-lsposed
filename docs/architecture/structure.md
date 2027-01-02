@@ -157,7 +157,7 @@ com.lookie.opluskey
 │   │                         CommandTitle —— 只有 id / 字典键 / 字形名，不碰界面库     ← 注入侧也读
 │   ├── config/               落盘：ModuleFiles（多模块的文件层）/ ConfigStore / ConfigCodec /
 │   │                         CommandLibrary                                             ← 只给 host / ui
-│   ├── i18n/                 字典：Strings（键名）/ I18n / DictionaryLoader
+│   ├── i18n/                 字典：I18n / DictionaryLoader（文案真源为 bridge-api 原生字符串资源）
 │   ├── judge/                判定算术与归属判据（纯函数）：JudgeMath / ClickChainMath / PairMath /
 │   │                         SwipeMath                                                  ← 注入侧也读
 │   ├── intercept/            拦截侧的归属判据（纯函数）：KeyClaim（归哪一档 / 压到什么时候）← 注入侧也读

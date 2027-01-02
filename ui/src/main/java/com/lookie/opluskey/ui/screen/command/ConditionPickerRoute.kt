@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.BATTERY_ABOVE
 import com.lookie.opluskey.core.model.BATTERY_EQUAL
@@ -27,6 +28,7 @@ import com.lookie.opluskey.ui.dialog.NumberDialog
 import com.lookie.opluskey.ui.dialog.NumberPrompt
 import com.lookie.opluskey.ui.dialog.PickerOption
 import com.lookie.opluskey.ui.dialog.SinglePickerDialog
+import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.rememberTick
 import com.lookie.opluskey.ui.model.icon.conditionIcon
 import com.lookie.opluskey.ui.model.page.CARD_CORNER
@@ -218,9 +220,9 @@ internal fun SettingsPage.ConditionPickerPage(scrollBehavior: ScrollBehavior) {
                 .orEmpty(),
         onDismiss = { state.subTile = null },
         onConfirm = { range ->
+            tick()
             state.subTile = null
             if (!branchTimeOverlaps(range, ruleAt, slot)) {
-                tick()
                 popBackStack()
                 applyBranchCondition(
                     branchDraftNow(),
@@ -228,6 +230,8 @@ internal fun SettingsPage.ConditionPickerPage(scrollBehavior: ScrollBehavior) {
                     slot,
                     BranchCondition.of(ConditionKind.TIME, range),
                 )
+            } else {
+                hint(I18n.get("command_cond_time_overlap"))
             }
         },
     )

@@ -238,7 +238,7 @@ core/wire/ConfigBroadcast.kt:5 → core.config.CommandLibrary
 
 ### G. 文案两条路
 
-- 字典路：`core/i18n/{I18n,Strings,DictionaryLoader}.kt`，`Strings` 525 个键、两份字典逐键对齐，CI 已校验「两份字典键集合一致」，另有「兜底串必须与字典逐字相同」那条审计。
+- 字典路：`core/i18n/{I18n,DictionaryLoader}.kt`，文案真源是 `bridge-api/src/main/res/values/strings.xml` 与 `values-en/strings.xml` 两份原生字符串资源表，两份键集合逐键对齐，调用点字面量键由 `tools/check-i18n-keys.py` 核对，另有 `tools/verify-apk.py` 核占位符一致性。
 - 硬编码路：界面文案已全部走字典（见后文动作 7 的进度）；仍直接写死的只剩**日志与判据文案**，它们不进双语、也不该进。
 
 ### H. 磨砂（Haze）状态也是页面级共享
@@ -374,12 +374,12 @@ ui/screen/command/CommandLibrary.kt   339 行   已保存命令那张卡 + 保�
 ui/model/PageMetrics.kt   几何与边距（SLIDER_* / PAGE_* / TILE_* / ROWS / COLUMNS …）
 ui/model/PageColors.kt    颜色与 alpha（FROSTED_* / POPUP_* / DIALOG_* / DISABLED_ALPHA …）
 ui/model/PageLinks.kt     外链与身份（REPO_URL / AUTHOR / ISSUE_URL / TELEGRAM_URL …）
-core/i18n/Strings.kt      17 条硬编码文案 → 键（并补两份字典）
-ui/model/PageLabels.kt    3 个标签函数（gestureLabel / commandKindLabel / languageLabel）
+bridge-api/res/values*/strings.xml   文案真源（中英两份原生字符串资源）
+ui/model/PageLabels.kt               3 个标签函数（gestureLabel / commandKindLabel / languageLabel）
 ```
 
 - **判据**：`PageConst.kt` 消失或只剩「跨域共享的极少数」；`grep -rn 'internal val .*: String = "' ui/model/` 为空（文案不再硬编码）。
-- **注意**：文案进字典要同时改 `Strings.kt` + `assets` 两份字典，CI 的「(6) 字典覆盖」会替你把漏项挑出来。
+- **注意**：文案进资源要同时改两份 `strings.xml`，CI 的 `check-i18n-keys.py` 会核对两份键集合一致并拦截调用点里不存在的字面量键。
 
 ### 动作 8：新增动作的扩展面收敛到 2 处
 
@@ -472,7 +472,7 @@ com.lookie.opluskey
 这趟为谁挑的三种来源）从 `SettingsPage` 搬进一个域对象，调用点一律加 `picker.` 前缀（**同一 token +
 接收者**的纯机械变换，73 行），`SettingsPage` 字段 **43 → 37**、文件 1757 → 1683 行；
 三道闸与 `assembleDebug` 全过。**未做**：动作 5 剩下的三个域（草稿 / 链路报活 / 配置）、动作 6（按屏拆巨型文件）、
-动作 7 的文案那半（复查后已达标：`PageCopy` 里 21 条全部走 `I18n.get(键, 中文兜底)`，判据 `grep 'internal val .*: String = "' ui/model/` 为空）、
+动作 7 的文案那半（复查后已达标：`PageCopy` 里 21 条全部走字典键，当前统一为 `I18n.get("键")`，判据 `grep 'internal val .*: String = "' ui/model/` 为空）、
 动作 8 的图标那一项（理由见下）。
 
 **进度（2026-10-17 晚）**：动作 5 的四个域全部搬完（`AppPickerState` · `CommandDraftState` · `HostLinkState` ·

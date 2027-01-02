@@ -681,7 +681,7 @@ enum class SwitchKind(
  * ## 加一条要动两处
  *
  *  [SwitchKind] 加一项（种类，也是字形表的键）、[SystemSwitches.ITEMS] 加一行（字典键与顺序）。
- *  两份字典要加键，真要能执行还要在 `SettingCalls` 里加一支。
+ *  两份字符串资源要加键，真要能执行还要在 `SettingCalls` 里加一支。
  *
  *  **字形不用另加**：界面那张表对 [SwitchKind] 做 `when`，枚举加了而 `when` 没补齐会当场编译失败
  *  —— 原先它是一张 `Map<String, …>`，漏了只是掉成 `Dots`（看着像「这条本来就没配图标」）。

@@ -14,6 +14,7 @@ import com.lookie.opluskey.core.present.conditionValueLabel
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.dialog.NumberDialog
 import com.lookie.opluskey.ui.dialog.NumberPrompt
+import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
 import com.lookie.opluskey.ui.model.icon.PageIcons
@@ -147,6 +148,8 @@ private fun SettingsPage.BranchConditionFlow(
             //  时间区间不许重叠：同一档手势下两条区间一重叠，先命中的那条永远赢、后一条永远轮不到。
             if (!branchTimeOverlaps(range, timeAt, condIndex)) {
                 applyBranchCondition(draft, timeAt, condIndex, BranchCondition.of(ConditionKind.TIME, range))
+            } else {
+                hint(I18n.get("command_cond_time_overlap"))
             }
         },
     )

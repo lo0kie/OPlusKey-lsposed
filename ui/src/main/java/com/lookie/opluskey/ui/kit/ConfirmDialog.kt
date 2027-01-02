@@ -43,7 +43,7 @@ import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
  *  短正文居中、长正文左对齐：与库 `DialogContentLayout` 自己那条口径一致（见 [isShortDialogBody]）。
  *
  *  **换行**：正文里的 `\n` 就是换行、`\n\n` 是分段（段间 6dp）、行首 `- ` 画成项目符号
- *  （渲染在 [EmphasisText] 那一层）。字典里按 JSON 的 `\n` 转义写即可；
+ *  （渲染在 [EmphasisText] 那一层）。字符串资源里按 `\n` 转义写即可；
  *  一句里塞了两三件事的时候分行写，比一整行长句好读。
  *
  *  为什么必须能滚能收：[ConfirmDialog] 那一层的高度是有界的（居中档被库限到窗口高的 2/3，
