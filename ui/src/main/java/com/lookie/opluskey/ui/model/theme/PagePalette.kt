@@ -5,17 +5,19 @@ import android.os.Build
 import android.util.TypedValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.HostApp
+import io.github.suqi8.coui.kmp.theme.COUIThemeColor
+import io.github.suqi8.coui.kmp.theme.COUIThemeColors
 import io.github.suqi8.coui.kmp.theme.ColorSchemeMode
 import io.github.suqi8.coui.kmp.theme.Colors
 import io.github.suqi8.coui.kmp.theme.ThemeColorSpec
 import io.github.suqi8.coui.kmp.theme.ThemeController
 import io.github.suqi8.coui.kmp.theme.ThemePaletteStyle
 import io.github.suqi8.coui.kmp.theme.platformDynamicColors
+import io.github.suqi8.coui.kmp.theme.withThemeColor
 
 // 「系统配色」—— 页面强调色的几套预设，以及由强调色推出整套色板的那一个函数。
 //
@@ -44,12 +46,12 @@ internal enum class PagePalette(
      */
     DEFAULT(GlobalConfig.DEFAULT_PALETTE, null),
 
-    /** COUI 自己那套蓝 —— 与 `lightColorScheme()` / `darkColorScheme()` 的 `primary` 是同一个值。 */
+    /** COUI 自己那套蓝 —— 直接使用官方的 [COUIThemeColors.Blue] 色族。 */
     BLUE("blue", PALETTE_DEFAULT_SEED),
-    GREEN("green", Color(0xFF0C9A5B)),
-    ORANGE("orange", Color(0xFFE0700B)),
-    PURPLE("purple", Color(0xFF7C4DFF)),
-    PINK("pink", Color(0xFFD4407E)),
+    GREEN("green", Color(0xFF2E8B5E)),
+    ORANGE("orange", Color(0xFFC97833)),
+    PURPLE("purple", Color(0xFF7E60B4)),
+    PINK("pink", Color(0xFFC05E86)),
     ;
 
     /**
@@ -80,9 +82,8 @@ internal enum class PagePalette(
  *    容器色 / 前景色都是配好对的一组，**不再手搓**。默认档 = 系统那套原样（含系统选的调色风格与
  *    colorSpec）；选了预设色 = 按那个种子重推整套，调色风格**固定 Fidelity**（系统的 TONAL_SPOT
  *    会把种子色压成灰蓝，与默认档分不出来），colorSpec 按 SDK 取（见 [monetColorSpec]）。
- *  · **关着**：底子是 COUI 固定的 `LIGHT_SCHEME` / `DARK_SCHEME`，**只换强调色那一族**
- *    （[withAccent]）—— 底色、卡片、文字、分隔线不跟着染，只有主色那一族按「强调色」那一行变。
- *    这一档的 `primaryContainer` 语义是 COUI 自己的（主色本身），不套 MD3 的 tone 90 / 30。
+ *  · **关着**：底子是 COUI 的默认浅 / 深色板，再通过官方 `withThemeColor` 应用强调色族
+ *    （[withAccent]）—— 底色、卡片、文字、分隔线不跟着染，主题相关槽位一起切换。
  *
  *  深浅（跟随系统 / 浅色 / 深色）走 [night]，与这条分支**正交**：两件事各由一个参数说。
  */
@@ -97,7 +98,7 @@ internal fun colorsOf(
     val base =
         when {
             !monet -> {
-                (if (night) DARK_SCHEME else LIGHT_SCHEME).withAccent(palette.seed(context), night)
+                (if (night) DARK_SCHEME else LIGHT_SCHEME).withAccent(palette, palette.seed(context))
             }
 
             palette == PagePalette.DEFAULT -> {
@@ -107,7 +108,7 @@ internal fun colorsOf(
 
             else -> {
                 //  预设色：按种子整套重推。**调色风格固定 Fidelity，不跟系统的 TONAL_SPOT** ——
-                //  那一档把种子色的彩度压到 ~50 上下，`#0066FF` 出来是 tone 40 的灰蓝，与
+                //  那一档把种子色的彩度压到 ~50 上下，`#0080FF` 出来是 tone 40 的灰蓝，与
                 //  「默认」那一档（framework 基线的 `system_accent1_*`，同样是灰蓝那一族）几乎
                 //  分不出来：真机口径就是「选了蓝色，实际用的是深蓝种子」。
                 //  Fidelity 保留种子彩度，预设色才真的像它自己。`colorSpec`（系统那一档对比度 /
@@ -120,8 +121,15 @@ internal fun colorsOf(
                 ).currentColors()
             }
         }
-    logSchemeOnce(monet, palette, night, base)
-    return base
+    //  默认文字色沿用 COUI 色板；朝页面底色压一档，柔化黑白两端过硬的对比。
+    val softened =
+        base.copy(
+            labelPrimary =
+                androidx.compose.ui.graphics
+                    .lerp(base.labelPrimary, base.surface, 0.10f),
+        )
+    logSchemeOnce(monet, palette, night, softened)
+    return softened
 }
 
 /** 上一次打出去的那一行（见 [logSchemeOnce]）—— `null` = 还没打过。 */
@@ -148,14 +156,14 @@ private fun logSchemeOnce(
 }
 
 /** [PagePalette.BLUE] 的种子 —— 也是「系统取色」三级都取不到时的兜底。 */
-private val PALETTE_DEFAULT_SEED = Color(0xFF0066FF)
+private val PALETTE_DEFAULT_SEED = Color(0xFF3B7DC4)
 
 /**
  * 「Monet + 预设色」那一档按种子重推整套时用的 [ThemeColorSpec] —— 系统「对比度 / 鲜艳度」那一档。
  *
  *  **只按 SDK 分档**：36 起 Spec2025、否则 Spec2021（与库内部 `platformDynamicColors` 同一张表）。
  *  这一段原先还去 settings 的 `theme_customization_overlay_packages` 里读 `theme_style` 当调色风格，
- *  结果是把种子色交到系统那一档 TONAL_SPOT 手上 —— 彩度被压掉，`#0066FF` 出来是灰蓝，
+ *  结果是把种子色交到系统那一档 TONAL_SPOT 手上 —— 彩度被压掉，`#0080FF` 出来是灰蓝，
  *  与「默认」档几乎一样（见 `colorsOf` 里那段）。调色风格现在固定 [ThemePaletteStyle.Fidelity]，
  *  所以那段读 JSON 的映射表一并删掉了；对比度本来也不是从那里读的，仍按版本取。
  */
@@ -247,74 +255,29 @@ private fun logAccentOnce(
  * 把**强调色那一族**盖到 COUI 底子上（只服务**非 Monet** 主题档 —— Monet 档整套走库的权威实现，
  * 不经过这里）。
  *
- *  底子是 COUI 的 `LIGHT_SCHEME` / `DARK_SCHEME`，它的主色族是「固定蓝」手搓出来的一族：
- *  `primaryContainer` 就是主色本身（不是 MD3 的 tone 90 / 30）、`tertiaryContainer` 是 15% 透明、
- *  `onPrimaryVariant` 是主色朝白提亮。这里保持**同一套 COUI 语义**，只把「蓝」换成用户选的种子色
- *  —— 所以是「同族换色」而非「按 MD3 重推」，`primaryContainer` 仍等于主色、前景仍跟着原来那套
- *  透明度走。要 MD3 的容器 tone 映射请走 Monet 那一档（[colorsOf]）。
- *
- *  浅色档：种子色直接当主色；深色档：主色比种子色亮一档、容器再亮一档。
- *  括号里的原值是默认档（默认蓝）在同一位置上的值 —— 提亮比例按它反推，换色后明暗关系不走形。
+ *  底子是 COUI 的默认浅 / 深色板，换色只走官方 [withThemeColor]：
+ *  `primary` 与跟随主色的容器、次级色、焦点、禁用、前景等槽位一起切换，不再逐个字段手抄。
+ *  [PagePalette.BLUE] 直接用官方 [COUIThemeColors.Blue]；其余种子经
+ *  [COUIThemeColor.fromColor] 生成同一套语义，深色主色按原关系提亮一档。
  */
 private fun Colors.withAccent(
+    palette: PagePalette,
     seed: Color,
-    night: Boolean,
 ): Colors {
-    if (!night) {
-        return copy(
-            primary = seed,
-            primaryVariant = seed,
-            primaryContainer = seed,
-            // 0x4D ≈ 30% —— 原 `disabledPrimary` 就是 `0x4D0066FF`
-            disabledPrimary = seed.copy(alpha = PALETTE_DISABLED_ALPHA),
-            disabledPrimaryButton = seed.copy(alpha = PALETTE_DISABLED_ALPHA),
-            // 原值是中性灰 `#EBEBEB`（很淡的一格）：换色后保持「淡到只剩个形」，不跟着染成彩色
-            disabledPrimarySlider = seed.copy(alpha = PALETTE_DIMMEST_ALPHA),
-            // 原 `#AECDFF` ≈ 主色朝白 0.68
-            onPrimaryVariant = seed.paletteLift(0.68f),
-            // 0x26 ≈ 15% —— 原 `tertiaryContainer` 就是 `0x260066FF`
-            tertiaryContainer = seed.copy(alpha = PALETTE_TERTIARY_ALPHA),
-            onTertiaryContainer = seed,
-            // 原 `#6EB5FF` ≈ 主色朝白 0.45
-            sliderKeyPointForeground = seed.paletteLift(0.45f),
-        )
-    }
-    val main = seed.paletteLift(PALETTE_DARK_LIFT)
-    val container = main.paletteLift(PALETTE_CONTAINER_LIFT)
-    return copy(
-        primary = main,
-        primaryVariant = main,
-        primaryContainer = container,
-        disabledPrimary = main.copy(alpha = PALETTE_DISABLED_ALPHA),
-        disabledPrimaryButton = main.copy(alpha = PALETTE_DISABLED_ALPHA),
-        // 深色档的 `disabledPrimarySlider` 原值是中性 `#262626`，不覆盖
-        // 原 `#99C7F1` ≈ 深色主色朝白 0.60
-        onPrimaryVariant = main.paletteLift(0.60f),
-        // 原 `0x40247CFF` ≈ 25%
-        tertiaryContainer = main.copy(alpha = PALETTE_TERTIARY_ALPHA_DARK),
-        onTertiaryContainer = container,
-        // 原 `#5DAAFF` ≈ 深色主色朝白 0.26
-        sliderKeyPointForeground = container,
-    )
+    val family =
+        if (palette == PagePalette.BLUE) {
+            COUIThemeColors.Blue
+        } else {
+            val darkSeed = if (isDark) seed.paletteLift(PALETTE_DARK_LIFT) else seed
+            COUIThemeColor.fromColor(seed, darkSeed)
+        }
+    return withThemeColor(family)
 }
 
-/** 启用但不可点的那一格 —— 与库里 `0x4D` 同一个透明度。 */
-private const val PALETTE_DISABLED_ALPHA = 0.30f
-
-/** 「淡到只剩个形」那一格：滑块处于禁用时的底色（原值 `#EBEBEB` 是个 12% 的灰）。 */
-private const val PALETTE_DIMMEST_ALPHA = 0.12f
-
-/** 三级色容器（浅色档）：原值 `0x26xxxxxx` ≈ 15%。 */
-private const val PALETTE_TERTIARY_ALPHA = 0.15f
-
-/** 三级色容器（深色档）：原值 `0x40xxxxxx` ≈ 25%。 */
-private const val PALETTE_TERTIARY_ALPHA_DARK = 0.25f
-
-/** 深色档主色相对种子色提亮的比例（`#0066FF` → `#247CFF` 反推出来的）。 */
+/** 深色档主色相对种子色提亮的比例，沿用原 COUI 暗色主色的明度关系。 */
 private const val PALETTE_DARK_LIFT = 0.14f
 
-/** 主色容器相对深色主色再提亮的比例（`#247CFF` → `#5C9DFF`）。 */
-private const val PALETTE_CONTAINER_LIFT = 0.26f
-
 /** 朝白色提亮 [f]（0 = 原色，1 = 纯白）。 */
-private fun Color.paletteLift(f: Float): Color = lerp(this, Color.White, f)
+private fun Color.paletteLift(f: Float): Color =
+    androidx.compose.ui.graphics
+        .lerp(this, Color.White, f)

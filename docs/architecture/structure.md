@@ -156,7 +156,7 @@ com.lookie.opluskey
 │   ├── present/              展示层数据（**不是**界面）：ActionCatalog / ActionLabels / KeyNames /
 │   │                         CommandTitle —— 只有 id / 字典键 / 字形名，不碰界面库     ← 注入侧也读
 │   ├── config/               落盘：ModuleFiles（多模块的文件层）/ ConfigStore / ConfigCodec /
-│   │                         CommandLibrary / VariableStore                              ← 只给 host / ui
+│   │                         CommandLibrary                                             ← 只给 host / ui
 │   ├── i18n/                 字典：Strings（键名）/ I18n / DictionaryLoader
 │   ├── judge/                判定算术与归属判据（纯函数）：JudgeMath / ClickChainMath / PairMath /
 │   │                         SwipeMath                                                  ← 注入侧也读

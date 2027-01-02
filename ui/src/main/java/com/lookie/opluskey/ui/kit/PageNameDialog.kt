@@ -3,6 +3,7 @@ package com.lookie.opluskey.ui.kit
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,13 +12,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.input.IconInputView
-import com.lookie.opluskey.ui.input.InputSpec
+import com.lookie.opluskey.ui.input.LineTextField
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.overlay.OverlayInputDialog
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /** 一个名字最多能输多少字（超出的部分在输入框里直接吃掉）。 */
@@ -37,7 +40,7 @@ internal const val MAX_NAME_LENGTH = 24
  *  再打开不该还挂着那半截没提交的字；而**退场那一段**不重置（否则输入框会跳回初值再消失）。
  *
  * @param title 标题（「添加按键」/「重命名」…；滑杆那一档取**原行**的标题）
- * @param label 输入框左边的标签（填的是什么名字 / 这一段的值域）
+ * @param label 输入框的占位文案（填的是什么名字 / 这一段的值域）
  * @param initial 打开时输入框里的初值
  * @param range 数值那一档的取值区间；`null` = 填名字。非 `null` 时：只收数字、位数按上限算、
  *   标题下面**不画**字数那一行（值域由 [subTitle] / [hint] 说明）、越界时「确定」按禁用色画且按不动
@@ -45,16 +48,16 @@ internal const val MAX_NAME_LENGTH = 24
  *   （提示文案模板）单独传一个更大的数
  * @param allowEmpty 允不允许**填空**（默认不许）。给「空 = 用默认那句」的模板用：清空本身就是一种
  *   合法输入，此时「确定」不该是灰的
- * @param subTitle 标题**下面**那一行（`null` = 不写）。填名字时这一格画的是字数统计，
- *   给了它就顶掉那格计数 —— 同一格只能有一句。给「这一格填什么」一句话说不完、
- *   又比 [hint] 更该常驻可读的那几档用（滑杆的范围 / 步进 / 默认值）
- * @param hint 输入框**下面**那行小字说明（`null` = 不写）。给「这一格能写什么」说不完的那几档用 ——
+ * @param subTitle 标题**下面**那一行（`null` = 不写）。与 [hint] 共用 `OverlayInputDialog` 的
+ *   `summary` 槽，优先取它 —— 给「这一格填什么」一句话说不完、又比 [hint] 更该常驻可读的那几档用
+ *   （滑杆的范围 / 步进 / 默认值）
+ * @param hint 标题**下面**那行小字说明（`null` = 不写）。给「这一格能写什么」说不完的那几档用 ——
  *   占位文案（[label]）只在框空着时看得见，填着东西时那条规矩就消失了
  * @param hintChips 给了就把 [hint] 里的 `%s` 按顺序换成**名字**（与键名同一套写法），见
  *   `ui/row/ChipLabel.ChipLegend`。给「这一格能填哪几个变量」那种清单用：变量名单独排一档才读得出
  *   「几个可填的东西」，纯文字读起来是一句话。**每一组可点**（名字带着它那句说明一起）——
  *   点一下把这个变量接到输入框末尾。模板里**不写分隔符**：几项怎么排开由那一层那两档间隙决定。
- *   空 = [hint] 整句当纯文字画
+ *   空 = 走 COUI `OverlayInputDialog`；非空时它无 `customContent` 槽，走 `FrostedDialog` + [NameInputBody]
  * @param onConfirm 只在 [range] 内（或名字非空、或 [allowEmpty]）时回调，名字那档已去掉首尾空白
  *
  * ## 为什么参数一多就 `@Suppress("LongParameterList")`
@@ -73,7 +76,6 @@ internal fun SettingsPage.NameDialog(
     show: Boolean,
     title: String,
     label: String,
-    icon: ImageVector,
     initial: String,
     range: IntRange? = null,
     maxLength: Int = MAX_NAME_LENGTH,
@@ -93,9 +95,6 @@ internal fun SettingsPage.NameDialog(
     LaunchedEffect(show) {
         if (show) text = initial
     }
-    // 打开即聚焦（省掉「还得再点一下输入框」那一步）
-    val focus = remember { FocusRequester() }
-    FocusOnShow(show, focus)
     // 「什么算填好了」：名字要非空（`allowEmpty` 那档除外）；数值要落在区间内（空 / 越界都不给确定）
     val ready =
         if (range == null) {
@@ -104,38 +103,64 @@ internal fun SettingsPage.NameDialog(
             text.toIntOrNull()?.let { it in range } == true
         }
 
-    FrostedDialog(
-        show = show,
-        title = title,
-        onDismiss = onDismiss,
-        // 带输入框：键盘由输入框那侧的 `ImeGuard` 叫，这里不能收（收晚一步就是「聚焦后又失焦」）
-        hideImeOnShow = false,
-        //  字数那一行只在**填名字**时画（与「命令详情」编辑窗同一个位置、同一套）。
-        //  填数值时**不画**：值域与步进由调用方给的那句说明占这一格（见 [subTitle]），
-        //  再加上字数就是两处一样的字。调用方给了 [subTitle] 时也以它为准 —— 同一格只放一句。
-        subTitle = subTitle ?: if (range == null) counterText(codePointLength(text), maxLength) else null,
-        //  按钮是**底部那一区**（三段式里竖向留白由弹窗统一给）
-        footer = {
-            DialogButtonRow(
-                onNegative = onDismiss,
-                onPositive = { onConfirm(if (range == null) text.trim() else text) },
-                //  空名字 / 越界都没有意义，此时「确定」是灰的
-                positiveStyle = DialogPositiveStyle(enabled = ready),
-            )
-        },
-    ) {
-        NameInputBody(
-            text = text,
-            onTextChange = { text = it },
-            label = label,
-            icon = icon,
-            focus = focus,
-            // 键盘与「失焦补焦点」需要知道弹窗关没关（见 `IconInputView` 的 `show`）
+    if (hintChips.isNotEmpty()) {
+        //  COUI OverlayInputDialog 没有 customContent 槽，放不下可点的变量名清单：
+        //  这一支保留 FrostedDialog + NameInputBody。
+        val focus = remember { FocusRequester() }
+        FocusOnShow(show, focus)
+        FrostedDialog(
             show = show,
-            maxLength = range?.last?.toString()?.length ?: maxLength,
-            digitsOnly = range != null,
-            hint = hint,
-            hintChips = hintChips,
+            title = title,
+            onDismiss = onDismiss,
+            hideImeOnShow = false,
+            subTitle = subTitle ?: counterText(codePointLength(text), maxLength),
+            footer = {
+                DialogButtonRow(
+                    onNegative = onDismiss,
+                    onPositive = { onConfirm(if (range == null) text.trim() else text) },
+                    positiveStyle = DialogPositiveStyle(enabled = ready),
+                )
+            },
+        ) {
+            NameInputBody(
+                text = text,
+                onTextChange = { text = it },
+                label = label,
+                focus = focus,
+                show = show,
+                maxLength = range?.last?.toString()?.length ?: maxLength,
+                digitsOnly = range != null,
+                hint = hint,
+                hintChips = hintChips,
+            )
+        }
+    } else {
+        //  COUI 的 OverlayInputDialog：不传 maxCount 走 SingleEdit（下划线式的单行输入视觉），
+        //  只有命令详情那种长输入才传 maxCount 走 SingleInput（多行 + 自带计数）。
+        OverlayCloser(show = show, onDismiss = onDismiss)
+        OverlayInputDialog(
+            show = show,
+            value = text,
+            onValueChange = { next ->
+                val limit = range?.last?.toString()?.length ?: maxLength
+                val filtered = if (range != null) next.filter { it.isDigit() } else next
+                if (codePointLength(filtered) <= limit) text = filtered
+            },
+            title = title,
+            //  名字档自己补字数那一行（SingleEdit 不带计数）；填数值时值域由 subTitle 说明，不画字数
+            summary = subTitle ?: if (range == null) counterText(codePointLength(text), maxLength) else hint,
+            label = label,
+            keyboardOptions =
+                KeyboardOptions(keyboardType = if (range != null) KeyboardType.Number else KeyboardType.Unspecified),
+            negative = DialogButtonBarAction(text = I18n.get("dialog_cancel"), onClick = onDismiss),
+            positive =
+                DialogButtonBarAction(
+                    text = I18n.get("dialog_confirm"),
+                    enabled = ready,
+                    recommended = true,
+                    onClick = { onConfirm(if (range == null) text.trim() else text) },
+                ),
+            onDismissRequest = onDismiss,
         )
     }
 }
@@ -145,8 +170,6 @@ internal fun SettingsPage.NameDialog(
  *
  *  状态（[text]）留给调用方：初值与「关掉再打开要不要重置」是各自弹窗的事。
  *
- * @param icon 行首那颗图标 —— **取触发这一格的那一行**（滑杆、提示文案、变量值、按键改名、配置改名
- *   都是这么取的）：弹窗与它来处那一行同一个记号，不必替它另挑一颗
  * @param show 弹窗开着没有 —— 往下透给输入框，供它的键盘守卫判断该不该动手
  * @param maxLength 能输多少字 —— 名字是 [MAX_NAME_LENGTH]，数值那一档按上限的位数算
  * @param digitsOnly 只收半角数字（滑杆的手动输入这一档：中文输入法、全角数字、粘贴进来的
@@ -154,16 +177,15 @@ internal fun SettingsPage.NameDialog(
  *
  * ## 为什么参数一多就 `@Suppress("LongParameterList")`
  *
- *  除了值 / 回调之外，`label`、`icon`、`focus`、`show`、`maxLength`、`digitsOnly`、`hint` 都只是
- *  「这一格怎么画」的修饰位 —— 与 `IconInputView` 自己那条同一个理由：拆成 options 对象反而让
- *  调用点各多一层壳，而 Compose 的写法惯例就是把这些平铺成行参。
+ *  除了值 / 回调之外，`label`、`focus`、`show`、`maxLength`、`digitsOnly`、`hint` 都只是
+ *  「这一格怎么画」的修饰位 —— 拆成 options 对象反而让调用点各多一层壳，而 Compose 的
+ *  写法惯例就是把这些平铺成行参。
  */
 @Composable
 internal fun SettingsPage.NameInputBody(
     text: String,
     onTextChange: (String) -> Unit,
     label: String,
-    icon: ImageVector,
     focus: FocusRequester,
     show: Boolean,
     maxLength: Int = MAX_NAME_LENGTH,
@@ -172,27 +194,25 @@ internal fun SettingsPage.NameInputBody(
     hintChips: List<String> = emptyList(),
 ) {
     Column(Modifier.fillMaxWidth()) {
-        // 与「名称 / 命令」那两栏**同一个组件**：长度上限与计数也就跟着一起有了。
-        //  清除键仍由库自己画（不传 `trailingIcon`）。
-        IconInputView(
-            spec = InputSpec(icon, label, maxLength),
+        LineTextField(
             value = text,
-            onValueChange = { raw ->
-                onTextChange(if (digitsOnly) raw.filter { it in '0'..'9' } else raw)
-            },
+            onValueChange = onTextChange,
+            label = label,
             focusRequester = focus,
             // 打开就聚焦，光标落在**末尾** —— 接着打字是追加，不是在开头插字（真机反馈过
             //  「聚焦在文字起始处」）。`show` 交给输入框自己管键盘：按电源键收集时 ROM 会
             //  在开窗后把 IME 收掉，它要在那之后补回来（见 `ImeGuard`）。
             show = show,
             caretToEndOnFirstFocus = true,
+            maxLength = maxLength,
+            digitsOnly = digitsOnly,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .dialogSideMargin(),
         )
         //  输入框下面那行小字 —— 与弹窗里别的说明同一档（页面上那些行副标题也是它）：
-        //  `footnote1` + 次要色。占位文案只在框空着时可见，这条规矩填着东西时也得在。
+        //  `bodyS` + 次要色。占位文案只在框空着时可见，这条规矩填着东西时也得在。
         hint?.let {
             val body =
                 Modifier
@@ -202,8 +222,8 @@ internal fun SettingsPage.NameInputBody(
             if (hintChips.isEmpty()) {
                 Text(
                     text = it,
-                    style = COUITheme.textStyles.footnote1,
-                    color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                    style = COUITheme.textStyles.bodyS,
+                    color = COUITheme.colorScheme.labelSecondaryVariant,
                     //  水平居中：这行是「这一格怎么填」的说明，不是正文的一段 —— 左对齐时它会与
                     //  上面那个输入框的左边缘咬在一起，读起来像框里溢出来的字。
                     textAlign = TextAlign.Center,
@@ -217,8 +237,8 @@ internal fun SettingsPage.NameInputBody(
                 ChipLegend(
                     template = it,
                     chips = hintChips,
-                    textStyle = COUITheme.textStyles.footnote1,
-                    textColor = COUITheme.colorScheme.onSurfaceVariantSummary,
+                    textStyle = COUITheme.textStyles.bodyS,
+                    textColor = COUITheme.colorScheme.labelSecondaryVariant,
                     modifier = body,
                     onClick = { token ->
                         val next = appendToken(text, token, maxLength)

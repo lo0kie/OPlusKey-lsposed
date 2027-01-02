@@ -2,8 +2,10 @@ package com.lookie.opluskey.ui.screen.command
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,15 +25,17 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import com.lookie.opluskey.command.action.shell.RootGrant
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.ui.SettingsPage
+import com.lookie.opluskey.ui.chrome.LocalPageBottomInset
+import com.lookie.opluskey.ui.chrome.PageCornerFab
+import com.lookie.opluskey.ui.chrome.PageFabButton
+import com.lookie.opluskey.ui.chrome.PageFabIcon
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
-import com.lookie.opluskey.ui.feedback.DisabledHint
-import com.lookie.opluskey.ui.input.IconInputView
+import com.lookie.opluskey.ui.input.InputCardView
 import com.lookie.opluskey.ui.input.InputSpec
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
@@ -42,24 +46,35 @@ import com.lookie.opluskey.ui.kit.TitleCounter
 import com.lookie.opluskey.ui.kit.TitleSmallText
 import com.lookie.opluskey.ui.kit.titleWithCount
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.page.PAGE_BOTTOM_PADDING
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.text.COMMAND_FORMAT_LINES
 import com.lookie.opluskey.ui.model.text.commandKindLabel
 import com.lookie.opluskey.ui.model.text.isTypingCommandPrefix
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
+import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.row.SliderRow
 import com.lookie.opluskey.ui.row.SliderSpec
+import com.lookie.opluskey.ui.screen.EditToggleFab
+import com.lookie.opluskey.ui.screen.pageWritable
+import com.lookie.opluskey.ui.screen.rememberPageBottomBarHeight
+import com.lookie.opluskey.ui.state.command.CommandListEditState
 import com.lookie.opluskey.ui.state.command.CommandUiState
 import com.lookie.opluskey.ui.state.page.CommandForm
 import com.lookie.opluskey.ui.state.page.singleLine
 import com.lookie.opluskey.ui.style.AnimatedColumn
 import com.lookie.opluskey.ui.style.VisibleAreaCentered
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.style.visibleAreaHeight
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.LocalCardListPosition
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「自定义命令」页的一页（单条 / 多条各一份）—— 从 `CommandScreen.kt` 拆出来。
 //
@@ -109,14 +124,19 @@ internal fun SettingsPage.CommandPage(
     Box(Modifier.fillMaxSize()) {
         PageScrollColumn(scrollBehavior = scroll.behavior, state = scroll.state) {
             // 顶栏叠在内容上，顶部这块要自己让出来；再把类型选择器固定带（`tabBlockDp`）一起让出。
-            Spacer(Modifier.height(currentHeaderHeight(scroll.behavior) + scroll.tabBlockDp))
+            //  首行小标题自带上间距，不再额外补档。
+            Spacer(
+                Modifier.height(
+                    currentHeaderHeight(scroll.behavior) + scroll.tabBlockDp,
+                ),
+            )
 
             // 表单的每一栏都带一条小标题（「命令名称」「命令详情」）：输入框里的字是**占位文案**
             //  （「请输入名称」），滚到这一屏时那行字可能已经被填满，光看框分不清哪个是名字、
             //  哪个是命令本体。原先这一条写的是「修改命令 / 新增命令」—— 那说的是**这一页在干什么**，
             //  而顶栏已经写着「自定义命令」、工具栏那颗键写着「保存 / 修改」，这里该说的是**这一栏是什么**。
             SectionTitle(
-                text = I18n.get(Strings.COMMAND_NAME_TITLE),
+                text = I18n.get("command_name_title"),
                 //  行尾是**字数统计**：输入框本身不画计数（`InputSpec.maxLength` 只截断），
                 //  上限写在这一行才读得到 —— 与弹窗标题行那一格同一套画法（`TitleCounter`）。
                 trailing = { CommandNameCounter(form) },
@@ -164,9 +184,9 @@ internal fun SettingsPage.CommandPage(
             if (kind == CommandKind.SINGLE) {
                 SectionTitle(
                     //  条数拼进小标题（`支持的命令格式 (7)`）—— 与「常用命令」那一段同一写法
-                    text = titleWithCount(I18n.get(Strings.COMMAND_FORMATS_TITLE), COMMAND_FORMAT_LINES.size),
+                    text = titleWithCount(I18n.get("command_formats_title"), COMMAND_FORMAT_LINES.size),
                     //  行尾说的是那张卡的用法：点一行就把它的前缀填进输入框
-                    trailing = { TitleSmallText(I18n.get(Strings.COMMAND_FORMAT_FILL_HINT)) },
+                    trailing = { TitleSmallText(I18n.get("command_format_fill_hint")) },
                 )
                 CommandFormatsCard(tick, ui)
             }
@@ -184,7 +204,92 @@ internal fun SettingsPage.CommandPage(
             //  「已保存的命令」不在这里了 —— 它是第三个页签（见 [CommandListPage]）：
             //  原先挂在两张表单的页尾、每页只列自己那一类，翻页才看得见另一半。
         }
+        //  FAB 各归各的页：这一页的 FAB 就放在这一页的 Box 里，跟着页面一起滑走。
+        //  切 tab 时不需要另发隐藏指令，也不会在别页看到它滑出。
+        when (kind) {
+            CommandKind.SINGLE -> SingleCommandFab(scope = this, tick = tick, ui = ui)
+            CommandKind.SERIAL -> SerialCommandFab(scope = this, tick = tick, ui = ui)
+        }
         CommandOverlayLayer(overlays, tick, detailAnchor, listAnchor)
+    }
+}
+
+/**
+ * 单条命令页自己的「保存」FAB —— 显隐只看单条表单自身：有内容才出现；不能存时点按说明原因。
+ * 不读 `draft.kind` / 当前页，切 tab 时显隐不变，跟着页面一起滑走，不额外播收起动画。
+ */
+@Composable
+private fun SettingsPage.SingleCommandFab(
+    scope: BoxScope,
+    tick: () -> Unit,
+    ui: CommandUiState,
+) {
+    with(scope) {
+        PageCornerFab(visible = commandFormHasContent(commandDraft.draft.singleForm)) {
+            PageFabButton(
+                onClick = {
+                    tick()
+                    onFabTap(ui)
+                },
+            ) {
+                PageFabIcon(
+                    PageIcons.Confirm,
+                    contentDescription = I18n.get("dialog_confirm"),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 多条命令页自己的「保存」FAB —— 与单条页一样归本页所有；显隐与压暗仍按自己的表单判，
+ * 不看别的 tab 的状态。
+ */
+@Composable
+private fun SettingsPage.SerialCommandFab(
+    scope: BoxScope,
+    tick: () -> Unit,
+    ui: CommandUiState,
+) {
+    val form = commandDraft.draft.formOf(CommandKind.SERIAL)
+    val dimmed = form.steps.size < Command.MIN_STEPS
+    val shown = form.steps.size >= Command.MIN_STEPS || form.editingName != null
+    with(scope) {
+        PageCornerFab(visible = shown) {
+            val containerColor by animateColorAsState(
+                targetValue =
+                    if (dimmed) {
+                        COUITheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        COUITheme.colorScheme.primary
+                    },
+                animationSpec = COLOR_TRANSITION_SPEC,
+                label = "CommandFabContainer",
+            )
+            val iconTint by animateColorAsState(
+                targetValue =
+                    if (dimmed) {
+                        COUITheme.colorScheme.disabledNeutral
+                    } else {
+                        COUITheme.colorScheme.onPrimary
+                    },
+                animationSpec = COLOR_TRANSITION_SPEC,
+                label = "CommandFabIcon",
+            )
+            PageFabButton(
+                onClick = {
+                    tick()
+                    onFabTap(ui)
+                },
+                containerColor = containerColor,
+            ) {
+                PageFabIcon(
+                    PageIcons.Confirm,
+                    contentDescription = I18n.get("dialog_confirm"),
+                    tint = iconTint,
+                )
+            }
+        }
     }
 }
 
@@ -202,7 +307,7 @@ private fun SettingsPage.CommandDetailTitle(
     onMenu: () -> Unit,
 ) {
     SectionTitle(
-        text = I18n.get(Strings.COMMAND_DETAIL_TITLE),
+        text = I18n.get("command_detail_title"),
         //  「点标题」这件事走 [SectionTitleClick] 那一套（与「已保存的命令」同一条）：
         //  标题自己可点，行尾那颗指示按这一档画成**全屏**（`Expand`）——
         //  它是在原地弹一层，不是跳页，所以不用跳页那颗右箭头。
@@ -239,7 +344,7 @@ private fun SettingsPage.CommandStepListSection(
     onAddStepHandled: () -> Unit,
 ) {
     SectionTitle(
-        text = I18n.get(Strings.COMMAND_LIST_TITLE),
+        text = I18n.get("command_list_title"),
         //  计数是「几步 / 最多几步」—— 上限是 `Command.MAX_STEPS`，加到最后一步时「添加命令」
         //  那行会自己置灰；计数摆在这里，不用点进去数一遍。
         trailing = {
@@ -251,9 +356,9 @@ private fun SettingsPage.CommandStepListSection(
             )
         },
     )
-    //  **不要再套一层 `Card`**：`SerialSteps` 自己就是两张 `CardList`（步骤卡 + 「添加命令」那张，
+    //  **不要再套一层 `Card`**：`SerialSteps` 自己就是两张卡片（步骤卡 + 「添加命令」那张，
     //  各自自带卡片、分隔线与左右 `PAGE_MARGIN`）。外面再包一层就成了「卡里还有一张卡」——
-    //  观感是两层卡片、行看着一颗颗独立（真机反馈「看起来有两层 cardlist」）。
+    //  观感是两层卡片、行看着一颗颗独立（真机反馈「看起来有两层卡片」）。
     //  加 / 删步骤的过渡仍由 `SerialSteps` 每行的 expand / shrink 驱动，不在这里。
     SerialSteps(addRequest = addStepRequested, onAddRequestHandled = onAddStepHandled)
 }
@@ -265,7 +370,7 @@ private fun SettingsPage.CommandStepListSection(
  *  要改另一类的那条得先翻页。现在它是独立的一页，两段各给一条小标题。
  *
  *  分段的第二个理由在**行高**上：单条卡是半个正方形、多条卡是正方形，一格混排时整行按
- *  高的那一档算（见 `CommandTileRow` 的 `minHeightRatio`），单条卡就会空出半张。
+ *  高的那一档算（见 `CommandTile` 的 `minHeightRatio`），单条卡就会空出半张。
  *  分段之后每段里只有一种类型，格子高度正好。
  *
  *  与 [CommandPage] 共用同一套滚动骨架（顶栏折叠 + 越界回弹 + 页底留白）：换页时底部留白与
@@ -290,18 +395,26 @@ internal fun SettingsPage.CommandListPage(
             visibleAreaHeight(
                 maxHeight = maxHeight,
                 topInset = currentHeaderHeight(scroll.behavior) + scroll.tabBlockDp,
-                bottomInset = PAGE_BOTTOM_PADDING,
+                bottomInset = PAGE_BOTTOM_PADDING + LocalPageBottomInset.current,
             )
         PageScrollColumn(scrollBehavior = scroll.behavior, state = scroll.state) {
             // 顶栏叠在内容上，顶部这块要自己让出来；再把类型选择器固定带一起让出。
-            Spacer(Modifier.height(currentHeaderHeight(scroll.behavior) + scroll.tabBlockDp))
+            //  首个 `SectionTitle` 自带上间距，与表单页同一档。
+            Spacer(
+                Modifier.height(
+                    currentHeaderHeight(scroll.behavior) + scroll.tabBlockDp,
+                ),
+            )
             if (commands.isEmpty()) {
                 //  一条都没有：撑满可见区并正中（高度已减掉顶栏、分页带与页底留白，
                 //  所以居中落在**看得见的那块**正中间，不多出一段能拖的空白）。
+                //  「一条都没有」与「命令库读不出来」都走 COUI `EmptyState`，只差标题与字形
+                //  （出事用告警那颗，不能混成同一句「没有保存的命令」）。
                 VisibleAreaCentered(emptyHeight) {
-                    //  「一条都没有」与「读不出来」是两件事：后者会让用户以为是自己删光了，
-                    //  也看不出为什么存进去的东西不见（见 `ConfigState.commandsReadOnly`）。
-                    SavedCommandEmptyState(unreadable = configState.commandsReadOnly)
+                    SavedCommandEmptyState(
+                        unreadable = configState.commandsReadOnly,
+                        modifier = Modifier.fillMaxWidth().height(emptyHeight),
+                    )
                 }
             } else {
                 //  两段各一条小标题；**空的那一段整段不画**（一条命令都没有的那类，留一条光标题
@@ -319,6 +432,19 @@ internal fun SettingsPage.CommandListPage(
                     SavedCommandsSection(saved = group, ui = ui, tick = tick, onOpen = onOpen)
                 }
             }
+        }
+        val canEdit = commands.isNotEmpty() && pageWritable()
+        PageCornerFab(
+            visible = !CommandListEditState.editing,
+            bottomInset = rememberPageBottomBarHeight(),
+        ) {
+            EditToggleFab(
+                enabled = canEdit,
+                onClick = {
+                    tick()
+                    CommandListEditState.toggleEditing()
+                },
+            )
         }
     }
 }
@@ -341,27 +467,28 @@ internal fun SettingsPage.StepListMenu(
     onAddStep: () -> Unit,
 ) {
     PageMenu(
+        show = open,
         entries =
             if (open) {
                 listOf(
                     MenuEntry.Section(
-                        title = I18n.get(Strings.COMMAND_LIST_TITLE),
+                        title = I18n.get("command_list_title"),
                         rows =
                             listOf(
                                 MenuEntry.Row(
-                                    title = I18n.get(Strings.COMMAND_ADD),
+                                    title = I18n.get("command_add"),
                                     icon = PageIcons.StepAdd,
                                     //  满员 ⇒ 点不动；`disabledHint` 是**这一行自己**的限制，
                                     //  不填就会掉到整页那句「系统侧还是旧版」上
                                     enabled = commandDraft.draft.steps.size < Command.MAX_STEPS,
-                                    disabledHint = I18n.format(Strings.TOAST_COMMAND_STEP_FULL, Command.MAX_STEPS),
+                                    disabledHint = I18n.format("toast_command_step_full", Command.MAX_STEPS),
                                 ) {
                                     onClose()
                                     tick()
                                     onAddStep()
                                 },
                                 MenuEntry.Row(
-                                    title = I18n.get(Strings.COMMAND_TEST_BUTTON),
+                                    title = I18n.get("command_test_button"),
                                     icon = PageIcons.TestCommand,
                                     enabled = commandTestable,
                                     disabledHint = commandTestHint,
@@ -400,9 +527,9 @@ private val SettingsPage.commandTestable: Boolean
 private val SettingsPage.commandTestHint: String
     get() =
         if (commandDraft.draft.kind == CommandKind.SERIAL) {
-            I18n.get(Strings.COMMAND_NEED_STEP)
+            I18n.get("command_need_step")
         } else {
-            I18n.get(Strings.COMMAND_PAYLOAD_INCOMPLETE)
+            I18n.get("command_payload_incomplete")
         }
 
 /**
@@ -420,15 +547,16 @@ internal fun SettingsPage.DetailMenu(
     onFullscreen: () -> Unit,
 ) {
     PageMenu(
+        show = open,
         entries =
             if (open) {
                 listOf(
                     MenuEntry.Section(
-                        title = I18n.get(Strings.COMMAND_DETAIL_TITLE),
+                        title = I18n.get("command_detail_title"),
                         rows =
                             listOf(
                                 MenuEntry.Row(
-                                    title = I18n.get(Strings.COMMAND_FULLSCREEN_EDIT),
+                                    title = I18n.get("command_fullscreen_edit"),
                                     icon = PageIcons.CommandEdit,
                                 ) {
                                     onClose()
@@ -436,7 +564,7 @@ internal fun SettingsPage.DetailMenu(
                                     onFullscreen()
                                 },
                                 MenuEntry.Row(
-                                    title = I18n.get(Strings.COMMAND_TEST_BUTTON),
+                                    title = I18n.get("command_test_button"),
                                     icon = PageIcons.TestCommand,
                                     enabled = commandTestable,
                                     disabledHint = commandTestHint,
@@ -464,14 +592,11 @@ internal fun SettingsPage.DetailMenu(
  */
 @Composable
 private fun SettingsPage.CommandSettingsSection(tick: () -> Unit) {
-    SectionTitle(I18n.get(Strings.COMMAND_SETTINGS_TITLE))
+    SectionTitle(I18n.get("command_settings_title"))
     val form = commandDraft.draft.serialForm
     val enoughSteps = form.steps.size >= Command.MIN_STEPS
     if (!enoughSteps) {
-        //  整块共用一句原因 —— 投递与槽位都在 `DisabledHint` 里
-        DisabledHint(I18n.get(Strings.COMMAND_NEED_TWO_STEPS)) {
-            CommandSettingsCard(tick, enabled = false)
-        }
+        CommandSettingsCard(tick, enabled = false)
     } else {
         CommandSettingsCard(tick, enabled = true)
     }
@@ -544,23 +669,24 @@ private fun SettingsPage.ExecSwitchCard(
     }
     //  小标题与卡片一起进退（`AnimatedColumn` 里面自带 `Column`，两行不会叠在一处）
     AnimatedColumn(visible = show) {
-        SectionTitle(I18n.get(Strings.COMMAND_SETTINGS_TITLE))
-        CardList(
-            rows =
-                listOf(
-                    //  这一位排在**执行身份之前**：先决定「这句话念什么」，再决定「它用哪种身份跑」。
-                    //  它只换「念什么」——「念不念、往哪念」在「执行时提示」那一页（含独立设置），
-                    //  所以这里是一颗开关，不是一档落点。
-                    CardRow.Switch(
-                        title = I18n.get(Strings.COMMAND_OUTPUT_TITLE),
-                        icon = PageIcons.CommandOutput,
+        SectionTitle(I18n.get("command_settings_title"))
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+            cornerRadius = CARD_CORNER,
+        ) {
+            CardListGroup {
+                item {
+                    SwitchPreference(
+                        title = I18n.get("command_output_title"),
                         checked = form.showOutput,
-                        enabled = enabled,
                         onCheckedChange = { form.showOutput = it },
-                    ),
-                    CardRow.Switch(
-                        title = I18n.get(Strings.COMMAND_ROOT_TITLE),
-                        icon = PageIcons.CommandRoot,
+                        enabled = enabled,
+                        startAction = rowStartIcon(PageIcons.CommandOutput),
+                    )
+                }
+                item {
+                    SwitchPreference(
+                        title = I18n.get("command_root_title"),
                         //  存的是「要 root」，**显示**还要看这次探到的结果（见上面那段 `LaunchedEffect`）：
                         //  撤了 root 的命令不该还亮着一颗勾。
                         checked = form.root && rootGranted,
@@ -584,10 +710,12 @@ private fun SettingsPage.ExecSwitchCard(
                                 }
                             }
                         },
-                    ),
-                    CardRow.Switch(
-                        title = I18n.get(Strings.COMMAND_SHIZUKU_TITLE),
-                        icon = PageIcons.CommandShizuku,
+                        startAction = rowStartIcon(PageIcons.CommandRoot),
+                    )
+                }
+                item {
+                    SwitchPreference(
+                        title = I18n.get("command_shizuku_title"),
                         //  存的是什么就显示什么 —— **不拿一次授权读改这个勾**（原因见函数头：
                         //  授权按 uid 记，读一次要跨进程问，读回来「没有」时不该把用户存的档改显示成关）。
                         checked = form.viaShizuku,
@@ -610,16 +738,18 @@ private fun SettingsPage.ExecSwitchCard(
                                 }
                             }
                         },
-                    ),
-                ),
-        )
+                        startAction = rowStartIcon(PageIcons.CommandShizuku),
+                    )
+                }
+            }
+        }
     }
 }
 
 /**
  * 单条命令的正文输入（「命令」那一栏）—— **单行**（多行那一档已按用户口径撤掉）。
  *
- *  输入框本体是库的搜索框样式（见 `IconInputView`），一行就够：命令本身不该带换行 ——
+ *  输入框本体走 COUI 卡片输入框（见 `InputCardView`），一行就够：命令本身不该带换行 ——
  *  带换行的那串以前还得靠 `sh -c` 按行依次执行，语义反而更难说清；要串两步请用「多条命令」。
  *
  *  **换行在写进草稿那一刻就折掉**（`CommandForm.single` → `singleLine`）：粘贴一段多行脚本时，
@@ -657,11 +787,11 @@ private fun SettingsPage.SingleCommandField(
         ui.singleScrollRequest = 0
     }
     Column {
-        IconInputView(
+        InputCardView(
             spec =
                 InputSpec(
                     PageIcons.CommandSingle,
-                    I18n.get(Strings.COMMAND_CMD_HINT),
+                    I18n.get("command_cmd_hint"),
                     MAX_SINGLE_LENGTH,
                 ),
             value = raw,
@@ -690,7 +820,7 @@ private fun SettingsPage.SingleCommandField(
  */
 private fun singleFormatError(raw: String): String =
     if (raw.isNotBlank() && !isTypingCommandPrefix(raw) && !Action.hasSupportedFormat(raw)) {
-        I18n.get(Strings.COMMAND_FORMAT_REQUIRED)
+        I18n.get("command_format_required")
     } else {
         ""
     }
@@ -705,22 +835,27 @@ private fun SettingsPage.CommandSettingsCard(
     enabled: Boolean,
 ) {
     val form = commandDraft.draft.serialForm
-    CardList(
-        rows =
-            listOf(
-                CardRow.Switch(
-                    title = I18n.get(Strings.COMMAND_PARALLEL_TITLE),
-                    icon = PageIcons.CommandParallel,
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SwitchPreference(
+                    title = I18n.get("command_parallel_title"),
                     checked = form.parallel,
-                    enabled = enabled,
                     onCheckedChange = { form.parallel = it },
-                ),
-                CardRow.Custom(visible = !form.parallel) { position ->
+                    enabled = enabled,
+                    startAction = rowStartIcon(PageIcons.CommandParallel),
+                )
+            }
+            if (!form.parallel) {
+                item {
                     SliderRow(
-                        position = position,
+                        position = LocalCardListPosition.current,
                         spec =
                             SliderSpec(
-                                title = I18n.get(Strings.COMMAND_DELAY_LABEL),
+                                title = I18n.get("command_delay_label"),
                                 icon = PageIcons.DelayStep,
                                 min = Command.MIN_STEP_DELAY_MS,
                                 max = Command.MAX_STEP_DELAY_MS,
@@ -740,9 +875,10 @@ private fun SettingsPage.CommandSettingsCard(
                         // 只改草稿、不落盘（随「保存」一起入库）—— 没有失败可言，恒 true。
                         true
                     }
-                },
-            ),
-    )
+                }
+            }
+        }
+    }
 }
 
 /**

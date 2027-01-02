@@ -136,7 +136,7 @@ internal class AppLauncher(
         //  **顺序**：先做那份包裹副本、再往上挂 flag。oplus flags 存在 intent 的哪一格
         //  （extras 里的 IntentExt，还是副本构造不抄的那个字段）决定它能不能跟着副本走 ——
         //  [stockLaunchIntent] 在「组件 + 缺 LAUNCHER」那两档会复制一个新 Intent。
-        //  挂在**交给 `d.m` 的那个对象**上就没有这个疑问，也省掉一次「标记丢没丢」的判断。
+        //  挂在**交给原版启动入口（`OriginalLaunch`）的那个对象**上就没有这个疑问，也省掉一次「标记丢没丢」的判断。
         if (action.stockAnim && userId == 0) {
             val stock = stockLaunchIntent(intent)
             AppLaunchAsUser.markSkipChooser(stock)
@@ -178,6 +178,9 @@ internal class AppLauncher(
 
     /** 把**前台**应用收成小窗（`zoom:mini` 那两档）；[collapsed] = 收起档。实现见 [MiniWindowLauncher]。 */
     fun putForegroundInMiniWindow(collapsed: Boolean = false) = mini.putForegroundInMiniWindow(collapsed)
+
+    /** 关闭当前所有小窗（ColorOS 17 可能同时有两个）。实现见 [closeAllMiniWindows]。 */
+    fun closeAllMiniWindows() = mini.closeAllMiniWindows()
 
     // `app:` / `window:` 共用的入口解析已挪到 `AppEntry.intentOf` —— 与「包名 → 入口」的
     //  `AppEntry.resolve` 是同一件事的两级，放一处；本类与小窗那一侧都调它。

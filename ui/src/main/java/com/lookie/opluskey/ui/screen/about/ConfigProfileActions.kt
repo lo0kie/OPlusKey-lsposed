@@ -7,16 +7,12 @@ import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.config.ConfigProfiles
 import com.lookie.opluskey.core.config.ProfileCommands
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.kit.NameDialog
-import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.state.command.CommandsSave
-import com.lookie.opluskey.ui.state.signal.VarListSignal
 import com.lookie.opluskey.ui.style.escapeEmphasis
 import com.lookie.opluskey.ui.write.canWriteConfig
 import com.lookie.opluskey.ui.write.resetCurrentProfile
@@ -27,24 +23,20 @@ import kotlinx.coroutines.withContext
 
 // 「配置」那几个**动作**（切换 / 新建 / 重命名 / 重置 / 删除）与命名窗。
 //
-// 入口都在「切换配置」那一层菜单里（见 `AboutMenus` 的 `ProfileMenu`）：它们只对「配置」这个东西
+// 入口都在「切换配置」那一层下拉菜单里（见 `AboutMenus` 的 `profileDropdownEntries`）：它们只对「配置」这个东西
 // 有意义，与列表放在同一层里，卡片上就只剩「切换 / 导出 / 导入」三件事。
 // 菜单行的拼装留在 `AboutMenus`，这里只有「点了之后干什么」。
 
 /**
- * 换了一份配置之后的三件事：落盘广播 + 重读命令库 + 让变量页重读清单。
+ * 换了一份配置之后的两件事：落盘广播 + 重读命令库。
  *
  *  命令库是**跟着配置走**的（见 [ConfigProfiles.switchTo] / [ProfileCommands.swap]），切换把两边
  *  一起换了之后，页面手上这份命令表还是旧的 —— 不重读的话命令页与绑定页列的是上一份的命令。
  *
- *  变量表同样跟着走（[ProfileVars]）：两页变量清单都是 `remember` 住的，不打个记号它们会一直
- *  显示上一份配置的那几颗 —— 而这一位（`VarListSignal`）同时管「改过值」与「换过配置」，
- *  两页各自 `LaunchedEffect` 跟着它重读。
- *
  *  **写失败（含只读态）时不再往下接**：那两份表该留在旧的那份上 —— 接着读盘只会让界面变成
  *  「提示保存失败、内容却换了」。
  *
- *  只读态不动命令表：那时手上这份本来就不是盘上的真相（变量那两页是只读显示的，照读即可）。
+ *  只读态不动命令表：那时手上这份本来就不是盘上的真相（照读即可）。
  *
  * @return [CommandsSave.Ok] 才说明「换成了」；调用方据此决定要不要报成功
  */
@@ -61,7 +53,6 @@ internal suspend fun SettingsPage.applySwitchedConfig(
     if (commands != null) {
         configState.commands.value = commands
     }
-    VarListSignal.bump()
     return saved
 }
 
@@ -74,14 +65,12 @@ internal suspend fun SettingsPage.switchToProfile(item: ConfigProfiles.Item) {
     val next =
         withContext(Dispatchers.IO) { ConfigProfiles.switchTo(item.slot) }
             ?: run {
-                hint(I18n.get(Strings.PROFILE_SWITCH_FAILED))
                 return
             }
     //  落盘那一步失败时 `write` 已经说过一句（「保存失败」/「只读态」），这里不再盖掉它。
     //  `BroadcastFailed` 同样不补成功提示：配置只在本地生效、注入侧仍是旧的，那条「没收到」
     //  的提示刚由 `finishWrite` 弹出，补一句「已切换」会把它顶掉（与 `BindingActions` 同口径）。
     if (applySwitchedConfig(next, "切换配置 → ${item.displayName}") != CommandsSave.Ok) return
-    hint(I18n.format(Strings.PROFILE_SWITCHED, item.displayName))
 }
 
 /**
@@ -108,24 +97,21 @@ internal suspend fun SettingsPage.createProfile(name: String) {
                 val reason =
                     withContext(Dispatchers.IO) {
                         when {
-                            ConfigProfiles.isFull() -> I18n.get(Strings.PROFILE_FULL)
-                            ConfigProfiles.nameTaken(name) -> I18n.get(Strings.PROFILE_NAME_TAKEN)
-                            else -> I18n.get(Strings.PROFILE_NEW_FAILED)
+                            ConfigProfiles.isFull() -> I18n.get("profile_full")
+                            ConfigProfiles.nameTaken(name) -> I18n.get("profile_name_taken")
+                            else -> I18n.get("profile_new_failed")
                         }
                     }
-                hint(reason)
                 return
             }
     XLog.w("配置：新建 $name（槽 $slot）")
     val next =
         withContext(Dispatchers.IO) { ConfigProfiles.switchTo(slot) }
             ?: run {
-                hint(I18n.format(Strings.PROFILE_CREATED, name))
                 return
             }
     //  写失败 / 广播没发出去时 `write` 已经提示过 —— 再报一句「已新建」会把它盖掉，用户以为切过去了
     if (applySwitchedConfig(next, "新建配置并切换 → $name") != CommandsSave.Ok) return
-    hint(I18n.format(Strings.PROFILE_CREATED, name))
 }
 
 /**
@@ -140,22 +126,11 @@ internal suspend fun SettingsPage.renameProfile(name: String) {
     //  身份判）；菜单那一行同样按它置灰。各处自己再按名字形态兜一遍，两份口径就会分裂。
     val next =
         withContext(Dispatchers.IO) { ConfigProfiles.renamed(current, name) }
-            ?: run {
-                //  两种拒绝：默认配置（`renamed` 已记日志）与**重名**
-                val taken =
-                    withContext(Dispatchers.IO) {
-                        ConfigProfiles.nameTaken(name, excludeId = current.profileId.ifBlank { null })
-                    }
-                if (taken) {
-                    hint(I18n.get(Strings.PROFILE_NAME_TAKEN))
-                }
-                return
-            }
+            ?: return
     //  名字没变就什么都不做：不落盘、也不报「已重命名」
     if (next == current) return
     //  同样只在完全成功时才补一句：广播没发出去时注入侧还是旧名字
     if (writeOnIo(next, "重命名配置 → ${next.profileName}") != CommandsSave.Ok) return
-    hint(I18n.format(Strings.PROFILE_RENAMED, next.profileName))
 }
 
 /**
@@ -168,10 +143,8 @@ internal suspend fun SettingsPage.deleteBrokenProfile(item: ConfigProfiles.Item)
     if (!item.broken) return
     val deleted = withContext(Dispatchers.IO) { ConfigProfiles.delete(item.slot) }
     if (!deleted) {
-        hint(I18n.get(Strings.PROFILE_DELETE_FAILED))
         return
     }
-    hint(I18n.get(Strings.PROFILE_DELETED))
 }
 
 /**
@@ -205,29 +178,18 @@ internal suspend fun SettingsPage.deleteCurrentProfile() {
     val fallback = others.firstOrNull { it.isDefault } ?: others.firstOrNull()
     if (fallback == null) {
         XLog.w("配置删除：没有可以退回去的配置（只剩当前这一份带名字的），不动")
-        hint(I18n.get(Strings.PROFILE_DELETE_FAILED))
         return
     }
-    //  **切换之前先记下被删那份的名字**：`switchTo` 一落盘，`currentProfileName()` 读到的
-    //  已经是退路那一份，回执会变成「已删除「默认配置」，切到「默认配置」」。
-    val deletedName = currentProfileName()
     val next =
         withContext(Dispatchers.IO) { ConfigProfiles.switchTo(fallback.slot) }
             ?: run {
-                hint(I18n.get(Strings.PROFILE_SWITCH_FAILED))
                 return
             }
     val switched = applySwitchedConfig(next, "删除当前配置 → 先切到 ${fallback.displayName}")
     //  **没落盘就不能接着删**：那一步删的是 `fallback.slot`，而切换没成时那一槽里还是退路配置本身
     //  —— 接着删就是「本来只想删当前，结果把退路删了」。
-    val deleted = switched != CommandsSave.Failed && withContext(Dispatchers.IO) { ConfigProfiles.delete(fallback.slot) }
-    //  切换本身没成时 `write` 已经说过一句（保存失败 / 只读态），这里不再盖掉它；
-    //  广播没通知到注入侧时那条提示也占着底部那一行，同样不补「已删除」。
-    if (switched != CommandsSave.Failed && !deleted) {
-        hint(I18n.get(Strings.PROFILE_DELETE_FAILED))
-    } else if (deleted && switched == CommandsSave.Ok) {
-        //  名字可能空着（名字被抹过的那一份）—— 走同一个取名口径，别留一对空书名号
-        hint(I18n.format(Strings.PROFILE_DELETED_SWITCHED, deletedName, fallback.displayName))
+    if (switched != CommandsSave.Failed) {
+        withContext(Dispatchers.IO) { ConfigProfiles.delete(fallback.slot) }
     }
 }
 
@@ -242,16 +204,16 @@ internal fun SettingsPage.ProfileDeleteConfirmDialog(ui: AboutUiState) {
     val scope = rememberCoroutineScope()
     ConfirmDialog(
         show = ui.showDeleteConfirm,
-        title = I18n.get(Strings.DIALOG_DELETE_PROFILE_TITLE),
+        title = I18n.get("dialog_delete_profile_title"),
         summary =
             I18n.format(
-                Strings.DIALOG_DELETE_PROFILE_MESSAGE,
+                "dialog_delete_profile_message",
                 //  「默认」配置没有名字（这时菜单里那一行本来就是灰的，走不到这里）——
                 //  仍然给一个能读的说法，免得万一出现一个空书名号
                 //  按身份取名（默认 / 未命名 / 真名），不按「名字空不空」判 —— 见 `currentProfileName`
                 escapeEmphasis(currentProfileName()),
             ),
-        action = I18n.get(Strings.COMMON_DELETE),
+        action = I18n.get("common_delete"),
         positiveEnabled = !ui.profileBusy,
         onDismiss = { ui.showDeleteConfirm = false },
         onConfirm = {
@@ -276,7 +238,7 @@ internal fun SettingsPage.ProfileDeleteConfirmDialog(ui: AboutUiState) {
  *  一个字节都不动（`ConfigStore.write` 与 `CommandLibrary.save` 都只认当前槽，见 `resetCurrentProfile`）。
  *  所以正文里点名是哪一份 —— 不点名的话，「重置」很容易被读成「把所有配置都重置了」。
  *
- *  菜单里它夹在「重命名」与「删除配置」中间、与那几行同属一块（见 `AboutMenus.profileManageRows`）。
+ *  菜单里它夹在「重命名」与「删除配置」中间、与那几行同属一块（见 `AboutMenus.profileManageItems`）。
  */
 @Composable
 internal fun SettingsPage.ProfileResetConfirmDialog() {
@@ -285,15 +247,15 @@ internal fun SettingsPage.ProfileResetConfirmDialog() {
     val scope = rememberCoroutineScope()
     ConfirmDialog(
         show = overlays.confirmReset,
-        title = I18n.get(Strings.DIALOG_CLEAR_CONFIG_TITLE),
+        title = I18n.get("dialog_clear_config_title"),
         summary =
             I18n.format(
-                Strings.DIALOG_CLEAR_CONFIG_MESSAGE,
+                "dialog_clear_config_message",
                 //  「默认」配置没有名字 —— 仍然给一个能读的说法，免得正文出现一对空书名号
                 //  按身份取名（默认 / 未命名 / 真名），不按「名字空不空」判 —— 见 `currentProfileName`
                 escapeEmphasis(currentProfileName()),
             ),
-        action = I18n.get(Strings.COMMON_RESET),
+        action = I18n.get("common_reset"),
         onDismiss = { overlays.confirmReset = false },
         onConfirm = {
             overlays.confirmReset = false
@@ -312,9 +274,9 @@ internal fun SettingsPage.ProfileBrokenDeleteDialog(ui: AboutUiState) {
     val scope = rememberCoroutineScope()
     ConfirmDialog(
         show = item != null,
-        title = I18n.get(Strings.DIALOG_DELETE_PROFILE_TITLE),
-        summary = I18n.get(Strings.PROFILE_BROKEN_DELETE),
-        action = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("dialog_delete_profile_title"),
+        summary = I18n.get("profile_broken_delete"),
+        action = I18n.get("common_delete"),
         positiveEnabled = !ui.profileBusy,
         onDismiss = { ui.brokenToDelete = null },
         onConfirm = {
@@ -348,13 +310,10 @@ internal fun SettingsPage.ProfileNamingDialog(ui: AboutUiState) {
         show = naming != null,
         title =
             when (naming?.kind) {
-                ProfileNaming.Kind.NEW -> I18n.get(Strings.PROFILE_NEW)
-                else -> I18n.get(Strings.COMMON_COMMANDS_RENAME)
+                ProfileNaming.Kind.NEW -> I18n.get("profile_new")
+                else -> I18n.get("common_commands_rename")
             },
-        label = I18n.get(Strings.PROFILE_NAME),
-        //  行首取**配置那一块**的图标（与「更多选项」里那一行同一个记号）：
-        //  改名 / 新建都是这一块的事，不用一颗「名字」的标签替它说话
-        icon = PageIcons.Profiles,
+        label = I18n.get("profile_name"),
         initial = naming?.initial.orEmpty(),
         onDismiss = {
             ui.naming = null

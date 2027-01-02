@@ -7,6 +7,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,25 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.BranchCondition
@@ -43,47 +40,53 @@ import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.model.SceneRule
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.DisabledStateText
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_PAGE
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.MenuEntry
-import com.lookie.opluskey.ui.kit.NameFlow
 import com.lookie.opluskey.ui.kit.SECTION_TITLE_PAD_TOP
 import com.lookie.opluskey.ui.kit.SECTION_TITLE_TRAILING_GLYPH_INSET
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.kit.SectionTitleTrailingMore
-import com.lookie.opluskey.ui.kit.rememberRowIconColor
+import com.lookie.opluskey.ui.kit.SingleOpenSwipe
+import com.lookie.opluskey.ui.kit.SwipeActionKind
+import com.lookie.opluskey.ui.kit.color
+import com.lookie.opluskey.ui.kit.trackSwipeRow
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.conditionIcon
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.model.text.conditionKindLabel
+import com.lookie.opluskey.ui.model.page.ROW_ICON_SIZE
 import com.lookie.opluskey.ui.model.text.conditionRowTitle
 import com.lookie.opluskey.ui.model.text.gestureLabel
 import com.lookie.opluskey.ui.model.text.stepTitleWithTarget
 import com.lookie.opluskey.ui.model.theme.STEP_ROW_ENTER
 import com.lookie.opluskey.ui.model.theme.STEP_ROW_EXIT
 import com.lookie.opluskey.ui.model.theme.STEP_ROW_EXIT_MS
-import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardListReorder
-import com.lookie.opluskey.ui.row.CardRow
-import com.lookie.opluskey.ui.row.RowEndIcon
-import com.lookie.opluskey.ui.row.RowEndSummary
 import com.lookie.opluskey.ui.screen.pageWritable
 import com.lookie.opluskey.ui.state.binding.BranchDraft
 import com.lookie.opluskey.ui.state.binding.NO_FRESH_ROW
+import com.lookie.opluskey.ui.style.AppDivider
 import com.lookie.opluskey.ui.style.VisibleAreaCentered
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.wire.appNameOf
 import com.lookie.opluskey.ui.wire.appTargetLabelOf
-import io.github.lyxnx.compose.ui.tablericons.TablerIcons
-import io.github.lyxnx.compose.ui.tablericons.outline.InfoCircle
 import io.github.suqi8.coui.kmp.anim.AccelerateEasing
 import io.github.suqi8.coui.kmp.anim.DecelerateEasing
+import io.github.suqi8.coui.kmp.basic.BasicComponentColors
+import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.DividerDefaults
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
+import io.github.suqi8.coui.kmp.basic.SwipeAction
+import io.github.suqi8.coui.kmp.basic.SwipeActionItem
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.LocalContentColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // 「条件执行」那一页的编辑区 —— 从 `CommandPage.kt` 拆出来：那边是「一页的骨架」，
 // 这一块是分叉特有的那张卡；四张菜单在 `CommandBranchMenus.kt`。
@@ -210,31 +213,15 @@ private val BRANCH_BODY_TRANSFORM: ContentTransform =
  * 里层再展开一遍就是同一条动画跑两遍（见 [NO_FRESH_ROW]）。
  */
 internal fun SettingsPage.addScene() {
-    //  **整页闸门先过**：只读 / 总闸关 / 链路未就绪时插出来的是一块永远填不完的空场景 ——
-    //  空条件让 `isReady` 为假，补填那一行自己又置灰，草稿退不出也存不下。
     branchWritableHint()?.let { reason ->
-        hint(reason, slot = HINT_SLOT_DISABLED)
         return
     }
     val rules = branchDraftNow().scenes
     val onAdded: (Int) -> Unit = { branchDraftNow().freshId = it }
-    //  **上限先判**：表满了就不该再听「还有场景没选完」那句 —— 那一句是「你可以再加，但先把这块填了」，
-    //  而满了的时候压根加不了，两件事说反了会让人以为填完还能加。
     if (rules.size >= SceneRule.MAX_SCENES) {
-        hint(
-            I18n.format(Strings.COMMAND_BRANCH_LIMIT, SceneRule.MAX_SCENES),
-            slot = HINT_SLOT_DISABLED,
-        )
         return
     }
-    //  **已经有一块空着就不再加**（用户口径「已有空时不添加」）：任何一块还没选条件都算，
-    //  不只看表尾 —— 从别处导入来的表里，空块可能夹在中间，那种表再加一块就变成两个空的。
-    //  **同一个语义位**：连点几下是这一句在改字，不是叠出一串
     if (rules.any { it.conditions.isEmpty() }) {
-        hint(
-            I18n.get(Strings.COMMAND_BRANCH_CONDITION_PENDING),
-            slot = HINT_SLOT_DISABLED,
-        )
         return
     }
     val first = rules.isEmpty()
@@ -265,19 +252,13 @@ private fun SettingsPage.BranchRuleColumn(
     //  点「确认」时也要拦（见 `branchRulesBlockedReason`）—— 两处读同一份判据。
     val duplicated = duplicateBlockIndexes(rules)
     Column(Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN)) {
-        //  表非空时表头常驻一张提示卡；空表时交给空态自己说（那里讲的是「此刻会发生什么」，
+        //  表非空时表头常驻一条 TopTips；空表时交给空态自己说（那里讲的是「此刻会发生什么」，
         //  没有条件可解释，这句会变成一句悬空的规则）。
-        //  行组件与场景块同一套（`CardList` + `CardRow.Item`），不另起一套字号 / 边距。
         Spacer(Modifier.height(SECTION_TITLE_PAD_TOP))
-        CardList(
-            margin = 0.dp,
-            rows =
-                listOf(
-                    CardRow.Item(
-                        title = I18n.get(Strings.COMMAND_BRANCH_CONDITION_LOGIC_HINT),
-                        icon = TablerIcons.Outline.InfoCircle,
-                    ),
-                ),
+        TopTips(
+            title = I18n.get("command_branch_condition_logic_title"),
+            text = I18n.get("command_branch_condition_logic_hint"),
+            modifier = Modifier.fillMaxWidth(),
         )
         // 只剩一条时它**不自己收缩**：那一条的消失由外层空态那一套接管（见 `BranchCards` 里
         //  那个 effect）。不然数据被移除之前先闪一帧收缩，就成了「行先缩、空态再长」两段。
@@ -289,6 +270,7 @@ private fun SettingsPage.BranchRuleColumn(
                     spec =
                         RuleRowSpec(
                             index = index,
+                            swipe = chrome.swipe,
                             anchors = anchors[index],
                             fresh = ids[index] == freshId,
                             exiting = shrinkable && menus.deletingAt == index,
@@ -350,7 +332,7 @@ private fun SettingsPage.BranchRow(
         Box {
             //  两格各自「有没有选完」先算出来：文案与行首图标都看它
             //  （条件那格还要 `isUsable` —— 选了种类但没选取值，写下去也存不住）。
-            //  一块可能带**好几条**条件，**每条各占卡片里的一行**（一条条件一个 `CardRow.Item`）。
+            //  一块可能带**好几条**条件，**每条各占卡片里的一行**（一条条件一个入口行）。
             //  一条都没配时也给一行「未选择条件」（`empty = true`），让用户知道这一格要配什么。
             //  以前是用 ` + ` 拼在同一行里 —— 两条以上时读起来像一句话，看不出是「且」的关系。
             val conditionLines = ruleConditionLines(rule)
@@ -370,24 +352,26 @@ private fun SettingsPage.BranchRow(
                     ),
                 cells =
                     RuleCells(
+                        swipe = spec.swipe,
                         anchors = spec.anchors,
-                        //  点的是**第几条**条件那一行 —— 菜单随后就改那一条
-                        onCondition = { condIndex ->
+                        //  点的是**第几条**条件那一行 —— 打开「挑一条场景条件」路由页
+                        onCondition = { condIndex, title, currentKind ->
                             if (menus.deletingAt >= 0) return@RuleCells
-                            menus.condIndexAt = condIndex
-                            menus.condAnchor = spec.anchors.conditionAt(condIndex)
-                            menus.condAt = spec.index
+                            openConditionPicker(
+                                title = title,
+                                ruleAt = spec.index,
+                                slot = condIndex,
+                                currentKind = currentKind,
+                            )
+                        },
+                        onActionPick = { trigger, token ->
+                            if (menus.deletingAt >= 0) return@RuleCells
+                            val now = branchDraftNow().scenes.getOrNull(spec.index) ?: return@RuleCells
+                            branchDraftNow().update(spec.index, now.copy(actions = now.actions + (trigger to Action.parse(token))))
                         },
                         //  条件行长按拖动松手换顺序 —— 只改这一块的草稿，确认才落盘
                         onMoveCondition = { from, to ->
                             if (menus.deletingAt < 0) moveBranchCondition(spec.index, from, to)
-                        },
-                        //  点的是**哪一档**动作那一行 → 进「场景动作」页编那一档（不再弹抽屉：
-                        //  那一页与「按键绑定」页同一张网格 + 同一条手势带，
-                        //  场景块的一档本来就该像一颗键的一档那样挑动作）。
-                        onAction = { trigger ->
-                            if (menus.deletingAt >= 0) return@RuleCells
-                            openSceneBinding(spec.index, trigger)
                         },
                         //  这一颗是整块的属性（不是哪一档动作），拨动只改草稿 —— 与条件行同一趟确认。
                         onHandBack = { on ->
@@ -407,22 +391,15 @@ private fun SettingsPage.BranchRow(
                         enabled = spec.enabled,
                         //  **每一块**的场景卡末尾都跟一行「添加条件」—— 它加的是**这一块的一条条件**
                         //  （不是一整块场景，整块那个入口在顶栏），所以每块各有一份才对。
-                        addRow =
-                            CardRow.Item(
-                                title = I18n.get(Strings.COMMAND_BRANCH_ADD),
-                                icon = PageIcons.StepAdd,
-                                //  **到顶了（九条）就点不动**：与 `appendCondition` 里那道闸同一句原因
-                                //  （`CardRow` 只在置灰时才画 `disabledHint`，所以这里照给就行）。
-                                enabled = rule.conditions.size < SceneRule.MAX_CONDITIONS,
-                                disabledHint =
-                                    I18n.format(
-                                        Strings.COMMAND_BRANCH_CONDITION_LIMIT,
-                                        SceneRule.MAX_CONDITIONS,
-                                    ),
-                                onClick = { appendCondition(branchDraftNow(), spec.index, menus) },
-                            ),
+                        onAddCondition = {
+                            openConditionPicker(
+                                title = I18n.get("command_branch_add"),
+                                ruleAt = spec.index,
+                                slot = -1,
+                                currentKind = null,
+                            )
+                        },
                     ),
-                menus = menus,
             )
         }
     }
@@ -447,6 +424,7 @@ private fun SettingsPage.ruleActionLines(rule: SceneRule): List<ActionLine> =
             text = actionTextOf(action),
             empty = action is Action.Follow,
             icon = PageIcons.gestureIcon(trigger),
+            action = action,
         )
     }
 
@@ -473,7 +451,7 @@ private fun RuleTitleRow(
     cells: RuleCells,
 ) {
     SectionTitle(
-        text = I18n.format(Strings.COMMAND_BRANCH_ITEM, index + 1),
+        text = I18n.format("command_branch_item", index + 1),
         modifier = Modifier.heightIn(min = RULE_TITLE_HEIGHT),
         //  左右缩进比页面小一档（外层已有 `PAGE_MARGIN`）
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -526,6 +504,7 @@ internal enum class RuleState {
 /** 一行「是第几条、跟哪两格、要不要播进出场」—— 这六样合起来就是「这一行长什么样」，摊平只会让 [BranchRow] 与它下面两层各抄一遍。 */
 private class RuleRowSpec(
     val index: Int,
+    val swipe: SingleOpenSwipe<String>,
     val anchors: RuleAnchors,
     val fresh: Boolean,
     val exiting: Boolean,
@@ -541,21 +520,9 @@ internal const val NO_EXITING_ROW = -1
 /** 退场播完再多等一帧才动数据：让收缩的最后一帧先落到屏幕上，删完不会看到一次跳变。 */
 internal const val ROW_EXIT_SETTLE_MS = 40L
 
-/** 每一行那几处触点（条件那几格 / 动作那一格 / 中间那颗「更多」）—— 一行一套。 */
+/** 每一块小标题行尾那颗「更多」的菜单锚点 —— 一块一套。 */
 private class RuleAnchors {
-    /**
-     * 条件那几格**各一个** —— 一块可以带好几条条件，每条在卡片里各占一行，
-     * 菜单要弹在**被点的那一行**旁边，不能共用一份（共用时后布局的行会覆盖前面的坐标）。
-     *
-     *  按需增长（条件条数会变）：[conditionAt] 幂等，组合期多调几次也不会多长。
-     */
-    private val conditions = mutableListOf<PreciseClickState>()
     val menu = PreciseClickState()
-
-    fun conditionAt(index: Int): PreciseClickState {
-        while (conditions.size <= index) conditions += PreciseClickState()
-        return conditions[index]
-    }
 }
 
 /**
@@ -571,13 +538,14 @@ private val RULE_TITLE_HEIGHT = 32.dp
  *  它们只在 [RuleBlock] 里组一次、往下传给条件格 / 动作格 / 行尾三点，摊平就是十几个行参。
  */
 private class RuleCells(
+    val swipe: SingleOpenSwipe<String>,
     val anchors: RuleAnchors,
-    /** 点了**第几条**条件那一行（一块可以带好几条，各占一行）。 */
-    val onCondition: (Int) -> Unit,
+    /** 点了**第几条**条件那一行 —— 打开「挑一条场景条件」路由页。 */
+    val onCondition: (index: Int, title: String, currentKind: ConditionKind?) -> Unit,
+    /** 整页动作列表里选了一个动作 token —— 写进这一块对应的那一档。 */
+    val onActionPick: (GestureTrigger, String) -> Unit,
     /** 条件行长按拖动松手：把第 from 条挪到第 to 条（只改草稿）。 */
     val onMoveCondition: (from: Int, to: Int) -> Unit,
-    /** 点了**哪一档**动作那一行（每档各占一行）。 */
-    val onAction: (GestureTrigger) -> Unit,
     /** 动作卡顶部那颗「整键交还系统」拨动过 —— 只改草稿，确认才落盘。 */
     val onHandBack: (Boolean) -> Unit,
     val onMenu: () -> Unit,
@@ -589,24 +557,16 @@ private class RuleCells(
      *  都做不了。
      */
     val enabled: Boolean = true,
-    /**
-     * 并进「场景」那张卡末尾的一行 —— 表尾那个「添加场景」（`appendCondition`）。
-     *
-     *  给的是**一行 `CardRow`**、不是一张新卡：它与上面那几条条件同属「场景列表」，
-     *  分成两张卡会读成「又多了一块场景」。
-     *
-     *  寄在这里而不是 [RuleBlock] 的参数：那一格本来也是「这一块里可点的一处」，与上面那几颗同类，
-     *  放进 [RuleBlock] 的行参等于把「可点的东西」拆成两处。
-     */
-    val addRow: CardRow? = null,
+    /** 点卡尾「添加场景」那一行 —— 直接跳页挑条件（`slot = -1` 表示追加）。 */
+    val onAddCondition: () -> Unit,
 )
 
 /** 一条规则那两行「写什么、配哪颗字形」—— [RuleBlock] 只管怎么排，写什么由这一份给。 */
 private class RuleText(
     /**
-     * 条件那几行 —— **一条条件一个**，`CardList` 里一条一个 `CardRow.Item`。
+     * 条件那几行 —— **一条条件一个**，每一条一个入口行。
      *
-     *  空表（新加的那一块还没条件）时给一条「未选择条件」，让用户知道这一格要配什么。
+     *  空表时不预插条件行，卡尾只留「添加场景」一行。
      */
     val conditionLines: List<ConditionLine>,
     /**
@@ -635,6 +595,8 @@ internal class ActionLine(
     val text: String,
     val empty: Boolean,
     val icon: ImageVector,
+    /** 这一档现在那个动作（`ActionFollow` 时为 Follow）。 */
+    val action: Action,
 )
 
 /**
@@ -659,93 +621,115 @@ internal class ActionLine(
  *    （见 [RuleCells]）
  */
 @Composable
-private fun RuleBlock(
+private fun SettingsPage.RuleBlock(
     index: Int,
     /** 这一块整体处在哪一档（见 [RuleState]）—— 「与上面重复」/「已停用」/ 什么都不说。 */
     state: RuleState,
     text: RuleText,
     cells: RuleCells,
-    /** 条件行的进出场要读它（刚插入的那条 / 正在退场的那条）。 */
-    menus: BranchMenuState,
 ) {
-    val fresh = rememberFreshRow(menus, index)
     Column(Modifier.fillMaxWidth()) {
         RuleTitleRow(index, state, text.conditions, cells)
         //  场景与动作**各一张卡**（用户口径「场景和动作分隔开，用两个卡片」）：
-        //  上面回答「什么情况下」，下面回答「做什么」。原先合成一张、靠一条加深带断开，
-        //  读起来仍是同一件事的两段；拆成两张之后「这条场景命中会做什么」一眼分成两问。
+        //  上面回答「什么情况下」，下面回答「做什么」。
         //  两张卡各自可点，行尾那枚选择器说明「点开还有一层」（换条件 / 换动作）。
-        CardList(
-            margin = 0.dp,
-            //  条件行可以长按拖动换顺序；末尾那颗「添加场景」是固定尾行，不参与拖动。
-            //  页面只读 / 闸门关着时手柄也一并关掉（与行本身的可点性同一个判据）。
-            reorder =
-                CardListReorder(
-                    onSettle = { from, to -> cells.onMoveCondition(from, to) },
-                    enabled = cells.enabled,
-                    fixedTail = if (cells.addRow != null) 1 else 0,
-                ),
-            rows =
-                buildList {
-                    //  **一条条件一个 `CardItem`**：一块可以带好几条条件（同种类之间「或」、不同种类之间「且」），
-                    //  每条各占卡片里的一行 —— 点哪一行就在**那一行**旁边弹条件菜单。
-                    //  不是一个 Item 里画多行字：那样每行没有自己的触点，点哪儿都只能改第一条。
-                    text.conditionLines.forEachIndexed { condIndex, line ->
-                        val disabledTint = COUITheme.colorScheme.disabledOnSecondaryVariant
-                        add(
-                            CardRow.Item(
-                                title = line.text,
-                                //  这一行的进出场状态按**这条条件**认，不按位次 —— 中间插一行时
-                                //  它才不会接手上一行那份「一直在场」的状态（见 `CardRow.Item.rowKey`）。
-                                rowKey = line.rowKey,
-                                //  「前台应用」那几行**按颗画**应用名（与组合键成员同一个写法，见
-                                //  `ConditionRowTitle`）；其余条件仍是一行字。给这一块时行不再画
-                                //  `title`，但 `title` 仍留着当无障碍与兜底。
-                                titleContent =
-                                    if (line.apps.isNullOrEmpty()) {
-                                        null
-                                    } else {
-                                        { ConditionRowTitle(line, cells.enabled) }
-                                    },
-                                icon = line.icon,
-                                //  整页只读 / 闸门关着时这一行点不动（联动见 `RuleCells.enabled`）
+        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = CARD_CORNER) {
+            //  与命令步骤同一处理：分隔线画在滑动层之外，展开菜单时不会被 COUI 隐藏。
+            CardListGroup(showDividers = false) {
+                //  **一条条件一个 item**：一块可以带好几条条件（同种类之间「或」、不同种类之间「且」），
+                //  每条各占卡片里的一行 —— 点哪一行就在**那一行**旁边弹条件菜单。
+                text.conditionLines.forEachIndexed { condIndex, line ->
+                    item(key = condIndex) {
+                        Box {
+                            val disabledTint = COUITheme.colorScheme.disabledNeutral
+                            val swipeId = "cond:$index:$condIndex"
+                            val swipeState = cells.swipe.stateFor(swipeId)
+                            val scope = rememberCoroutineScope()
+                            val moveUpColor = SwipeActionKind.MoveUp.color()
+                            val moveDownColor = SwipeActionKind.MoveDown.color()
+                            val swipeItems =
+                                buildList<Triple<String, Color, () -> Unit>> {
+                                    if (condIndex > 0) {
+                                        add(
+                                            Triple(I18n.get("common_move_up"), moveUpColor) {
+                                                cells.onMoveCondition(
+                                                    condIndex,
+                                                    condIndex - 1,
+                                                )
+                                            },
+                                        )
+                                    }
+                                    if (condIndex < text.conditionLines.lastIndex) {
+                                        add(
+                                            Triple(I18n.get("common_move_down"), moveDownColor) {
+                                                cells.onMoveCondition(
+                                                    condIndex,
+                                                    condIndex + 1,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            SwipeActionItem(
+                                modifier = Modifier.trackSwipeRow(cells.swipe, swipeId),
+                                actions =
+                                    swipeItems.map { (label, color, _) -> SwipeAction(label = label, color = color) },
+                                onActionClick = { actionIndex ->
+                                    scope.launch { swipeState.close() }
+                                    swipeItems[actionIndex].third()
+                                },
+                                state = swipeState,
                                 enabled = cells.enabled,
-                                //  没配完的那一条：图标与文字**都压到禁用色**（同一档），不加别的记号 ——
-                                //  这一行本身仍可点，靠文案「未选择条件」说清缺什么就够了。
-                                iconTint = if (line.empty) disabledTint else null,
-                                titleTint = if (line.empty) disabledTint else null,
-                                //  行尾一律画那枚「点开还有一层」的选择器（每行都可点、都还有下一层）。
-                                //  **不再逐行标「已停用」**：那一句只在小标题上写一次（用户口径）。
-                                trailing = { ConditionTrailing() },
-                                modifier = Modifier.preciseClickAnchor(cells.anchors.conditionAt(condIndex)),
-                                onClick = { cells.onCondition(condIndex) },
-                                //  **进出场走通用动画**（`CardRow` 的 `visible`，与卡里其它行同一套：
-                                //  连它上面那条细线一起收起 / 展开）：
-                                //   · 正在退场的那一条 ⇒ 收起，播完由上面那个 effect 摘掉数据；
-                                //   · 刚插入的那一条 ⇒ 首帧不可见、下一帧显出来；
-                                //   · 其余 ⇒ **`true`**（一直走同一条分支，理由见下）。
-                                //
-                                //  **别给 `null`**：`null` 与 `true` 是 `CardList` 里两条不同的分支
-                                //  （直接画 / 套一层 `AnimatedVisibility`），从一条切到另一条会把
-                                //  这一行整棵子树重建一次 —— 真机表现是「刚插入的条件行播完、闪一下」。
-                                //  代价只是多一层常显的 `AnimatedVisibility`，一块顶多几条条件。
-                                visible =
-                                    when {
-                                        menus.exitingCond == CondRef(index, condIndex) -> false
-                                        condIndex == fresh.index -> fresh.shown
-                                        else -> true
-                                    },
-                            ),
-                        )
+                                //  与命令步骤同口径：一条也能删，「还没配完」由保存时的校验拦截。
+                                onDelete = { deleteBranchCondition(branchDraftNow(), index, condIndex) },
+                            ) {
+                                ArrowPreference(
+                                    title = line.text,
+                                    //  整页只读 / 闸门关着时这一行点不动（联动见 `RuleCells.enabled`）
+                                    enabled = cells.enabled,
+                                    //  没配完的那一条：图标与文字**都压到禁用色**（同一档）。
+                                    titleColor =
+                                        if (line.empty) {
+                                            BasicComponentColors(disabledTint, disabledTint)
+                                        } else {
+                                            BasicComponentDefaults.titleColor()
+                                        },
+                                    startAction =
+                                        rowStartIcon(
+                                            line.icon,
+                                            fallback = if (line.empty) disabledTint else LocalContentColor.current,
+                                        ),
+                                    onClick = { cells.onCondition(condIndex, line.text, line.kind) },
+                                    modifier = Modifier.background(COUITheme.colorScheme.cardBackground),
+                                )
+                            }
+                            AppDivider(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(
+                                        start = 16.dp + ROW_ICON_SIZE + 16.dp,
+                                        end = DividerDefaults.CardInset,
+                                    ),
+                            )
+                        }
                     }
-                    //  表尾那行「添加场景」**并进同一张卡**（用户口径：不要单独按钮、就用 `CardRow`）——
-                    //  它与上面几条条件同属「场景列表」，另起一张卡会读成「又多了一块场景」。
-                    cells.addRow?.let { add(it) }
-                },
-        )
+                }
+                //  表尾那行「添加条件」**并进同一张卡** ——
+                //  它与上面几条条件同属「场景列表」，另起一张卡会读成「又多了一块场景」。
+                item {
+                    ArrowPreference(
+                        title = I18n.get("command_branch_add"),
+                        //  **到顶了（九条）就点不动**：与 `appendCondition` 里那道闸同一句原因。
+                        enabled = text.conditions < SceneRule.MAX_CONDITIONS,
+                        startAction = rowStartIcon(PageIcons.StepAdd),
+                        onClick = cells.onAddCondition,
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(RULE_CARD_GAP))
-        RuleActionRows(text, cells)
+        RuleActionRows(index, text, cells)
     }
 }
 
@@ -761,183 +745,99 @@ private fun RuleBlock(
  *  **行数与档位名都不写死在这里**：一张卡几行由 `text.actions` 给（源头是 `sceneGesturePages()`），
  *  名字走 `gestureLabel` —— 那两支就是接自定义手势的地方，这一层不必动。
  *
- *  卡顶那颗「整键交还系统」是**整块**的开关，不属于任何一档：它开着时下面几档一律不执行。
+ *  卡顶那颗「匹配场景后交给系统」是**整块**的开关，不属于任何一档：它开着时下面几档一律不执行。
  *  放在档位行之前而不是之后 —— 它是读这几行的前提，扫一眼先看到「这一块是不是交给系统」。
  *
  *  开关打开后，下面几档**本来就不会执行**（命中即整颗键交给系统），列表跟着收起；
  *  开关行的标题与副标题都固定（开 / 关同一句），副标题说明组合键会一起失效。
- *  收起 / 展开走 [CardRow] 的 `visible`
- *  （与条件行的进出场同一套动画）。
  */
 @Composable
-private fun RuleActionRows(
+private fun SettingsPage.RuleActionRows(
+    index: Int,
     text: RuleText,
     cells: RuleCells,
 ) {
-    val disabled = COUITheme.colorScheme.disabledOnSecondaryVariant
-    //  副标题与标题同义，不再提组合键（整键交现已只服务单键）。
-    val handBackSummary = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED)
-    CardList(
-        margin = 0.dp,
-        rows =
-            buildList {
-                if (text.handBackVisible) {
-                    add(
-                        CardRow.Switch(
-                            title = I18n.get(Strings.COMMAND_BRANCH_HAND_BACK_MATCHED),
-                            icon = PageIcons.HandBack,
-                            checked = text.handBack,
-                            //  标题与副标题都固定：开 / 关同一句，先看到「会失去什么」再拨
-                            summaryOn = handBackSummary,
-                            summaryOff = handBackSummary,
-                            enabled = cells.enabled,
-                            onCheckedChange = cells.onHandBack,
-                        ),
+    val disabled = COUITheme.colorScheme.disabledNeutral
+    //  开 / 关各一句：开 = 不执行下面的场景动作, 关 = 按下面各档位配置的动作执行。
+    val handBackSummary =
+        if (text.handBack) {
+            I18n.get("command_branch_hand_back_matched_desc_on")
+        } else {
+            I18n.get("command_branch_hand_back_matched_desc_off")
+        }
+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = CARD_CORNER) {
+        CardListGroup {
+            if (text.handBackVisible) {
+                item {
+                    SwitchPreference(
+                        checked = text.handBack,
+                        onCheckedChange = cells.onHandBack,
+                        title = I18n.get("command_branch_hand_back_matched"),
+                        //  副标题按开关状态写明会发生什么
+                        summary = handBackSummary,
+                        enabled = cells.enabled,
+                        startAction = rowStartIcon(PageIcons.HandBack),
                     )
                 }
-                //  始终给 `visible`（不写 `null`）：`null` 与布尔值是两条不同分支，
-                //  从一条切到另一条会重建整行、生硬闪一下（与条件行同一条理由）。
+            }
+            //  整键交还打开 ⇒ 这几档不执行，整段不画（见本函数开头）。
+            if (!text.handBack) {
                 text.actions.forEach { line ->
-                    add(
-                        CardRow.Item(
-                            //  档位写在**行尾**（「手电筒 ⋯ 单击 ▸」）：标题只说这一档做什么，
-                            //  三行并排时档位同样一眼分得开，而标题不必再从档位名读起。
-                            //  **档位名走 `gestureLabel`（字典）**，不读 `Gesture.label` —— 那串是写死的中文，
-                            //  英文界面下这里会冒出「单击」（真机口径）。那一支也是将来自定义手势的接口。
+                    item {
+                        ActionPickerPreference(
                             title = line.text,
-                            //  动作那一行按行内统一的行数上限折行（[ROW_TEXT_MAX_LINES]，3 行 + 省略），
-                            //  与整页其余行同一个口径。
+                            current = line.action,
+                            dialogTitle = gestureLabel(line.trigger),
                             //  整页只读 / 闸门关着时点不动（与条件行同一道闸，见 `RuleCells.enabled`）
                             enabled = cells.enabled,
-                            icon = line.icon,
-                            iconTint = if (line.empty) disabled else null,
-                            titleTint = if (line.empty) disabled else null,
-                            //  整键交还打开 ⇒ 这几档不执行，行收进动画里（见本函数开头）
-                            visible = !text.handBack,
-                            trailing = {
-                                //  这一行是**换页**（进「场景动作」编那一档），行尾给「进下一层」那枚右箭头；
-                                //  选择器那枚说的是「点了要选点什么」，与这里的去处对不上。
-                                //  **不再标「已停用」**：那一句只在小标题上写一次（用户口径）。
-                                RowEndSummary(
-                                    gestureLabel(line.trigger),
-                                    icon = PageIcons.EnterArrow,
-                                    muted = line.empty,
-                                )
-                            },
-                            //  这一行是**换页**（进「场景动作」编那一档），不是弹浮层 ——
-                            //  所以不挂触点锚点：锚点只服务「菜单弹在被点的那一格旁边」。
-                            onClick = { cells.onAction(line.trigger) },
-                        ),
-                    )
+                            titleColor =
+                                if (line.empty) {
+                                    BasicComponentColors(disabled, disabled)
+                                } else {
+                                    BasicComponentDefaults.titleColor()
+                                },
+                            startAction =
+                                rowStartIcon(
+                                    line.icon,
+                                    fallback = if (line.empty) disabled else LocalContentColor.current,
+                                ),
+                            filter = ActionPickerFilter(branchGroups = true),
+                            onPick = { token -> cells.onActionPick(line.trigger, token) },
+                            onOpenPicker = { _ -> openSceneBinding(index, line.trigger) },
+                        )
+                    }
                 }
-            },
-    )
+            }
+        }
+    }
 }
 
 /** 场景卡与动作卡之间的间距 —— 与「块与块之间」同一档（小标题自带的上间距是 16dp，这里取更紧的一档）。 */
 private val RULE_CARD_GAP = 8.dp
 
-/**
- * 一块里「刚插入的那条条件」的进场开关 —— 首帧不可见、下一帧再显，播完把那笔账清掉。
- *
- *  `AnimatedVisibility` 首帧就可见的话不播进场（与 `BranchRow` 那个
- *  `MutableTransitionState(!spec.fresh)` 同一个道理）。
- *
- *  抽出来：这一支只管一条条件行的进场时机，与那张卡片怎么排毫无关系。
- *
- * @param index 这是第几块（与 `BranchMenuState.freshCond` 里记的那一格对位）
- */
-@Composable
-private fun rememberFreshRow(
-    menus: BranchMenuState,
-    index: Int,
-): FreshRow {
-    val freshIndex = menus.freshCond?.takeIf { it.at == index }?.index
-    var freshShown by remember(freshIndex) { mutableStateOf(freshIndex == null) }
-    LaunchedEffect(freshIndex) {
-        if (freshIndex == null) return@LaunchedEffect
-        withFrameNanos { }
-        freshShown = true
-        //  **播过就把这笔账清掉**（与上面 `freshId` 同一条教训）：不清的话页面一重建
-        //  （去「选择应用」页挑完动作返回、来源页的组合已经注销），这一行又按「刚插入」
-        //  收起来再展开一次 —— 用户看到的就是「选完命令后还要再播一遍动画」。
-        menus.freshCond = null
-    }
-    return FreshRow(freshIndex, freshShown)
-}
-
-/**
- * [rememberFreshRow] 的两个答案：刚插入的是哪条条件（`null` = 没有）、它现在显不显示。
- *
- *  两个值一起返回而不是两次调用：它们出自同一笔账（`freshCond` + 那个 `LaunchedEffect`），
- *  分两处各记一次就会一边清空、另一边还在按旧值画。
- */
-private class FreshRow(
-    val index: Int?,
-    val shown: Boolean,
-)
-
-// 条件执行行里的那几件小件 —— 条件行写什么、行尾那句「已停用」的注脚、以及「点开还有一层」
-// 那枚选择器。整块卡片怎么排在上面，行内文案与行尾记号在这里。
+// 条件执行行里的那几件小件 —— 条件行写什么、行尾那句「已停用」的注脚。
+// 整块卡片怎么排在上面，行内文案与行尾记号在这里。
 
 /**
  * 条件那几行写什么 —— 一条条件一行，没配完的那一条 `empty = true`（压禁用色）。
  *
  */
 internal fun SettingsPage.ruleConditionLines(rule: SceneRule): List<ConditionLine> =
-    if (rule.conditions.isEmpty()) {
-        //  一条都没配时也给一行「未选择条件」，让用户知道这一格要配什么
-        listOf(
-            ConditionLine(
-                I18n.get(Strings.COMMAND_BRANCH_PICK_CONDITION),
-                PageIcons.Scene,
-                empty = true,
-                //  占位行与「配好之后的那一条」**共用同一个身份**（见下面 `single` 那一支）：
-                //  这一下不是插入，而是同一行换内容。
-                rowKey = CONDITION_PLACEHOLDER_KEY,
-            ),
+    rule.conditions.map { condition ->
+        ConditionLine(
+            //  插进来的空条件 / 只选了种类没选取值：这一行写「未选择条件」并压禁用色
+            text =
+                if (condition.isUsable) {
+                    conditionRowTitle(condition, ::appNameOf)
+                } else {
+                    I18n.get("command_branch_pick_condition")
+                },
+            icon = conditionLineIcon(condition),
+            empty = !condition.isUsable,
+            //  框前面那个种类名要念对档：`前台应用 - [微信]` / `前台应用以外 - [微信]`
+            kind = condition.kind,
         )
-    } else {
-        //  只剩一条时，这一行**就是**原来那个占位行 —— 位置、高度都没变，变的只有内容
-        //  （「未选择场景」→「亮屏中」）。给它同一个身份，行状态与子组合都接着用：
-        //  那一下才不会「先把高度塌掉、再把新行滑进来」，而是原地淡换内容。
-        //  第二条起才是真的往表里插一行，用条件自己当身份（见 `CardRow.Item.rowKey`）。
-        val single = rule.conditions.size == 1
-        //  同一个取值可能出现两遍（界面里二级会置灰，但手改 / 导入来的配置不管这一道）：
-        //  行身份带上「第几次出现」，否则两行的 `rowKey` 相同，`CardList` 会把它们当成同一行。
-        val seen = HashMap<BranchCondition, Int>()
-        rule.conditions.map { condition ->
-            val nth = seen[condition] ?: 0
-            seen[condition] = nth + 1
-            ConditionLine(
-                //  插进来的空条件 / 只选了种类没选取值：这一行写「未选择条件」并压禁用色
-                text =
-                    if (condition.isUsable) {
-                        conditionRowTitle(condition, ::appNameOf)
-                    } else {
-                        I18n.get(Strings.COMMAND_BRANCH_PICK_CONDITION)
-                    },
-                icon = conditionLineIcon(condition),
-                empty = !condition.isUsable,
-                //  应用那一族（前台 / 前台以外）都能挑好几个，名字**按颗分开排**（与组合键成员
-                //  同一个写法，见 [ConditionRowTitle]）—— 给 `null` 的那几档仍是一行字。
-                apps =
-                    if (condition.kind?.isAppFamily == true && condition.isUsable) {
-                        condition.appPackages.map(::appNameOf)
-                    } else {
-                        null
-                    },
-                //  框前面那个种类名要念对档：`前台应用 - [微信]` / `前台应用以外 - [微信]`
-                kind = condition.kind,
-                //  这一行在列表里的身份：行进出场按它认「是不是同一行」，不按位次
-                //  （见 `CardRow.Item.rowKey`）。
-                rowKey = if (single) CONDITION_PLACEHOLDER_KEY else (condition to nth),
-            )
-        }
     }
-
-/** 占位行「未选择场景」的身份 —— 与「这一块唯一那条条件」共用（见 [ruleConditionLines]）。 */
-private val CONDITION_PLACEHOLDER_KEY = Any()
 
 /**
  * 条件那一行的行首字形 —— 取**父图标**：这一条属于哪一类条件就给哪一类的字形
@@ -957,42 +857,13 @@ internal class ConditionLine(
     /** 这一条还没配完（刚插进来的空条件 / 只选了种类没选取值）⇒ 图标与文字压禁用色。 */
     val empty: Boolean,
     /**
-     * 「前台应用」那一档的应用名 —— 有值时这一行的标题**按颗分开排**（与组合键成员同一个写法），
-     * `null` = 走普通的整行文字（[text]）。
-     *
-     *  为什么单独给一份而不是让界面去拆 [text]：拆字符串要认「种类 - 取值」那个分隔符，
-     *  而应用名里完全可能带 ` - `（`微信 - LauncherUI` 那种写法就在别处出现过）。
-     */
-    val apps: List<String>? = null,
-    /**
-     * 这一条条件的**种类** —— 只有应用那一族读它（[ConditionRowTitle] 里框前面那个种类名：
+     * 这一条条件的**种类** —— 只有应用那一族读它（框前面那个种类名：
      *  `前台应用 - [微信]` 与 `前台应用以外 - [微信]` 不能念成同一句）。
      *
      *  占位行（「未选择场景」）给 `null`：它没有种类。
      */
     val kind: ConditionKind? = null,
-    /**
-     * 这一行在卡片里的身份 —— 那条条件 + 它是同一取值的第几次出现（占位行 / 「未选择条件」那一行给 `null`）。
-     *
-     *  行进场动画要靠它认「这是新插进来的一行，还是刚才就在这里的那一行」：
-     *  `CardList` 的进出场状态按位次记，新插一行会落到原来那一行的槽上（见 `CardRow.Item.rowKey`）。
-     *  带上出现次序是因为同一个取值能写两遍（同一种类可以加好几条，见 `blockKindsOf`）。
-     */
-    val rowKey: Any? = null,
 )
-
-/**
- * 条件那一行的行尾 —— 只有那枚选择器。
- *
- *  「已停用」**只标在小标题那一行**（[RuleStateHint] 在 `SectionTitle` 的 `trailing` 里）：
- *  一块有几条条件就有几行，逐行再写一遍同一句话，读起来像好几件事各自停用了。
- */
-@Composable
-internal fun ConditionTrailing() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        RowEndIcon(PageIcons.Selector)
-    }
-}
 
 /**
  * 行尾那半句话 —— 「已停用」（弱色）/「与上面重复」（红字）/ 什么都不画。
@@ -1017,8 +888,8 @@ internal fun RuleStateHint(state: RuleState) {
             //  红色：这不是「暂时不生效」，是**配错了** —— 后一块一个字都不会执行，
             //  点「确认」时也会被拦下来（见 `branchRulesBlockedReason`）
             Text(
-                I18n.get(Strings.COMMAND_BRANCH_SAME_SCENE),
-                style = COUITheme.textStyles.footnote1,
+                I18n.get("command_branch_same_scene"),
+                style = COUITheme.textStyles.bodyS,
                 color = COUITheme.colorScheme.error,
                 modifier = Modifier.padding(end = 6.dp),
             )
@@ -1051,12 +922,11 @@ internal fun BranchDeleteEffect(
 }
 
 /**
- * 删除**一条条件**的收尾 —— 与 [BranchDeleteEffect] 同一套：先让那一行收起
- * （`exitingCond` 驱动行上的 `visible`），播完再从草稿里摘掉。
+ * 删除**一条条件**的收尾 —— 确认之后从草稿里摘掉那一条。
  *
- *  **不能按「确认那一刻的下标」删**：这几百毫秒里菜单虽然关了，行上的「更多」仍然可点
+ *  **不能按「确认那一刻的下标」删**：菜单关掉之后，行上的「更多」仍然可点
  *  （改另一条 / 删另一条 / 再加一条），下标会漂移 —— 按旧下标删就是删掉了另一条条件。
- *  所以确认那一刻先把**那一条条件本身**记下来，播完之后按身份重新定位；找不到、或者那一位
+ *  所以确认那一刻先把**那一条条件本身**记下来，再按身份重新定位；找不到、或者那一位
  *  已经不是它了就不删（宁可不删，不能错删）。
  */
 @Composable
@@ -1074,13 +944,12 @@ internal fun SettingsPage.BranchConditionDeleteEffect(
                 menus.exitingCond = null
                 return@LaunchedEffect
             }
-        delay(VISIBILITY_EXIT_MS + ROW_EXIT_SETTLE_MS)
         if (menus.exitingCond != target) return@LaunchedEffect
         val now = draft.scenes.getOrNull(target.at)?.conditions ?: emptyList()
         val at =
             findLastIndexOf(now, cond).takeIf { it >= 0 } ?: target.index
         if (now.getOrNull(at) != cond) {
-            XLog.w("删除条件：那一行在动画期间被改过（位置已变），这一条不删")
+            XLog.w("删除条件：那一行已被改过（位置已变），这一条不删")
         } else {
             deleteBranchCondition(draft, target.at, at)
         }
@@ -1116,9 +985,9 @@ internal fun SettingsPage.branchToggleRow(
     return MenuEntry.Row(
         title =
             if (off) {
-                I18n.get(Strings.COMMAND_BRANCH_ENABLE)
+                I18n.get("command_branch_enable")
             } else {
-                I18n.get(Strings.COMMAND_BRANCH_DISABLE)
+                I18n.get("command_branch_disable")
             },
         icon = if (off) PageIcons.KeyUnlocked else PageIcons.KeyLocked,
     ) {
@@ -1143,13 +1012,6 @@ internal fun SettingsPage.toggleSceneEnabled(
     enabled: Boolean,
 ) {
     if (setSceneEnabled(at, enabled) != SceneBlockSave.Saved) return
-    hint(
-        I18n.format(
-            if (enabled) Strings.COMBO_ENABLED else Strings.COMBO_DISABLED,
-            I18n.format(Strings.COMMAND_BRANCH_ITEM, at + 1),
-        ),
-        slot = HINT_SLOT_PAGE,
-    )
 }
 
 /**
@@ -1171,64 +1033,7 @@ internal fun SettingsPage.blockGestures(): List<GestureTrigger> = sceneGesturePa
  */
 internal fun SettingsPage.actionTextOf(action: Action): String =
     when {
-        action is Action.Follow -> I18n.get(Strings.COMMAND_BRANCH_ACTION_FOLLOW)
-        !action.isBound -> I18n.get(Strings.ACTION_NONE)
+        action is Action.Follow -> I18n.get("command_branch_action_follow")
+        !action.isBound -> I18n.get("action_none")
         else -> stepTitleWithTarget(action.token) { target -> appTargetLabelOf(target) }
     }
-
-/**
- * 条件那一行的**标题** —— 「前台应用」这几行带上具体的应用名，其余仍是一行字。
- *
- *  应用名与组合键的成员名同一档写法（`ui/row/ChipLabel.kt`），名字之间仍是那个 `×`；
- *  种类名留在前面，读起来是 `前台应用 - 微信 × QQ`。
- *
- *  **为什么走 `titleContent` 而不是拼字符串**：名字要各自省略、各自贴边 ——
- *  拼成一整串时省略号只会落在最后。
- *
- *  @param enabled 整页那道闸（关着时名字与字一起压灰 —— 与组合标题同一档判据）
- */
-@Composable
-internal fun ConditionRowTitle(
-    line: ConditionLine,
-    enabled: Boolean,
-) {
-    //  两档字色带过渡，取全项目那一份（启用 / 禁用 + 统一过渡），不在这一处再抄一遍
-    val color by rememberRowIconColor(enabled = enabled, label = "ConditionRowTitle")
-    val apps = line.apps
-    if (apps.isNullOrEmpty()) {
-        Text(
-            text = line.text,
-            style = COUITheme.textStyles.headline1,
-            fontWeight = FontWeight.Medium,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        return
-    }
-    //  种类名作为 [NameFlow] 的**第一项**参与换行：应用多的时候名字排到下一行，
-    //  而「前台应用 - 」留在原处 —— 拆成一个独立的 `Text` + 一个 `Row` 的话，名字只能挤在同一行里。
-    //
-    //  这一项**必须与名字同一档样式、同一道光学修正**：`NameFlow` 里的名字是 Medium + 居中修正，
-    //  种类名与名字**同一档样式**（同字号、同字重、同补偿），才会落在同一条基线上。
-    //  名字就是普通文本：与「前台应用 - 」同一档样式，不再叠字重或光学修正
-    NameFlow(
-        names = apps,
-        style = COUITheme.textStyles.headline1,
-        color = color,
-        modifier = Modifier.fillMaxWidth(),
-        //  **应用名之间不留连接词**（用户口径）：只用空格隔开 —— 逐个名字仍按自己的字宽换行。
-        separator = "",
-        leading = {
-            Text(
-                //  种类名**按这一条自己的档念**：应用那一族两档都走这里，
-                //  写死 `APP` 的话「前台应用以外」那一条会念成「前台应用」——
-                //  读起来正好是相反的意思。
-                text = "${conditionKindLabel(line.kind ?: ConditionKind.APP)} - ",
-                style = COUITheme.textStyles.headline1,
-                color = color,
-                maxLines = 1,
-            )
-        },
-    )
-}

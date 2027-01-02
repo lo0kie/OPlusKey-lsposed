@@ -4,11 +4,12 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.KeyEvent
 import com.highcapable.yukihookapi.hook.param.HookChain
 import com.lookie.opluskey.bridge.Framework
+import com.lookie.opluskey.core.intercept.ChordKeyRole
+import com.lookie.opluskey.core.intercept.RomChordVerdict
+import com.lookie.opluskey.core.intercept.romChordVerdict
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.inject.wire.ConfigChannel
 import com.lookie.opluskey.inject.wire.HandBackChannel
@@ -289,13 +290,6 @@ internal object ScreenshotViaHelper {
  *  返回 `null` 会在框架侧拆箱时 NPE，把「这一下不生效」升级成 system_server 崩溃。
  */
 internal object ChordGuard {
-    /** ROM 会判的两组：电源 + 音量下（截图）、电源 + 音量上（可配的那一档）。 */
-    private val PAIRS =
-        listOf(
-            intArrayOf(KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_VOLUME_DOWN),
-            intArrayOf(KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_VOLUME_UP),
-        )
-
     /** 见过的键码表（只用来**少打日志**，见 [handle]）—— 上限防某版 ROM 每帧报一张新表时无限涨。 */
     private val seenCodeSets = HashSet<String>()
 
@@ -305,9 +299,14 @@ internal object ChordGuard {
     /**
      * 一次 `handleKeyGesture` 调用。
      *
+     * 吞不吞由 `romChordVerdict` 一处判（[covers] = 模块组合已成立；成员角色见 [rolesOf]）。
+     *
      * @return 吞掉时按 [swallowValueOf] 回填；不吞时原样放行
      */
-    fun handle(chain: HookChain): Any? {
+    fun handle(
+        chain: HookChain,
+        covers: (IntArray) -> Boolean,
+    ): Any? {
         //  键码表是这一层的唯一入口判据：两种参数形态都要认（见 [codesOf]），一只都取不到就当
         //  不是组合键，原样放行。
         val codes = codesOf(chain.args)
@@ -317,9 +316,8 @@ internal object ChordGuard {
             return chain.proceed()
         }
         //  判据级：ROM 这一次交给 `handleKeyGesture` 的键码表原样打出来。
-        //  下面那条 pair 判据要求「两颗键都在表里」；机型不同、ROM 改版时这一层给出的表也
-        //  不一样（有的只报当前按下的那一颗），那时整组都拦不到 —— 这一行是认出那种形态的
-        //  唯一证据，排查「某一组组合不生效、另一组正常」时先看它。
+        //  机型不同、ROM 改版时这一层给出的表形态也不同（有的只报当前那一颗），这一行是认出
+        //  那种形态的唯一证据。
         //
         //  **同一张表只报一次**：这个方法一次按压会被两个重载各调一次（本机实测一组手势
         //  4 行一模一样的），用户日志里那 169 条 W 有一大半是它。要认的是「这张表长什么样」，
@@ -328,43 +326,30 @@ internal object ChordGuard {
         if (seenCodeSets.size < MAX_SEEN_CODE_SETS && seenCodeSets.add(shown)) {
             XLog.w("组合键手势：keycodes=[$shown]")
         }
-        val pair = PAIRS.firstOrNull { p -> p.all { it in codes } } ?: return chain.proceed()
-        val keys =
+        val covered =
             try {
-                ownedPair(pair)
+                covers(codes)
             } catch (e: Throwable) {
-                //  读配置失败按「不归模块管」处理：这一下交给 ROM，与「读不到配置就走默认值」同一口径。
                 XLog.w("组合键：判定失败（放行给 ROM）：${e.javaClass.simpleName}", e)
-                null
-            } ?: return chain.proceed()
-        //  判据行：这一行出现就说明「组合键确实走到输入层」且被拦下了 —— 排查时先看它。
-        XLog.w("组合键（${pair.joinToString("+")}）：两颗键都归模块管 ⇒ 吞掉 ROM 的这次判定")
-        return swallowValueOf(chain, keys.joinToString("+") { it.id.id })
+                false
+            }
+        val verdict = romChordVerdict(covered, rolesOf(codes))
+        if (verdict == RomChordVerdict.PASS) return chain.proceed()
+        XLog.w("组合键（${codes.joinToString("+")}）：模块接管了这一对 ⇒ 吞掉 ROM 的这次判定")
+        return swallowValueOf(chain, "组合键")
     }
 
-    /**
-     * 这一对键是否**都归模块管** —— 是则返回它们对应的键配置。
-     *
-     *  「都归模块管」= 都在配置里、且都开着接管（`enabledOf` 里已含主开关：总闸关着时一律 false，
-     *  行为与原生一致）。这一条成立就吞，不再看「有没有配这一组组合」—— 理由见类注释。
-     *
-     *  组合那一档**有没有绑动作不参与判断**：配了组合就是「这两颗键交给模块」，
-     *  某一格留空只表示「这一档什么都不做」，不该把这一次又交回 ROM。
-     */
-    private fun ownedPair(pair: IntArray): List<KeyConfig>? {
+    /** 这组键在配置里的角色：开着接管没有、是不是「只参与组合」、此刻有没有被整键交还。 */
+    private fun rolesOf(codes: IntArray): List<ChordKeyRole> {
         val config = ConfigChannel.config
-        val found = ArrayList<KeyConfig>(pair.size)
-        for (code in pair) {
-            val key = config.keyForRawCode(code) ?: return null
-            //  `enabledOf` 里已含主开关：总闸关着时一律 false，行为与原生一致。
-            if (!ConfigChannel.enabledOf(key.id)) return null
-            if (HandBackChannel.handBackOf(key.id.id) && HandBackChannel.hostAlive()) {
-                XLog.w("组合键：${key.id.label} 场景命中整键交还 ⇒ 不吞 ROM 判定，放行给系统")
-                return null
-            }
-            found += key
+        val roles = ArrayList<ChordKeyRole>(codes.size)
+        for (code in codes) {
+            val key = config.keyForRawCode(code) ?: continue
+            if (!ConfigChannel.enabledOf(key.id)) continue
+            val handedBack = HandBackChannel.handBackOf(key.id.id) && HandBackChannel.hostAlive()
+            roles += ChordKeyRole(enabled = true, comboOnly = key.comboOnly, handedBack = handedBack)
         }
-        return found
+        return roles
     }
 }
 

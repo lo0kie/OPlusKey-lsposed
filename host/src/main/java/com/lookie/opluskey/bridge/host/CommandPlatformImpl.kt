@@ -1,7 +1,6 @@
 package com.lookie.opluskey.bridge.host
 
 import android.content.Context
-import android.graphics.Rect
 import com.lookie.opluskey.bridge.FlexibleWindowBridge
 import com.lookie.opluskey.bridge.ProcessBridge
 import com.lookie.opluskey.bridge.SettingBridge
@@ -86,15 +85,6 @@ class CommandPlatformImpl(
     override fun injectKey(keyCode: Int): Boolean {
         //  注入器不持有 Context：它自己按 `InputManager` 那条路取服务（见 `KeyInjector` 的类注释）
         return injector.inject(keyCode)
-    }
-
-    override fun collapseToMini(
-        taskId: Int,
-        bounds: Rect?,
-        scale: Float?,
-    ) {
-        val ctx = context() ?: return log("mini:#$taskId")
-        FlexibleWindowBridge.send(ctx, FlexibleWindowBridge.CMD_MINI, taskId, bounds, scale)
     }
 
     override fun animateToMini(

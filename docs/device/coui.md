@@ -341,15 +341,14 @@ java.lang.IllegalStateException: Composed into the View which doesn't propagate 
 - **`PopupLayout` 的三个 owner 来自 `LocalView`**：构造里 `ViewTreeLifecycleOwner.get(composeView)`
   然后 `set` 到自己身上（`ViewModelStore` / `SavedStateRegistry` 同样三条），`composeView` 就是
   建这个 `Popup` 时的 `LocalView.current`。窗口 token 也从它身上取。
-- **踩点**：弹窗内容外层那层触觉作用域（`ui/Haptics.kt` 的 `TickHapticScope`）把 `LocalView`
+- **踩点**：原先弹窗内容外层的触觉作用域（`ui/feedback/DisabledHint.kt` 的 `TickHapticScope`，已删）把 `LocalView`
   顶替成 `View(context)`。那个 View 不在窗口里、也没有 owner tag ⇒ 复制到 `PopupLayout` 上的三个
   owner 全是 null ⇒ 挂窗口那一刻抛上面的异常，宿主进程直接死。
 - **同一个坑的第二面**：光标挪到末尾是往 `LocalView` 派发 `KEYCODE_MOVE_END`。发给假 View 等于
   没发 —— 表现为「自动聚焦后光标停在开头」，而且**一行日志都没有**。判据只有一条：
   `LocalView.isAttachedToWindow == false` 时别派发，直接记一行 w。
-- **处置**：弹窗那一层不再套触觉作用域（库会自己振的几处各自收口：开关在 `SwitchRow`、滑杆在
-  `TrackSlider` 里关成 `None`、勾选框 `onClick = null`）；触觉作用域只留给浮层菜单那种
-  「没有输入框、也不开新窗口」的内容。
+- **处置**：不再用脱离窗口的 `View` 顶替 `LocalView`；COUI 组件的触觉反馈保持 COUI 默认，项目自己的控件走
+  `LocalTick`。判据仍保留在 `moveCaretToEnd` 里。
 
 ## 四十四、Monet 的「系统取色」来自 framework 资源，不是 settings 里那个 `system_palette`（实测 + 资源表核对，2026-11-04，PLK110 / ColorOS 17.0.0）
 
@@ -366,3 +365,27 @@ java.lang.IllegalStateException: Composed into the View which doesn't propagate 
   处置：预设色固定走 `ThemePaletteStyle.Fidelity`（保留种子彩度），`colorSpec` 仍按 SDK 取。
 - 判据：模块 W 日志「页面配色：主题=monet 强调色=… 深色=… 主色=#…」两档主色是否同值；
   以及 `aapt2 dump resources /system/framework/framework-res.apk` 里 `system_accent1_*` 的实际色值。
+
+## 四十五、宿主进程里输入框光标弹窗取不到模块字符串资源（真机 logcat + 字节码核对，2026-12-20，PLK110 / ColorOS 17.0.2）
+
+点输入框（光标手柄一露）崩宿主进程 `com.oplus.gesture.ui`，栈停在 Compose 的 `PopupLayout`：
+
+```
+android.content.res.Resources$NotFoundException: String resource ID #0x7f0e002b
+  at android.content.res.Resources.getText(Resources.java:510)
+  at android.content.res.Resources.getString(Resources.java:603)
+  at androidx.compose.ui.window.PopupLayout.createLayoutParams(AndroidPopup.android.kt:1000)
+  at androidx.compose.ui.window.PopupLayout.<init>(AndroidPopup.android.kt:624)
+```
+
+- **手柄是 Compose `Popup` 画的**，`PopupLayout.createLayoutParams` 会取
+  `composeView.context.resources.getString(androidx.compose.ui.R.string.default_popup_window_title)`
+  （Compose UI 1.12.1 字节码核对；`#0x7f0e002b` 就是本包资源表里的这一条）。
+- 页面跑在宿主进程里，`ComposeView` 拿的是宿主 Context，资源表也是宿主的：这个 ID 编进的是
+  **模块**的 `R` 表，宿主 Resources 里没有 ⇒ 抛 `Resources$NotFoundException`。
+  同类还会影响无障碍角色播报等 Compose 内部取串（`R.string.tab` / `switch_role`）。
+- **处置**：`HostWindow.pageContext` 给页面 Context 包一层 `ModuleResourceContext`，其
+  `Resources.getText(int)` 先向 `PackageManager.getResourcesForApplication(模块包名)` 取、
+  取不到再落回宿主（`Resources.getString` 内部走虚方法 `getText(int)`，覆写一处即可兜住）。
+  其余查询（`getIdentifier` / 主题属性 / 尺寸）保持宿主原样；宿主配置变化时重建包装。
+  - 未改宿主 Activity 的 `resources`，不影响宿主自己的页面。

@@ -396,6 +396,7 @@ object GlobalParams {
     val ICON_TINT_SEED = IntParam("icon_tint_seed", GlobalConfig.DEFAULT_ICON_TINT_SEED, 0..Int.MAX_VALUE)
     val SHOW_COMMON_COMMANDS = BoolParam("show_common_commands", GlobalConfig.DEFAULT_SHOW_COMMON_COMMANDS)
     val REDUCE_ICONS = BoolParam("reduce_icons", GlobalConfig.DEFAULT_REDUCE_ICONS)
+    val FLOATING_BOTTOM_BAR = BoolParam("floating_bottom_bar", GlobalConfig.DEFAULT_FLOATING_BOTTOM_BAR)
 
     val WAIT_COMBO_SORT = TextParam("wait_combo_sort", GlobalConfig.DEFAULT_COMBO_SORT)
     val HOLD_COMBO_SORT = TextParam("hold_combo_sort", GlobalConfig.DEFAULT_COMBO_SORT)

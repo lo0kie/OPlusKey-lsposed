@@ -1,27 +1,22 @@
 package com.lookie.opluskey.ui.screen.general
 
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.OwnField
 import com.lookie.opluskey.core.model.OwnSettingsValues
-import com.lookie.opluskey.core.present.CommandBehaviorCatalog
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.row.BehaviorSettingsCard
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.screen.binding.ClickDelayCard
 import com.lookie.opluskey.ui.screen.binding.SHOW_COMMON_COMMANDS
 import com.lookie.opluskey.ui.screen.binding.clickGlobalParams
@@ -29,6 +24,7 @@ import com.lookie.opluskey.ui.screen.combo.HoldComboCard
 import com.lookie.opluskey.ui.screen.combo.WaitComboCard
 import com.lookie.opluskey.ui.screen.combo.comboPublicParams
 import com.lookie.opluskey.ui.screen.pageWritable
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.setColorOsApi
 import com.lookie.opluskey.ui.write.setKeepAwake
 import com.lookie.opluskey.ui.write.setMiniWindowAnim
@@ -39,15 +35,20 @@ import com.lookie.opluskey.ui.write.setVibrate
 import com.lookie.opluskey.ui.write.setVibrateOnNone
 import com.lookie.opluskey.ui.write.setVibrateStrength
 import com.lookie.opluskey.ui.write.setVibrationPattern
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 /**
- * 「按键设置」页 —— 公共那份，**唯一的入口是首页「按键操作」卡的第二行**。
+ * 「按键设置」页 —— 公共那份，**唯一的入口是按键列表页顶栏的齿轮**。
  *
  *  「按键绑定」页与「组合键编辑」页顶栏那颗设置键进的是**这一档**的「独立设置」
  *  （`Screen.KEY_SETTINGS`，见 `KeySettingsScreen`）—— 名字差一个字、改的对象完全不同：
  *  那一页改「这一颗键 / 这一组组合自己的覆盖」，本页改**所有档共用的默认值**。
- *  （「按键功能」页顶栏原先也有一颗进这里的齿轮，现在那一页顶栏只有「编辑 / 完成」。）
+ *  （按键列表页进入编辑态时，顶栏这颗齿轮隐藏。）
  *
  *  三节：**接口与显示**（走 ColorOS 专属接口还是 AOSP 标准接口、绑定页摆不摆常用命令）、**按键行为**（振动 / 执行提示）
  *  与**组合按键设置**（无操作时怎么走 / 两颗键之间等多久）。三节吃同一道闸 ——
@@ -61,10 +62,6 @@ import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 @Composable
 internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
     val pageEnabled = pageWritable()
-    var pickerOpen by remember { mutableStateOf(false) }
-    var dialogOpen by remember { mutableStateOf(false) }
-    var openDialogAfterPicker by remember { mutableStateOf(false) }
-    var selectedCommand by remember { mutableStateOf<CommandBehaviorCatalog.Choice?>(null) }
     PageScrollColumn(scrollBehavior = scrollBehavior) {
         // 顶栏叠在内容上，顶部要自己让出（动态值）。
         //  **不再另加 [PAGE_TOP_PADDING]**：这一页首行就是小标题，它自带的上间距（16 + 8）
@@ -72,52 +69,27 @@ internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
         Spacer(Modifier.height(currentHeaderHeight(scrollBehavior)))
 
         //  块与块之间的间距由小标题自带（与首页同一套），页面不再写 `Spacer`。
-        SectionTitle(I18n.get(Strings.GENERAL_SECTION_INTERFACE))
-        InterfaceCard(pageEnabled, onCommandBehavior = { pickerOpen = true })
-        SectionTitle(I18n.get(Strings.HOME_BINDING_CARD_TITLE))
+        SectionTitle(I18n.get("general_section_interface"))
+        InterfaceCard(pageEnabled)
+        SectionTitle(I18n.get("home_binding_card_title"))
         ActionsCard(pageEnabled)
         //  —— 单键（判定时机 + 连击等待窗口 + 单击和多击和长按延迟）——
         //  这一节是**全局默认值**：没开「使用独立设置」的键都按这一份判。
         //  前两行不吃「有没有多击手势」那道闸 —— 单键也要有个地方改「按下之后等多久」；
         //  第三行（三档「后长按」共用的按住时长）同样一直可调（用户口径「公共设置始终不禁用」）。
         //  逐键那一份在独立设置页里，闸门不同（见 `clickKeyParams`）。
-        SectionTitle(I18n.get(Strings.KEY_SETTINGS_CLICK))
+        SectionTitle(I18n.get("key_settings_click"))
         ClickDelayCard(clickGlobalParams(pageEnabled))
         //  组合键那几项 —— 从「按键功能」页搬来：它们是**全局**设置，与「有哪几颗键」无关，
         //  与上面两节同一类。**按触发方式分成两节两张卡**（用户口径）：一条组合只认一种触发方式，
         //  两种方式的参数互不相干，并在一张卡里读起来像「同一套设置的四个旋钮」。
         //  两张卡本身在 `:combo` 包，与某一组「独立设置」页用的是同一份 —— 那边只换状态源。
         val combo = comboPublicParams(pageEnabled)
-        SectionTitle(I18n.get(Strings.COMBO_SECTION_WAIT))
+        SectionTitle(I18n.get("combo_section_wait"))
         WaitComboCard(combo)
-        SectionTitle(I18n.get(Strings.COMBO_SECTION_HOLD))
+        SectionTitle(I18n.get("combo_section_hold"))
         HoldComboCard(combo)
     }
-    CommandBehaviorPickerSheet(
-        show = pickerOpen,
-        commands = configState.commands.value,
-        onDismiss = {
-            pickerOpen = false
-            openDialogAfterPicker = false
-        },
-        onPick = { choice ->
-            selectedCommand = choice
-            openDialogAfterPicker = true
-            pickerOpen = false
-        },
-        onDismissFinished = {
-            if (openDialogAfterPicker) {
-                openDialogAfterPicker = false
-                dialogOpen = true
-            }
-        },
-    )
-    CommandBehaviorDialog(
-        choice = selectedCommand,
-        show = dialogOpen,
-        pageEnabled = pageEnabled,
-        onDismiss = { dialogOpen = false },
-    )
 }
 
 /**
@@ -129,70 +101,68 @@ internal fun SettingsPage.GeneralScreen(scrollBehavior: ScrollBehavior) {
  *  与那张卡不是一件事。
  */
 @Composable
-private fun SettingsPage.InterfaceCard(
-    pageEnabled: Boolean,
-    onCommandBehavior: () -> Unit,
-) {
+private fun SettingsPage.InterfaceCard(pageEnabled: Boolean) {
     val cfg = configState.config.value
     val colorOs = cfg.global.colorOsApi
-    CardList(
-        rows =
-            buildList {
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_COLOROS_TITLE),
-                        icon = PageIcons.ColorOsLink,
-                        checked = colorOs,
-                        // 吃整页总闸（含主开关自己）：主开关一关，这一行跟着灰
-                        enabled = pageEnabled,
-                    ) {
-                        setColorOsApi(it)
-                    },
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SwitchPreference(
+                    checked = colorOs,
+                    onCheckedChange = { setColorOsApi(it) },
+                    title = I18n.get("home_coloros_title"),
+                    startAction = rowStartIcon(PageIcons.ColorOsLink),
+                    // 吃整页总闸（含主开关自己）：主开关一关，这一行跟着灰
+                    enabled = pageEnabled,
                 )
-                //  「熄屏判定时短暂唤醒 CPU」—— 延时判定枪（双击窗口 / 长按 / 连发 / 组合）
-                //  在深睡里靠 postDelayed 到点，不顶 CPU 就会熄屏那一按没反应。机制开关，默认开；
-                //  明确摆出来让人能关掉，避免被当成后台偷偷保活。与「走哪套接口」同类：决定判定
-                //  怎么落地，吃整页总闸。拨完注入侧每次判定现读配置，立即生效。
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_KEEP_AWAKE_TITLE),
-                        summaryOn = I18n.get(Strings.HOME_KEEP_AWAKE_DESC_ON),
-                        summaryOff = I18n.get(Strings.HOME_KEEP_AWAKE_DESC_OFF),
-                        icon = PageIcons.ScreenOffJudge,
-                        checked = cfg.global.keepAwake,
-                        enabled = pageEnabled,
-                    ) {
-                        setKeepAwake(it)
-                    },
+            }
+            //  「熄屏判定时短暂唤醒 CPU」—— 延时判定枪（双击窗口 / 长按 / 连发 / 组合）
+            //  在深睡里靠 postDelayed 到点，不顶 CPU 就会熄屏那一按没反应。机制开关，默认开；
+            //  明确摆出来让人能关掉，避免被当成后台偷偷保活。与「走哪套接口」同类：决定判定
+            //  怎么落地，吃整页总闸。拨完注入侧每次判定现读配置，立即生效。
+            item {
+                SwitchPreference(
+                    checked = cfg.global.keepAwake,
+                    onCheckedChange = { setKeepAwake(it) },
+                    title = I18n.get("home_keep_awake_title"),
+                    summary =
+                        if (cfg.global.keepAwake) {
+                            I18n.get("home_keep_awake_desc_on")
+                        } else {
+                            I18n.get("home_keep_awake_desc_off")
+                        },
+                    startAction = rowStartIcon(PageIcons.ScreenOffJudge),
+                    enabled = pageEnabled,
                 )
-                //  「前台转小窗时使用动画」：`zoom:mini` 那一下要不要播缩小动画。
-                //  关（默认）= 原地收、无动画；开 = 调框架自己的切换（`toggleFlexibleWindow`，
-                //  落点与动画都由服务端算，配方见 `docs/features/zoom-window/notes.md` §六之二），
-                //  没受理才退「先原地收、再补播框架动画」那一档。
-                //  放在这一张卡里而不是「按键行为」：它与「走哪套系统接口」同一类（决定命令怎么落地），
-                //  与振动 / 提示那几项不是一件事。
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_MINI_ANIM_TITLE),
-                        summaryOn = I18n.get(Strings.HOME_MINI_ANIM_DESC_ON),
-                        summaryOff = I18n.get(Strings.HOME_MINI_ANIM_DESC_OFF),
-                        icon = PageIcons.MiniAnim,
-                        checked = cfg.global.miniWindowAnim,
-                        enabled = pageEnabled,
-                    ) {
-                        setMiniWindowAnim(it)
-                    },
+            }
+            //  「前台转小窗时使用动画」：`zoom:mini` 那一下要不要播缩小动画。
+            //  关（默认）= 原地收、无动画；开 = 调框架自己的切换（`toggleFlexibleWindow`，
+            //  落点与动画都由服务端算，配方见 `docs/features/zoom-window/notes.md` §六之二），
+            //  没受理才退「先原地收、再补播框架动画」那一档。
+            //  放在这一张卡里而不是「按键行为」：它与「走哪套系统接口」同一类（决定命令怎么落地），
+            //  与振动 / 提示那几项不是一件事。
+            item {
+                SwitchPreference(
+                    checked = cfg.global.miniWindowAnim,
+                    onCheckedChange = { setMiniWindowAnim(it) },
+                    title = I18n.get("home_mini_anim_title"),
+                    startAction = rowStartIcon(PageIcons.MiniAnim),
+                    enabled = pageEnabled,
                 )
-                add(commandBehaviorRow(enabled = pageEnabled, onClick = onCommandBehavior))
-                //  「管理常用命令」—— 进清单页（收录哪几条、每条叫什么、换哪颗图标）。
-                //  **不再配一颗「显示常用命令」**：常用命令本来就只是快捷方式，露不露由清单里
-                //  有没有东西决定（空清单那一段只剩一行「去添加」），多一颗开关只是让人去关一个
-                //  本该由内容决定的事。配置位仍留着（老配置读得懂），执行侧也照旧。
-                if (SHOW_COMMON_COMMANDS) {
-                    add(manageCommonCommandsRow(enabled = pageEnabled))
-                }
-            },
-    )
+            }
+            item { commandBehaviorRow(enabled = pageEnabled) }
+            //  「管理常用命令」—— 进清单页（收录哪几条、每条叫什么、换哪颗图标）。
+            //  **不再配一颗「显示常用命令」**：常用命令本来就只是快捷方式，露不露由清单里
+            //  有没有东西决定（空清单那一段只剩一行「去添加」），多一颗开关只是让人去关一个
+            //  本该由内容决定的事。配置位仍留着（老配置读得懂），执行侧也照旧。
+            if (SHOW_COMMON_COMMANDS) {
+                item { manageCommonCommandsRow(enabled = pageEnabled) }
+            }
+        }
+    }
 }
 
 /**
@@ -206,7 +176,6 @@ private fun SettingsPage.ActionsCard(pageEnabled: Boolean) {
     BehaviorSettingsCard(
         owner = configState.config.value.global,
         enabled = pageEnabled,
-        hint = null,
         onWrite = { values, field -> writeGlobalBehavior(values, field) },
         onStrengthCommit = { level -> setVibrateStrength(level) },
     )
@@ -265,11 +234,12 @@ private fun SettingsPage.writeGlobalBehavior(
  *  **不画副标题**（用户口径）：标题已经说清这一行去哪，「添加、改名、换图标与固定」是进去
  *  之后才看得到的东西，摆在这一行只是把同一件事说两遍。
  */
-private fun SettingsPage.manageCommonCommandsRow(enabled: Boolean): CardRow =
-    CardRow.Item(
-        title = I18n.get(Strings.COMMON_COMMANDS_MANAGE),
-        icon = PageIcons.CommonCommandsManage,
-        arrow = true,
-        enabled = enabled,
+@Composable
+private fun SettingsPage.manageCommonCommandsRow(enabled: Boolean) {
+    ArrowPreference(
+        title = I18n.get("common_commands_manage"),
         onClick = { navTo(Screen.COMMON_COMMANDS) },
+        enabled = enabled,
+        startAction = rowStartIcon(PageIcons.CommonCommandsManage),
     )
+}

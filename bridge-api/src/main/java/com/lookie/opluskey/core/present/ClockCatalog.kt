@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 
 /**
@@ -53,7 +52,7 @@ object ClockCatalog {
 
     /** 网格里那一格（也是挑完之后那一条的名字来源）。 */
     val TILE_SPEC: ActionCatalog.Spec =
-        ActionCatalog.Spec(name = Strings.CATALOG_CLOCK, token = TILE, glyph = ActionCatalog.Glyph.Timer)
+        ActionCatalog.Spec(name = "catalog_clock", token = TILE, glyph = ActionCatalog.Glyph.Timer)
 
     /**
      * 这一格是不是「还要问一个时长」的计时器；界面层据此弹时长弹窗、据此判「这一格绑了没有」。
@@ -70,7 +69,7 @@ object ClockCatalog {
      */
     fun timerSpecOf(seconds: Int): ActionCatalog.Spec =
         ActionCatalog.Spec(
-            name = Strings.CATALOG_CLOCK,
+            name = "catalog_clock",
             token = Action.Timer(seconds).token,
             glyph = ActionCatalog.Glyph.Timer,
         )
@@ -96,9 +95,9 @@ object ClockCatalog {
         val minutes = seconds / MINUTE_SECONDS
         val rest = seconds % MINUTE_SECONDS
         return when {
-            rest == 0 -> I18n.format(Strings.CATALOG_CLOCK_MIN, minutes)
-            minutes == 0 -> I18n.format(Strings.CATALOG_CLOCK_SEC, rest)
-            else -> I18n.format(Strings.CATALOG_CLOCK_MIN_SEC, minutes, rest)
+            rest == 0 -> I18n.format("catalog_clock_min", minutes)
+            minutes == 0 -> I18n.format("catalog_clock_sec", rest)
+            else -> I18n.format("catalog_clock_min_sec", minutes, rest)
         }
     }
 }

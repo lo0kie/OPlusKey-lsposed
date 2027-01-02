@@ -256,7 +256,7 @@ private val JOIN_WITH_SPACE = listOf("&&", "||", "|", ";", ":", "=", "(")
 internal class CommandDraft {
     /**
      * 「这一页**该**停在哪一档」—— 进页时 `PageContent` 按它把 pager 滚到对应页
-     * （`scrollToPage(CommandKind.FORM_TABS.indexOf(kind))`），用户滑页时 `CommandTabSync`
+     * （`scrollToPage(commandFormPage(kind))`），用户滑页时 `CommandTabSync`
      * 那条 `snapshotFlow` 再把它改回来。
      *
      *  **所以它有两个方向的写者，但语义只有一个**：「用户想要看哪一档」。
@@ -302,53 +302,17 @@ internal class CommandDraft {
     val steps: MutableList<String>
         get() = form.steps
 
-    var stepDelayMs: Int
-        get() = form.stepDelayMs
-        set(value) {
-            form.stepDelayMs = value
-        }
+    val stepDelayMs: Int get() = form.stepDelayMs
 
-    var parallel: Boolean
-        get() = form.parallel
-        set(value) {
-            form.parallel = value
-        }
+    val parallel: Boolean get() = form.parallel
 
-    var root: Boolean
-        get() = form.root
-        set(value) {
-            form.root = value
-        }
+    val root: Boolean get() = form.root
 
-    var viaShizuku: Boolean
-        get() = form.viaShizuku
-        set(value) {
-            form.viaShizuku = value
-        }
+    val viaShizuku: Boolean get() = form.viaShizuku
 
-    var showOutput: Boolean
-        get() = form.showOutput
-        set(value) {
-            form.showOutput = value
-        }
+    val showOutput: Boolean get() = form.showOutput
 
-    var editingName: String?
-        get() = form.editingName
-        set(value) {
-            form.editingName = value
-        }
-
-    val hasContent: Boolean
-        get() = form.hasContent
-
-    /**
-     * 当前这一页有没有改过还没保存的东西 —— [CommandForm.dirty] 的快捷方式。
-     *
-     *  只看当前这一页：另一页写过什么、载入过什么，都不该在这一页退出时挨一句警告。
-     *  要问**某一类**那一页（载入一条命令之前），用 `formOf(kind).dirty`。
-     */
-    val dirty: Boolean
-        get() = form.dirty
+    val editingName: String? get() = form.editingName
 
     /**
      * 清空**当前这一页**的表单 —— 另一页原样不动。

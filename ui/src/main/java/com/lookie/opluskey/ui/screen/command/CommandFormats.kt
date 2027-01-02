@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -23,57 +22,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.model.page.CARD_CORNER
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.text.COMMAND_FORMAT_LINES
 import com.lookie.opluskey.ui.model.theme.CommandFormatLine
-import com.lookie.opluskey.ui.row.LocalReduceRowIcons
 import com.lookie.opluskey.ui.state.command.CommandUiState
 import com.lookie.opluskey.ui.style.AppDivider
+import com.lookie.opluskey.ui.style.LocalReduceRowIcons
 import com.lookie.opluskey.ui.style.tinted
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
-
-/**
- * 页面上那句**居中注脚** —— 不占卡片、比正文小一号（`footnote1`）、次级色、左右各缩 32dp。
- *
- *  全项目就这一份：原先「场景动作」页表尾、「自定义命令」页那条权限提示各自写了一遍同一个
- *  `Text`，这一处（正文底下的格式提示）要是再抄一遍就是第三份 —— 三份的边距或色阶迟早有一处
- *  没跟上，同一个界面里就出现两种「注脚」。
- *
- *  @param text 整句；调用方负责把它翻好（本函数只管排版）
- *  @param color 文字颜色 —— 只有「必须以支持的格式开头」那一句改成错误色（**排版不动**）：
- *    它和格式提示说的是同一个位置的同一件事，换一套字号 / 边距会让那一块看起来像另一条警告。
- */
-@Composable
-internal fun CommandFootnote(
-    text: String,
-    color: Color = COUITheme.colorScheme.onSurfaceVariantSummary,
-    top: Dp = FOOTNOTE_TOP,
-) {
-    Text(
-        text = text,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(start = FOOTNOTE_EDGE, end = FOOTNOTE_EDGE, top = top),
-        textAlign = TextAlign.Center,
-        style = COUITheme.textStyles.footnote1,
-        color = color,
-    )
-}
-
-/** 注脚左右各缩多少（与页面 `PAGE_MARGIN` 两倍那一档无关，是「比正文再收进来一点」的读法）。 */
-private val FOOTNOTE_EDGE = 32.dp
-
-/** 注脚与上面那一段之间空多少 —— 一档 6dp：「贴着但不同段」。 */
-private val FOOTNOTE_TOP = 6.dp
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 /**
  * 「支持的命令格式」卡 —— 说的是「命令输入框里能写什么」。
@@ -97,11 +60,15 @@ internal fun SettingsPage.CommandFormatsCard(
     ui: CommandUiState,
 ) {
     val lines = COMMAND_FORMAT_LINES
-    val style = COUITheme.textStyles.footnote1
-    //  「减少界面图标」开着时行首那颗图例记号不画（见 [FormatRow]）
-    val reduceIcons = LocalReduceRowIcons.current
+    val style = COUITheme.textStyles.bodyS
     val labelColumn = rememberLabelColumnWidth(lines, style)
-    Card(Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN), cornerRadius = CARD_CORNER) {
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
         Column(
             // 上下只给 8dp：每行固定 [FORMAT_ROW_TOUCH]（32dp）高，小字本身约 17dp，
             // 字与行上下边天然各留约 7.5dp —— 加上 8dp ≈ 左右那 16dp 一档。
@@ -118,16 +85,18 @@ internal fun SettingsPage.CommandFormatsCard(
             lines.forEachIndexed { index, line ->
                 //  分隔线**左端只到文字**：起点缩进到图标 + 图标间距之后（`FORMAT_ROW_ICON +
                 //  FORMAT_ICON_GAP`），与左列写法那一列对齐；右端仍按行的外扩那一档让回来，
-                //  线跟着外扩会顶到卡片边上，与卡片自己的边线打架。
-                //
-                //  「减少界面图标」开着时这一行不画图（见 [FormatRow]），起点就回到行的内缩，
-                //  否则线左边会多出一段悬空的缩进。
+                //  线跟着外扩会顶到卡片边上，与卡片自己的边线打架。「减少界面图标」收掉图标列时
+                //  线头一并左扩到文字起点。
                 if (index > 0) {
                     AppDivider(
                         Modifier.padding(
                             start =
                                 FORMAT_ROW_INSET +
-                                    if (reduceIcons) 0.dp else FORMAT_ROW_ICON + FORMAT_ICON_GAP,
+                                    if (LocalReduceRowIcons.current) {
+                                        0.dp
+                                    } else {
+                                        FORMAT_ROW_ICON + FORMAT_ICON_GAP
+                                    },
                             end = FORMAT_ROW_INSET,
                         ),
                     )
@@ -176,7 +145,7 @@ private fun FormatRow(
                 } else {
                     // 涟漪走 `LocalIndication`（与库可点组件同一份）
                     Modifier.clickable(
-                        onClickLabel = I18n.format(Strings.COMMAND_PREFIX_FILL, prefix),
+                        onClickLabel = I18n.format("command_prefix_fill", prefix),
                     ) {
                         onFill(prefix)
                     }
@@ -187,16 +156,15 @@ private fun FormatRow(
             .padding(horizontal = FORMAT_ROW_INSET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        //  行首那颗图标 —— 一行一颗，扫一眼就能分出「这行是哪一种」。
-        //  颜色：**跟着「随机图标配色」走**（`tinted()`，按图标名取色 —— 每颗名字不同，
-        //  于是各是一色）；那一档关着时退回说明那一档的中性色（它是记号，不是要照抄的内容）。
-        //  「减少界面图标」开着时这一行只留文字（图标与它后面那段间距一起省掉）
         if (!LocalReduceRowIcons.current) {
+            //  行首那颗图标 —— 一行一颗，扫一眼就能分出「这行是哪一种」。
+            //  颜色：**跟着「随机图标配色」走**（`tinted()`，按图标名取色 —— 每颗名字不同，
+            //  于是各是一色）；那一档关着时退回说明那一档的中性色（它是记号，不是要照抄的内容）。
             Icon(
                 line.icon,
                 contentDescription = null,
                 modifier = Modifier.size(FORMAT_ROW_ICON),
-                tint = line.icon.tinted() ?: COUITheme.colorScheme.onSurfaceVariantSummary,
+                tint = line.icon.tinted() ?: COUITheme.colorScheme.labelSecondaryVariant,
             )
             Spacer(Modifier.width(FORMAT_ICON_GAP))
         }
@@ -207,7 +175,7 @@ private fun FormatRow(
             modifier = Modifier.width(labelColumn),
             style = style,
             // 左列是「要照抄的东西」，比右边的说明亮一档
-            color = COUITheme.colorScheme.onBackground,
+            color = COUITheme.colorScheme.labelPrimary,
             maxLines = 1,
         )
         Text(
@@ -219,7 +187,7 @@ private fun FormatRow(
             style = style,
             // 右列靠行尾右对齐：左右两条边界都是直的，从上往下扫不会觉得在飘
             textAlign = TextAlign.End,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             maxLines = 1,
         )
     }

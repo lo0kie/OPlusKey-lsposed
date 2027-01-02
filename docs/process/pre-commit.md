@@ -52,7 +52,8 @@
 
 ## 静态表（`Strings.kt`）
 
-- 它是**生成物**：源是 `app/src/main/assets/locales/zh-CN.json`（键集合）。改文案改**源**，
+- 它是**生成物**：源是 `bridge-api/src/main/res/values/strings.xml` 的 `<string name>` 集合。
+  改文案改**源**，
   再跑 `python3 tools/gen-static-tables.py`；手改生成物会被下一次生成覆盖。
 - **只有注释能手工补**：生成器按「上一条常量之后、这一条之前」整段搬运，给某条常量补一句说明是安全的；
   改名字 / 改取值 / 调顺序都会被覆盖。

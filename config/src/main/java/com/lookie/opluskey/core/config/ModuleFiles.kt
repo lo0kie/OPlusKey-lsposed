@@ -75,14 +75,6 @@ class ModuleFiles internal constructor(
     fun file(slot: String): File = File(dir(), "$id$SEP$slot$SUFFIX")
 
     /**
-     * 这个槽有没有落过盘。
-     *
-     * 注意：只看主文件。只剩 `.bak`（写盘写到一半被杀）时这里报 `false`，但 [read] 仍能读出来
-     * —— `AtomicFile.openRead()` 会先还原。判「要不要新建」用它，判「有没有数据」用 [read]。
-     */
-    fun exists(slot: String): Boolean = file(slot).exists()
-
-    /**
      * 读一个槽的磁盘原文（已剥 BOM），三态见 [Load]。
      *
      * **不判 `isFile`**：只剩 `.bak` 时主文件不在、配置却还在 —— 交给
@@ -151,7 +143,6 @@ class ModuleFiles internal constructor(
         //  同时写时它们往**同一个字节流**里各写一份，`finishWrite` 再把混出来的那份改名成目标。
         //  结果不是「后写的那份赢」，而是一份半 A 半 B / 长度对不上的内容：读侧按
         //  [Load.Unreadable] 处理（不覆盖、不动），最坏时那一份配置要等下一次完整写盘才恢复。
-        //  变量表那边靠 `VariableStore` 的 `.lock` 文件串行，配置 / 命令库**没有**那把锁。
         //  这里仍然只护进程内：换临时文件名或跨进程锁都会改到写盘机制本身，不在这一层做。
         synchronized(writeLock) {
             val atomic = android.util.AtomicFile(target)
@@ -228,7 +219,7 @@ class ModuleFiles internal constructor(
             .map { it.name }
             .filter { it.startsWith(prefix) }
             //  **只收四种合法形态**：`<槽>.conf`、`.conf.bak`、`.conf.new`、`.conf.prev`。
-            //  只按前缀过滤会把同目录里的其它东西（最典型的是 `…_vars.conf.lock` 这类锁文件）
+            //  只按前缀过滤会把同目录里的其它东西（例如 `….conf.lock` 这类锁文件）
             //  当成一个槽 —— 于是 `deleteAll()` 去删一个不存在的 `<假槽>.conf`、报「删干净了」，
             //  而真正的残留还在。
             .filter { name ->
@@ -287,9 +278,6 @@ class ModuleFiles internal constructor(
         /** id 的合法形态：小写字母 / 数字 / 连字符，且不能以连字符开头（见类注释）。 */
         private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9-]*$")
 
-        /** 扫目录时认模块名：取第一个下划线之前那一段。 */
-        private val MODULE_NAME = Regex("^([a-z0-9][a-z0-9-]*)_[^_].*\\.conf$")
-
         /**
          * 取一个模块的句柄（进程内同一个 id 交同一个实例）。
          *
@@ -301,20 +289,6 @@ class ModuleFiles internal constructor(
         fun of(id: String): ModuleFiles {
             require(ID_PATTERN.matches(id)) { "模块 id 只允许小写字母 / 数字 / 连字符：$id" }
             return cache.getOrPut(id) { ModuleFiles(id) }
-        }
-
-        /**
-         * 目录里**已经有配置文件**的那些模块 id（扫出来的，不用注册表）。
-         *
-         * 用途是「让界面/清理工具知道还有谁在」；读取某个具体模块永远走 [of]，
-         * 不依赖这里 —— 没落过盘的模块扫不出来，那正是它的正常状态。
-         */
-        fun modules(): List<String> {
-            val files = hostFilesDir().listFiles() ?: return emptyList()
-            return files
-                .mapNotNull { MODULE_NAME.matchEntire(it.name)?.groupValues?.get(1) }
-                .distinct()
-                .sorted()
         }
 
         private val cache = java.util.concurrent.ConcurrentHashMap<String, ModuleFiles>()

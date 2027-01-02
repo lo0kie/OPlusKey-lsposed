@@ -231,11 +231,8 @@ object Reflect {
         return cls
     }
 
-    /** 沿类链收集所有声明的方法（含父类）；按「扫不出来 = 空表」用（见 [methodsOfOrNull]）。 */
-    fun methodsOf(cls: Class<*>): List<Method> = methodsOfOrNull(cls).orEmpty()
-
     /**
-     * 同 [methodsOf]，但**扫不成就返回 `null`**（不是空表）。
+     * 沿类链收集所有声明的方法（含父类），但**扫不成就返回 `null`**（不是空表）。
      *
      *  空表会被调用方当成「这个类一个方法都没有」并据此缓存负命中；`null` 让上层有机会
      *  按「这一趟不算数」处理（见 [ABORT] 与 [scanMethods]）。
@@ -818,6 +815,25 @@ object Reflect {
 object ActivityThreadCompat {
     /** `android.app.ActivityThread` 的类名 —— 全项目只在这里写一次。 */
     private const val ACTIVITY_THREAD = "android.app.ActivityThread"
+
+    /**
+     * 当前进程名 —— 只读本进程的 `/proc/self/cmdline`，不走隐藏 API、不发 Binder。
+     *
+     * YukiHook 的 `loadApp` 回调在 `system_server` 读取目标包信息时也可能触发；安装任何进程内
+     * 组件前必须用它确认现在真的是目标进程，不能只信回调所在的包名。
+     */
+    fun currentProcessName(): String? =
+        try {
+            java.io
+                .File("/proc/self/cmdline")
+                .readText()
+                .takeWhile { it != '\u0000' }
+                .trim()
+                .takeIf { it.isNotEmpty() }
+        } catch (e: Throwable) {
+            XLog.w("取当前进程名失败：${e.message}")
+            null
+        }
 
     /**
      * `ActivityThread.currentApplication()` —— **当前进程**的 Application Context；拿不到返回 null。

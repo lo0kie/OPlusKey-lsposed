@@ -243,31 +243,9 @@ internal object ConfigChannel {
     }
 
     /**
-     * [first]、[second] 这两颗键是否同时属于某一档生效中的已配置组合。
-     *
-     * 输入层在游戏音量条之前接管音量键时只认「模块真要判的组合」：没配组合就把音量键留给
-     * 系统，单按音量调音量不受影响；配了组合则由模块先吞下，避免 `GameVolumeUi` 抢先改一格。
-     * 按同一档里同时出现判，不要求恰好两颗 —— 三颗以上的组合前两颗落下时同样不能被先调音量。
-     */
-    fun hasLiveComboWith(
-        first: KeyId,
-        second: KeyId,
-    ): Boolean {
-        val cfg = arrived?.config ?: return false
-        if (!enabledOf(first) || !enabledOf(second)) return false
-        val combos = cfg.combos
-        for (i in combos.indices) {
-            val combo = combos[i]
-            if (!combo.isUsable || cfg.comboOff(combo)) continue
-            if (first.id in combo.keys && second.id in combo.keys) return true
-        }
-        return false
-    }
-
-    /**
      * [first] 是否与 [held] 里至少一颗已按下的键同属某一档生效中的已配置组合。
      *
-     * 与 [hasLiveComboWith] 的区别是同伴不再写死成电源键：任意组合首键的真实按下都算。
+     * 同伴不再写死成电源键：任意组合首键的真实按下都算。
      * 只在音量键进入系统 / 游戏音量处理前查一次，避免模块组合与系统调音量同时响应。
      */
     fun hasLiveComboWithAny(

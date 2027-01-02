@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
@@ -18,7 +17,6 @@ import com.lookie.opluskey.ui.dialog.PickerOption
 import com.lookie.opluskey.ui.dialog.SinglePickerDialog
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
-import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.conditionIcon
 import com.lookie.opluskey.ui.model.text.conditionChoiceLabel
 import com.lookie.opluskey.ui.model.text.conditionKindLabel
@@ -120,6 +118,7 @@ internal fun SettingsPage.BranchConditionMenu(
     }
 
     PageMenu(
+        show = show,
         entries =
             if (!show) {
                 emptyList()
@@ -132,9 +131,9 @@ internal fun SettingsPage.BranchConditionMenu(
                         MenuEntry.Section(
                             title =
                                 if (condIndex < 0) {
-                                    I18n.get(Strings.COMMAND_BRANCH_ADD)
+                                    I18n.get("command_branch_add")
                                 } else {
-                                    I18n.format(Strings.COMMAND_BRANCH_CONDITION_INDEX, condIndex + 1)
+                                    I18n.format("command_branch_condition_index", condIndex + 1)
                                 },
                             rows =
                                 conditionKindRows(
@@ -194,7 +193,7 @@ internal fun SettingsPage.BranchConditionMenu(
  *
  *  抽成一支：那一格是三层嵌套的 `let`，写在里面会把整段的节奏打断。
  */
-private fun SettingsPage.conditionSummaryOf(editing: BranchCondition?): String? =
+internal fun SettingsPage.conditionSummaryOf(editing: BranchCondition?): String? =
     editing?.let { condition -> condition.kind?.let { kind -> conditionMenuSummary(kind, condition) { appNameOf(it) } } }
 
 /**
@@ -223,7 +222,7 @@ private fun SettingsPage.BranchValuePicker(
 
 /**
  * 二级那一层要的那几样 —— 打成一个对象：这几样本就是「这一层要说的一件事」
- * （口径与 `StepSheetCtx` 那一套相同）。
+ * （口径与 `ActionPickerSpec` 那一套相同）。
  *
  * @param kind 一级里刚点的那一档
  * @param currentValue 这一条**现在**的取值（老配置里可能没有 ⇒ 空串，二级按默认档高亮）
@@ -246,7 +245,7 @@ private class BranchValueCtx(
  *  （`below:20`），而二级菜单列的是方向 —— 直接拿整串比永远对不上，于是「低于 20」与
  *  「低于 50」会同时可选，同一个方向在同一块里就写了两条。
  */
-private fun choiceKeyOf(condition: BranchCondition): String =
+internal fun choiceKeyOf(condition: BranchCondition): String =
     if (condition.kind == ConditionKind.BATTERY) {
         BatteryThreshold
             .parse(condition.effectiveValue)
@@ -268,7 +267,7 @@ private fun choiceKeyOf(condition: BranchCondition): String =
  *  老配置里 `wifi` / `media` 没有取值，按默认档算，与判定侧同一个口径 —— 否则弹窗会把
  *  「实际已经在用的那一档」留成可点的。
  */
-private fun usedValuesOf(
+internal fun usedValuesOf(
     conditions: List<BranchCondition>,
     skipIndex: Int,
     kind: ConditionKind,
@@ -328,7 +327,7 @@ private fun SettingsPage.commitCondition(
 }
 
 /**
- * [commitCondition] 那一件事要的五样 —— 打成一个对象（口径与 `StepSheetCtx` 那一套相同）。
+ * [commitCondition] 那一件事要的五样 —— 打成一个对象（口径与 `ActionPickerSpec` 那一套相同）。
  *
  * @param at 落在**哪一块**（`AppPickerState.NEW_BRANCH` = 新加一行）；点种类那一刻的快照
  * @param slot 落在那一块里的**第几条条件**（`-1` = 再添一条）；同上
@@ -392,18 +391,17 @@ internal fun conditionKindRows(
             enabled = !limits.blockFull && kind !in limits.used,
             disabledHint =
                 if (limits.blockFull) {
-                    I18n.format(Strings.COMMAND_BRANCH_CONDITION_LIMIT, SceneRule.MAX_CONDITIONS)
+                    I18n.format("command_branch_condition_limit", SceneRule.MAX_CONDITIONS)
                 } else {
-                    I18n.get(Strings.COMMAND_BRANCH_KIND_FULL)
+                    I18n.get("command_branch_kind_full")
                 },
             // 这一条现在是这一档 ⇒ 画成选中（行首对勾 + 文字主题色）
             selected = kind == current,
             //  行尾**不画选择器**：点下去弹的是选择器弹窗（不是另一层菜单），行尾那枚
             //  「还有一层」的字形会读成「这里会再弹一张菜单」。
-            //  「前台应用」仍是进另一页挑应用，那一枚右箭头留着。应用那一族两档一样（见
+            //  「前台应用」仍是进另一页挑应用，那一枚 COUI 2 官方右箭头留着。应用那一族两档一样（见
             //  `ConditionKind.isAppFamily`）：同一个列表、同一套多选，只是写回去的 `kind` 不同。
             submenu = kind.isAppFamily,
-            trailingIcon = if (kind.isAppFamily) PageIcons.EnterArrow else null,
         ) {
             // 应用那一族先去挑是哪个应用（进另一页）、「时间区间」弹时间窗 —— 这几档都没有
             //  可列的候选；其余每一档都开二级选值。

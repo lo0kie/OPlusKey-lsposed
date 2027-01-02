@@ -52,14 +52,13 @@ internal fun FlexibleWindowBridge.miniAnimLocal(
             XLog.w("$CMD_MINI_ANIM：找不到 $SERVICE，跳过")
             return
         }
-    //  同 `FlexibleSwitchToMini`：单例按两档取（`getInstance(null)` → 无参），别只试一支。
+    //  单例按两档取（`getInstance(null)` → 无参），别只试一支。
     val service =
         instanceOf(serviceCls) ?: run {
             XLog.w("$CMD_MINI_ANIM：$SERVICE.getInstance() 拿不到，跳过")
             return
         }
-    //  取法走 `RomProfile` 那一格（与 `FlexibleSwitchToMini` 同源）：ROM 换名时改一处，
-    //  两条路一起跟上 —— 写死方法名是「一条修好、另一条静默坏」的老坑。
+    //  取法走 `RomProfile` 那一格：ROM 换名时改一处。
     val controller =
         Reflect.call(service, RomProfile.effective.reflection.flexibleControllerGetter) ?: run {
             XLog.w("$CMD_MINI_ANIM：拿不到 FlexibleTaskController，跳过")
@@ -271,11 +270,9 @@ internal fun FlexibleWindowBridge.buildAnimInfo(
 /**
  * 宿主下发的某个 rect（`isStart` 决定读 start_* 还是 finish_*）。
  *
- * 注意：**缺项不能逐项默认 0**：`mini` 那一档的 `readBounds()` 是
- * **整体兜底**（四边缺任一项就整份退回默认），而这里若对四边各自 `getIntExtra(..., 0)`
- * —— 宿主没带参数（旧版宿主 / 手工发广播）时会喂给动画一个「半边为 0」甚至全 0 的矩形：
- * 起止几何对不上，画面乱跳或干脆不动，日志里还看不出来。两档口径统一成
- * **四边齐才认，缺任一项就整份退回兜底几何**。
+ * 注意：**缺项不能逐项默认 0**：四边缺任一项就整份退回兜底几何，而不是对每边各自
+ * `getIntExtra(..., 0)` —— 宿主没带参数（旧版宿主 / 手工发广播）时会喂给动画一个
+ * 「半边为 0」甚至全 0 的矩形：起止几何对不上，画面乱跳或干脆不动，日志里还看不出来。
  */
 internal fun FlexibleWindowBridge.rectOf(
     intent: Intent,

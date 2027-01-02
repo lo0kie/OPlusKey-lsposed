@@ -11,7 +11,6 @@ import com.lookie.opluskey.command.action.notice.actionNoticeReading
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.config.ConfigStore
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.i18n.applyLanguage
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
@@ -834,7 +833,7 @@ internal object GestureExec {
                         //  跑完了却一个字都没打印时念这一句 —— 不回落到命令名：那位开关的用处就是
                         //  换掉名字，名字原样回来就成了「开了跟没开一样」（`settings put` 这类命令
                         //  成功时本来就不打印）。
-                        noOutput = I18n.get(Strings.COMMAND_OUTPUT_DONE),
+                        noOutput = I18n.get("command_output_done"),
                         token = action.token,
                         identity = identity,
                     ),
@@ -915,9 +914,9 @@ internal object GestureExec {
     /** 一档手势在提示里的名字（字典优先，缺了就退回模型上那个中文常量）。 */
     private fun gestureName(gesture: Gesture): String =
         when (gesture) {
-            Gesture.SINGLE -> I18n.get(Strings.GESTURE_SINGLE)
-            Gesture.DOUBLE -> I18n.get(Strings.GESTURE_DOUBLE)
-            Gesture.LONG -> I18n.get(Strings.GESTURE_LONG)
+            Gesture.SINGLE -> I18n.get("gesture_single")
+            Gesture.DOUBLE -> I18n.get("gesture_double")
+            Gesture.LONG -> I18n.get("gesture_long")
         }
 
     /**

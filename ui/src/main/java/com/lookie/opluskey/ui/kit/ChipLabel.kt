@@ -78,49 +78,6 @@ internal fun HintText.plain(): String {
     return out.toString()
 }
 
-/**
- * **一句话里夹着几个名字** —— 模板里的 `%s` 按顺序换成 [chips]，装不下就换行。
- *
- *  用在「文案是模板、名字要单独归位」的地方（选择器那一列：一排候选名字按行流式排）：
- *  两边各写一遍切分逻辑的话，「按 `%s` 切、去掉段首尾空格、模板与名字个数对不上怎么办」
- *  这三件事会各自漂移。文字段与名字用同一份 [textStyle] / [textColor]。
- *
- *  **模板与名字个数对不上**（改文案漏了一个 `%s`）时退回整句原文：宁可看见一个裸 `%s`，
- *  也不要把名字按错位置塞进句子里。
- */
-@Composable
-internal fun ChipText(
-    template: String,
-    chips: List<String>,
-    textStyle: TextStyle,
-    textColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val parts = template.split(CHIP_SLOT)
-    if (chips.isEmpty() || parts.size != chips.size + 1) {
-        Text(text = template, style = textStyle, color = textColor, modifier = modifier)
-        return
-    }
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(NAME_GAP),
-        verticalArrangement = Arrangement.spacedBy(NAME_GAP),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        parts.forEachIndexed { at, part ->
-            val text = part.trim()
-            if (text.isNotEmpty()) {
-                Text(text = text, style = textStyle, color = textColor)
-            }
-            chips.getOrNull(at)?.let { name ->
-                //  **不叠 `fillMaxWidth()`**：名字按字宽走。在 `FlowRow` 里子项拿到的是整行
-                //  可用宽，`fillMaxWidth()` 会把每一个名字都撑成整行宽。
-                Text(text = name, style = textStyle, color = textColor)
-            }
-        }
-    }
-}
-
 /** 名字与它那句说明之间的空隙 —— 这两半读成**一件东西**。 */
 private val LEGEND_NAME_GAP = 4.dp
 
@@ -367,21 +324,13 @@ internal val TILE_HEIGHT = 52.dp
 internal val TILE_SIDE_PADDING = 12.dp
 
 /**
- * 行尾那颗图标键的**基准边长** —— 一行里并排三颗时按可用宽度往下缩（见 `CommandSteps` 的
- * `stepButtonSize`），放得下就用这一档。
- *
- *  与图标 20dp 配成一对（0.625 的比例），缩的时候图标一起缩 —— 只缩格子会让高亮圈贴着字形。
- */
-internal val ICON_ACTION_SIZE = 32.dp
-
-/**
  * 行首 / 行内图标「可用 / 禁用」两档配色 —— 全项目一处。
  *
- *  这一对色（`onSurfaceContainer` / `disabledOnSecondaryVariant`）在开关行、滑杆行、输入框行首
+ *  这一对色（`labelPrimary` / `disabledNeutral`）在开关行、滑杆行、输入框行首
  *  各写了一遍，值还一样：同一页里几个行首图标一拨主开关就该一起变，分散写时改一处就漏一处。
  *
- *  注意：**不是所有图标都走这一对**：行尾那几颗（`onSurfaceVariantActions` 起头）、
- *  选中态那几颗（`onTertiaryContainer`）、以及带 `error` / `tint` 覆盖的那几档各有自己的调色，
+ *  注意：**不是所有图标都走这一对**：行尾那几颗（`labelTertiary` 起头）、
+ *  选中态那几颗（`primary`）、以及带 `error` / `tint` 覆盖的那几档各有自己的调色，
  *  它们**不**并到这里来 —— 只有「行首图标 + 只有可用/禁用两态」才是这一对。
  *
  *  @param label 动画标签，便于在 Studio 的动画检查器里分辨是哪一个调用点
@@ -406,7 +355,7 @@ internal fun rememberRowIconColor(
                 ?: when {
                     //  禁用优先于选中：灰着的一格不该因为「还记着选过它」而亮主色
                     !enabled -> {
-                        COUITheme.colorScheme.disabledOnSecondaryVariant
+                        COUITheme.colorScheme.disabledNeutral
                     }
 
                     selected -> {
@@ -415,7 +364,7 @@ internal fun rememberRowIconColor(
 
                     else -> {
                         icon?.takeIf { enabled }?.tinted()
-                            ?: COUITheme.colorScheme.onSurfaceContainer
+                            ?: COUITheme.colorScheme.labelPrimary
                     }
                 },
         animationSpec = COLOR_TRANSITION_SPEC,

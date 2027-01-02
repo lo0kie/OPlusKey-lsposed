@@ -5,28 +5,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
+import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.present.keyName
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.DisabledStateWithPick
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.keyStateLabel
 import com.lookie.opluskey.ui.kit.DialogBody
 import com.lookie.opluskey.ui.kit.DialogButtonRow
 import com.lookie.opluskey.ui.kit.DialogPositiveStyle
 import com.lookie.opluskey.ui.kit.FrostedDialog
 import com.lookie.opluskey.ui.kit.isShortDialogBody
+import com.lookie.opluskey.ui.kit.rememberLastShown
 import com.lookie.opluskey.ui.model.icon.DrawnIcons
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.screen.keyEnabled
 import com.lookie.opluskey.ui.state.binding.ComboEditState
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
@@ -34,8 +33,15 @@ import com.lookie.opluskey.ui.state.binding.KeysAsk
 import com.lookie.opluskey.ui.state.binding.KeysEditState
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.style.EmphasisText
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.write
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.Checkbox
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「按键功能」页上半块 —— 按键列表（侧键 + 收集来的键）那张卡，与它下面单起一张的「添加按键」。
 //
@@ -77,84 +83,70 @@ internal fun SettingsPage.KeysListCard(pageEnabled: Boolean) {
                 .comboOnly,
         )
 
-    CardList(
-        rows =
-            listOf(
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
                 //  内置侧键：**能勾、不能删**（用户口径「快捷键也要可选，删除时过滤掉」）。
                 //  所以编辑态不再置灰 —— 它和别的行一样可选；「删不掉」这件事在 `removePicked`
                 //  那一侧过滤（选它一个时给一句提示），而不是把这一行按死。
-                CardRow.Item(
-                    title = I18n.get(Strings.BINDING_SECTION_KEYS),
-                    //  状态写成**副标题**（标题下面那行小字）—— 判据在 `keyStateLabel` 里
-                    //  （停用 / 只参与非首键的按住组合 / 正常启用三选一，最后一种什么都不写）。
-                    //  **不再放行尾**：那一格平时是箭头、编辑态是勾选框，状态挤在那里会把箭头
-                    //  顶出可视区（用户口径「角标把行尾箭头挤掉了」）。
+                //  状态写成**副标题**（标题下面那行小字）—— 判据在 `keyStateLabel` 里
+                //  （停用 / 只参与非首键的按住组合 / 正常启用三选一，最后一种什么都不写）。
+                //  **不再放行尾**：那一格平时是箭头、编辑态是勾选框，状态挤在那里会把箭头
+                //  顶出可视区（用户口径「角标把行尾箭头挤掉了」）。
+                //  行尾的箭头 / 勾选框由 `keyRow` 按编辑态画，两态行首间距一致。
+                //  停用只把行首换成禁用图标，**不压色**：图标一灰，整行看起来像点不了，
+                //  而这一行恰恰还能点进去（停用也照样能进那一页开回来）。
+                val sideKeyStart =
+                    rowStartIcon(keyIcon(DrawnIcons.MenuSideKey, keyEnabled(KeyId.PLUS)))
+                keyRow(
+                    title = I18n.get("binding_section_keys"),
                     summary = sideKeyState,
-                    //  行尾只剩编辑态的勾选框；平时给 `null`，回到 `arrow` 那条默认路径。
-                    trailing =
-                        when {
-                            editing -> {
-                                {
-                                    DisabledStateWithPick(
-                                        picked = KeyId.PLUS.id in picked,
-                                        enabled = pageEnabled,
-                                        state = null,
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                null
-                            }
-                        },
-                    //  停用只把行首换成禁用图标，**不压色**：图标一灰，整行看起来像点不了，
-                    //  而这一行恰恰还能点进去（停用也照样能进那一页开回来）。
-                    icon = keyIcon(DrawnIcons.MenuSideKey, keyEnabled(KeyId.PLUS)),
+                    startAction = sideKeyStart,
+                    editing = editing,
+                    checked = KeyId.PLUS.id in picked,
                     enabled = pageEnabled,
-                    arrow = !editing,
-                    onClick = {
-                        if (editing) KeysEditState.toggleKey(KeyId.PLUS.id) else openKey(KeyId.PLUS)
-                    },
-                ),
-            ),
-    )
+                    onToggle = { KeysEditState.toggleKey(KeyId.PLUS.id) },
+                    onOpen = { openKey(KeyId.PLUS) },
+                )
+            }
+        }
+    }
 }
 
 /**
- * 「自定义按键」那一块 —— 收集来的键，**最后一行是「添加按键」**（用户口径：与清单同卡）。
+ * 「自定义按键」那一块 —— 收集来的键。
  *
- *  上面回答「这一列现在有哪几颗」，最后一行是往清单里添一颗 —— 同属「这一列」这件事，
- *  而额度的计数在小标题上（`KeysScreen` 那个 `TitleCounter`），也不该跟着「内置侧键」走。
+ *  上面回答「这一列现在有哪几颗」，额度计数在小标题上（`KeysScreen` 那个 `TitleCounter`），
+ *  不跟着「内置侧键」走；添加入口在页面右下角的 FAB 上。
  *
  * @param pageEnabled 整页总闸（模块开着 + 链路齐了 + 配置可写）
- * @param onAddKey 点「添加按键」—— 收集窗挂在页面那一层（[KeysScreen]）
  */
 @Composable
-internal fun SettingsPage.CustomKeysCard(
-    pageEnabled: Boolean,
-    onAddKey: () -> Unit,
-) {
+internal fun SettingsPage.CustomKeysCard(pageEnabled: Boolean) {
     val cfg = configState.config.value
-    val editing = KeysEditState.editing
 
-    CardList(
-        rows =
-            buildList {
-                cfg.customKeys.forEachIndexed { i, key ->
-                    val k = cfg.key(key)
-                    //  副标题那半句与内置侧键同一份判据（`keyStateLabel`）
-                    add(
-                        customKeyRow(
-                            key = key,
-                            state = keyStateLabel(k.enabled, k.comboOnly),
-                            rowIcon = keyIcon(PageIcons.menuKeyNumber(i), k.enabled),
-                            pageEnabled = pageEnabled,
-                        ),
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            cfg.customKeys.forEachIndexed { i, key ->
+                val k = cfg.key(key)
+                //  副标题那半句与内置侧键同一份判据（`keyStateLabel`）
+                item {
+                    customKeyRow(
+                        key = key,
+                        state = keyStateLabel(k.enabled, k.comboOnly),
+                        rowIcon = keyIcon(PageIcons.menuKeyNumber(i), k.enabled),
+                        pageEnabled = pageEnabled,
                     )
                 }
-                add(addKeyRow(cfg, pageEnabled, onAddKey, editing = editing))
-            },
-    )
+            }
+        }
+    }
 }
 
 /**
@@ -165,74 +157,70 @@ internal fun SettingsPage.CustomKeysCard(
  *
  *  @param state 副标题那句话（[keyStateLabel] 算好传进来）；`null` = 正常启用，这一行不带副标题
  */
+@Composable
 private fun SettingsPage.customKeyRow(
     key: KeyId,
     state: String?,
     rowIcon: ImageVector,
     pageEnabled: Boolean,
-): CardRow.Item {
+) {
     //  编辑态与勾选集合在这一层直接读（两者都是页面级状态，传进来只会多两个参数）
     val editing = KeysEditState.editing
     val picked = KeysEditState.pickedKeys
-    return CardRow.Item(
+    //  状态走**副标题**（与内置侧键同一处口径）；行尾那一格只留编辑态的勾选框。
+    // 停用换禁用图标（第几颗就画哪个数字，由调用点算好传进来）
+    val keyStart = rowStartIcon(rowIcon)
+    keyRow(
         title = key.label,
-        //  状态走**副标题**（与内置侧键同一处口径）；行尾那一格只留编辑态的勾选框。
         summary = state,
-        // 停用换禁用图标（第几颗就画哪个数字，由调用点算好传进来）
-        icon = rowIcon,
+        startAction = keyStart,
+        editing = editing,
+        checked = key.id in picked,
         enabled = pageEnabled,
-        trailing =
-            when {
-                editing -> {
-                    {
-                        DisabledStateWithPick(
-                            picked = key.id in picked,
-                            enabled = pageEnabled,
-                            state = null,
-                        )
-                    }
-                }
-
-                else -> {
-                    null
-                }
-            },
-        arrow = !editing,
-        onClick = {
-            if (editing) KeysEditState.toggleKey(key.id) else openKey(key)
-        },
+        onToggle = { KeysEditState.toggleKey(key.id) },
+        onOpen = { openKey(key) },
     )
 }
 
 /**
- * 「添加按键」那一行 —— 清单的**最后一行**（与清单同卡，用户口径）。
+ * 按键列表的一行 —— 编辑态走 [BasicComponent] 自画勾选框，常态走 [ArrowPreference]（与组合键列一致）。
  *
- *  不带副标题：这一行说的是「往清单里添一颗」，点下去做什么由标题自己说清。
- *  加不了的时候（满员 / 编辑态）原因走 `disabledHint`，点一下才说。
- *
- * @param editing 编辑态下**禁用**而不是退场（用户口径）：编辑态在删、不在加，但这一行要一直
- *   在，用户才知道「这一列还能再添东西」。
+ *  行首图标到标题统一 16dp，进出编辑态文字不横移；编辑态行尾画勾选框，常态画右箭头。
  */
-private fun SettingsPage.addKeyRow(
-    cfg: Config,
-    pageEnabled: Boolean,
-    onAddKey: () -> Unit,
+@Composable
+private fun SettingsPage.keyRow(
+    title: String,
+    summary: String?,
+    startAction: (@Composable () -> Unit)?,
     editing: Boolean,
-): CardRow.Item {
-    val atLimit = cfg.customKeys.size >= KeyId.MAX_CUSTOM_KEYS
-    return CardRow.Item(
-        title = I18n.get(Strings.BINDING_ADD_KEY),
-        icon = PageIcons.MenuKeyAdd,
-        enabled = pageEnabled && !atLimit && !editing,
-        //  这一行自己的原因：满员 > 编辑态（编辑态里满员也是先报满员，更贴近眼前的事实）
-        disabledHint =
-            when {
-                atLimit -> I18n.format(Strings.KEY_WATCH_LIMIT, KeyId.MAX_CUSTOM_KEYS)
-                editing -> I18n.get(Strings.KEYS_EDIT_NO_ADD)
-                else -> null
+    checked: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    if (editing) {
+        BasicComponent(
+            title = title,
+            summary = summary,
+            startAction = startAction,
+            enabled = enabled,
+            onClick = onToggle,
+            endActions = {
+                Checkbox(
+                    state = if (checked) ToggleableState.On else ToggleableState.Off,
+                    onClick = null,
+                )
             },
-        onClick = onAddKey,
-    )
+        )
+    } else {
+        ArrowPreference(
+            title = title,
+            summary = summary,
+            startAction = startAction,
+            enabled = enabled,
+            onClick = onOpen,
+        )
+    }
 }
 
 /** 这一行的行首图标 —— 停用的键换成**禁用**（`pointer-cancel`），其余保持原样。 */
@@ -240,23 +228,6 @@ private fun keyIcon(
     normal: ImageVector,
     enabled: Boolean,
 ): ImageVector = if (enabled) normal else PageIcons.Cancel
-
-/**
- * 这颗键在列表里那一行的行首图标 —— 「重命名按键」那个输入窗取的就是它。
- *
- *  **弹窗的图标跟着触发它的那一行走**：滑杆、提示文案、变量值那几支已经是这个口径，
- *  改名这一支原先却写死一颗标签图 —— 同一个弹窗在两处长得不一样。
- */
-internal fun SettingsPage.keyRowIcon(key: KeyId): ImageVector {
-    val cfg = configState.config.value
-    val normal =
-        if (key == KeyId.PLUS) {
-            DrawnIcons.MenuSideKey
-        } else {
-            PageIcons.menuKeyNumber(cfg.customKeys.indexOf(key).coerceAtLeast(0))
-        }
-    return keyIcon(normal, cfg.key(key).enabled)
-}
 
 /**
  * 选中 [key] 再进「按键绑定」页。
@@ -300,9 +271,6 @@ internal fun SettingsPage.removePicked(): Boolean {
     val pickedCombos = KeysEditState.pickedCombos
     if (keyIds.isEmpty() && pickedCombos.isEmpty()) {
         //  勾的只有内置侧键（或者什么都没勾）：说清为什么删不掉，别让「点了没反应」看起来像坏了
-        if (KeysEditState.pickedKeys == setOf(KeyId.PLUS.id) && pickedCombos.isEmpty()) {
-            hint(I18n.get(Strings.KEYS_BUILTIN_KEEP), slot = "keys_del")
-        }
         return false
     }
     //  勾中的键连带带走「含有它们」的组合；已经勾上的不重复算（它们本来就在这一趟里）
@@ -329,7 +297,6 @@ internal fun SettingsPage.removePicked(): Boolean {
     //  [CommandsSave.BroadcastFailed] 是「盘上已经是新样子、只是没通知到注入侧」—— 那时按键
     //  确实已经删了，界面不跟着收就会勾着一批不存在的 id。
     if (write(next, "keys_del=$count") == CommandsSave.Failed) return false
-    hint(I18n.format(Strings.KEYS_DELETED, count), slot = "keys_del")
     victims.forEach { KeyWatchState.forget(it.id) }
     if (ComboEditState.editingId in comboIds) ComboEditState.clear()
     return true
@@ -438,14 +405,6 @@ private fun SettingsPage.applyToggle(
             combos = cfg.combos.map { if (it.id in allCombos) it.copy(enabled = enable) else it },
         )
     if (write(next, "keys_toggle=$enable") == CommandsSave.Failed) return false
-    hint(
-        if (!enable && extraCombos.isNotEmpty()) {
-            I18n.format(Strings.KEYS_TOGGLE_OFF_CASCADE, count, extraCombos.size)
-        } else {
-            I18n.format(if (enable) Strings.KEYS_TOGGLE_ON else Strings.KEYS_TOGGLE_OFF, count)
-        },
-        slot = slot,
-    )
     //  **切换成功后退出编辑态**（用户口径，与「删除成功」那一档一致）：这一趟的活干完了，
     //  留着一排勾没有下一步。只在「按键页那颗开关」这条路上退 —— 绑定页 ⋯ 菜单那条
     //  （`HINT_SLOT_BINDING`）本来就不在编辑态里。写失败的那条路上面已经 `return false`。
@@ -479,7 +438,6 @@ internal fun SettingsPage.resolveAsk(accept: Boolean): Boolean {
         return false
     }
     if (memberKeysAsk && !accept) {
-        hint(I18n.get(Strings.KEYS_COMBO_NEEDS_KEYS), slot = slot)
         return false
     }
     return applyToggle(
@@ -504,51 +462,57 @@ internal fun SettingsPage.resolveAsk(accept: Boolean): Boolean {
  */
 @Composable
 internal fun SettingsPage.KeysAskDialog() {
-    val kind = KeysAsk.kind
-    val extraKeyCount = KeysAsk.extraKeys.size
-    val extraComboCount = KeysAsk.extraCombos.size
-    //  标题 / 正文跟着「连带的是键还是组合」走，句子里报的都是**额外会被改动的条数**
-    val disable = kind == KeysAsk.Kind.DISABLE
-    val title =
-        when {
-            kind == null -> ""
-            extraKeyCount > 0 -> I18n.get(Strings.KEYS_ENABLE_KEYS_TITLE)
-            disable -> I18n.get(Strings.KEYS_DISABLE_CASCADE_TITLE)
-            else -> I18n.get(Strings.KEYS_ENABLE_COMBOS_TITLE)
-        }
-    val body =
-        when {
-            kind == null -> ""
-            extraKeyCount > 0 -> I18n.format(Strings.KEYS_ENABLE_KEYS_BODY, extraKeyCount)
-            disable -> I18n.format(Strings.KEYS_DISABLE_CASCADE_BODY, extraComboCount)
-            else -> I18n.format(Strings.KEYS_ENABLE_COMBOS_BODY, extraComboCount)
-        }
-    //  **句子里报个数、下面点名那几项**：只说「有 3 个组合也会停用」，用户读完仍不知道
-    //  该去哪一档上把关联拆掉 —— 连带的那几项才是这一问真正要他确认的东西。
-    val cfg = configState.config.value
-    val extraCombos = cfg.combos.filter { it.id in KeysAsk.extraCombos }
-    val extraKeyNames = KeysAsk.extraKeys.mapNotNull { cfg.keyIdOf(it)?.let(::keyName) }
+    //  整窗内容按快照保持：点按钮后 `KeysAsk.clear()` 会同一帧清掉 `show` 与内容，
+    //  退场动画期间靠这份快照画完（见 [rememberLastShown]）。
+    val shown =
+        rememberLastShown(KeysAsk.kind != null) {
+            val kind = KeysAsk.kind
+            val extraKeyCount = KeysAsk.extraKeys.size
+            val extraComboCount = KeysAsk.extraCombos.size
+            //  标题 / 正文跟着「连带的是键还是组合」走，句子里报的都是额外会被改动的条数
+            val disable = kind == KeysAsk.Kind.DISABLE
+            val cfg = configState.config.value
+            KeysAskShown(
+                disable = disable,
+                title =
+                    when {
+                        extraKeyCount > 0 -> I18n.get("keys_enable_keys_title")
+                        disable -> I18n.get("keys_disable_cascade_title")
+                        else -> I18n.get("keys_enable_combos_title")
+                    },
+                body =
+                    when {
+                        extraKeyCount > 0 -> I18n.format("keys_enable_keys_body", extraKeyCount)
+                        disable -> I18n.format("keys_disable_cascade_body", extraComboCount)
+                        else -> I18n.format("keys_enable_combos_body", extraComboCount)
+                    },
+                //  句子里报个数、下面点名那几项
+                extraCombos = cfg.combos.filter { it.id in KeysAsk.extraCombos },
+                extraKeyNames = KeysAsk.extraKeys.mapNotNull { cfg.keyIdOf(it)?.let(::keyName) },
+                cfg = cfg,
+            )
+        } ?: return
     FrostedDialog(
-        show = kind != null,
-        title = title,
+        show = KeysAsk.kind != null,
+        title = shown.title,
         //  **点蒙层只关窗，不算任何一种回答**（用户口径）：蒙层是「我不想选」，
         //  既不改配置、也不退出编辑态 —— 直接 `clear()` 把这一问丢掉。
         onDismiss = { KeysAsk.clear() },
         footer = {
             DialogButtonRow(
                 negative =
-                    if (disable) {
-                        I18n.get(Strings.DIALOG_CANCEL)
+                    if (shown.disable) {
+                        I18n.get("dialog_cancel")
                     } else {
-                        I18n.get(Strings.KEYS_NOT_ENABLE)
+                        I18n.get("keys_not_enable")
                     },
                 positiveStyle =
                     DialogPositiveStyle(
                         label =
-                            if (disable) {
-                                I18n.get(Strings.KEYS_DISABLE)
+                            if (shown.disable) {
+                                I18n.get("keys_disable")
                             } else {
-                                I18n.get(Strings.KEYS_ENABLE)
+                                I18n.get("keys_enable")
                             },
                     ),
                 onNegative = { resolveAsk(accept = false) },
@@ -560,24 +524,24 @@ internal fun SettingsPage.KeysAskDialog() {
         //  手写一个裸 `Text` 时正文一长就把两颗按钮顶出可见区，且内缩得自己补一遍。
         DialogBody {
             EmphasisText(
-                text = body,
-                textAlign = if (isShortDialogBody(body)) TextAlign.Center else TextAlign.Start,
+                text = shown.body,
+                textAlign = if (isShortDialogBody(shown.body)) TextAlign.Center else TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
             )
             //  连带的那几项：组合在前（连带停 / 一起开的都是组合），一颗键一行那一档才用键名
-            val textStyle = COUITheme.textStyles.body2
-            val textColor = COUITheme.colorScheme.onBackgroundVariant
-            if (extraKeyNames.isNotEmpty()) {
+            val textStyle = COUITheme.textStyles.bodyM
+            val textColor = COUITheme.colorScheme.labelSecondary
+            if (shown.extraKeyNames.isNotEmpty()) {
                 KeyNameLines(
-                    names = extraKeyNames,
+                    names = shown.extraKeyNames,
                     style = textStyle,
                     color = textColor,
                     modifier = Modifier.padding(top = ASK_LIST_GAP),
                 )
-            } else if (extraCombos.isNotEmpty()) {
+            } else if (shown.extraCombos.isNotEmpty()) {
                 ComboNameLines(
-                    cfg = cfg,
-                    combos = extraCombos,
+                    cfg = shown.cfg,
+                    combos = shown.extraCombos,
                     style = textStyle,
                     color = textColor,
                     modifier = Modifier.padding(top = ASK_LIST_GAP),
@@ -589,3 +553,13 @@ internal fun SettingsPage.KeysAskDialog() {
 
 /** 那一问里「句子」与「连带项清单」之间那一档 —— 与拦截窗正文的分段同一个量。 */
 private val ASK_LIST_GAP = 6.dp
+
+/** 连带确认窗的退场内容快照（见 [rememberLastShown]）。 */
+private data class KeysAskShown(
+    val disable: Boolean,
+    val title: String,
+    val body: String,
+    val extraCombos: List<ComboKey>,
+    val extraKeyNames: List<String>,
+    val cfg: Config,
+)

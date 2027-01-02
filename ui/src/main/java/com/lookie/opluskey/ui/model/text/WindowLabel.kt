@@ -1,6 +1,5 @@
 package com.lookie.opluskey.ui.model.text
 
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.ComboKey
 
 // 窗口那两行**开关标题**的前缀，以及「这一档该用哪个前缀」的判据。
@@ -33,10 +32,10 @@ internal enum class WindowLabel {
 /** 「固定窗口起点」那两行在这一档下叫什么 —— 卡片标题与回执文案共用这一支。 */
 internal fun WindowLabel.fixedWindowStartTitle(): String =
     when (this) {
-        WindowLabel.PLAIN -> Strings.COMBO_FIXED_WINDOW_START_TITLE
-        WindowLabel.MULTI -> Strings.COMBO_MULTI_FIXED_WINDOW_TITLE
-        WindowLabel.INTERVAL -> Strings.COMBO_INTERVAL_FIXED_WINDOW_TITLE
-        WindowLabel.INTERVAL_MULTI -> Strings.COMBO_INTERVAL_MULTI_FIXED_WINDOW_TITLE
+        WindowLabel.PLAIN -> "combo_fixed_window_start_title"
+        WindowLabel.MULTI -> "combo_multi_fixed_window_title"
+        WindowLabel.INTERVAL -> "combo_interval_fixed_window_title"
+        WindowLabel.INTERVAL_MULTI -> "combo_interval_multi_fixed_window_title"
     }
 
 /**

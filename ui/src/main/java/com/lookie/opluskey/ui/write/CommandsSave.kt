@@ -1,12 +1,9 @@
 package com.lookie.opluskey.ui.write
 
 import com.lookie.opluskey.core.config.CommandLibrary
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.wire.primeLocalTag
 import kotlinx.coroutines.Dispatchers
@@ -61,12 +58,10 @@ private fun SettingsPage.commandsToSave(
 ): List<Command>? {
     if (configState.readOnly) {
         XLog.w("配置处在只读态（这次没读成功），拒绝写命令库：$what")
-        hint(I18n.get(Strings.TOAST_CONFIG_READ_FAILED))
         return null
     }
     if (configState.commandsReadOnly) {
         XLog.w("命令库处在只读态（这次没读成功），拒绝写回：$what")
-        hint(I18n.get(Strings.TOAST_COMMANDS_READ_FAILED))
         return null
     }
     val unique = dedupeByName(next)
@@ -78,7 +73,6 @@ private fun SettingsPage.commandsToSave(
     //  导入配置 / 手改文件也走这条唯一出口。判据本体在 `Command.overLimit`（导入那一刻也问同一句）。
     if (Command.overLimit(unique) != null) {
         XLog.w("命令库到上限（每类 ${Command.MAX_COMMANDS} 条），拒绝写回：$what")
-        hint(I18n.format(Strings.COMMAND_LIMIT, Command.MAX_COMMANDS))
         return null
     }
     return unique
@@ -112,7 +106,6 @@ private fun SettingsPage.applySavedCommands(
 ): CommandsSave {
     if (!saved) {
         XLog.w("命令库写入失败（界面状态与文件都没变）：$what")
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return CommandsSave.Failed
     }
     configState.commands.value = unique

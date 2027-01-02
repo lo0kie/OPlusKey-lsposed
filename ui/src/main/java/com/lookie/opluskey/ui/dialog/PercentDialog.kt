@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.present.ClockCatalog
 import com.lookie.opluskey.core.present.actionDetail
@@ -43,7 +42,7 @@ private const val MAX_PERCENT = 100
 /**
  * 弹窗里那根滑杆的「点轨道跳值」几何：手势节点就是滑杆本身，
  *
- *  所以两端都不让位（行里那份要让开行内边距与行首图标，见 `SLIDER_ROW_TAP_TRACK`），
+ *  所以两端都不让位（这跟滑杆行现在也只在弹窗里出现无关，弹窗里的手势节点本来就只有滑杆那么高），
  *  带子高度取整块节点 —— 节点本来就只有滑杆那么高。
  */
 private val DIALOG_TAP_TRACK =
@@ -176,7 +175,7 @@ private fun SettingsPage.NumberSliderBody(
         Text(
             text = label,
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            style = COUITheme.textStyles.headline1,
+            style = COUITheme.textStyles.headlineXS,
             fontWeight = FontWeight.Medium,
             color = COUITheme.colorScheme.primary,
             textAlign = TextAlign.Center,
@@ -244,7 +243,7 @@ internal fun SettingsPage.BrightnessDialog(
         show = show,
         prompt =
             NumberPrompt(
-                title = I18n.get(Strings.CATALOG_BRIGHTNESS),
+                title = I18n.get("catalog_brightness"),
                 min = if (mode == Action.Brightness.Mode.FIX) 0 else PERCENT_STEP,
                 labelOf = { actionDetail(Action.Brightness(mode, it)).orEmpty() },
             ),
@@ -290,9 +289,9 @@ internal fun SettingsPage.VolumeDialog(
             NumberPrompt(
                 title =
                     if (ringer) {
-                        I18n.get(Strings.CATALOG_RINGER_VOLUME)
+                        I18n.get("catalog_ringer_volume")
                     } else {
-                        I18n.get(Strings.CATALOG_VOLUME)
+                        I18n.get("catalog_volume")
                     },
                 min = if (mode == Action.Volume.Mode.FIX) 0 else PERCENT_STEP,
                 labelOf = { percent ->
@@ -346,7 +345,7 @@ internal fun SettingsPage.TimerDialog(
         show = show,
         prompt =
             NumberPrompt(
-                title = I18n.get(Strings.CATALOG_CLOCK),
+                title = I18n.get("catalog_clock"),
                 min = TIMER_STEP_SECONDS,
                 max = TIMER_SLIDER_MAX_SECONDS,
                 step = TIMER_STEP_SECONDS,

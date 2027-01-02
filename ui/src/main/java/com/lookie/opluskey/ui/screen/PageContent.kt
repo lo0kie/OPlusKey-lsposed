@@ -14,7 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,31 +30,26 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.lookie.opluskey.core.ProcClock
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.ui.PageDebugChannel
+import com.lookie.opluskey.ui.RootShellKey
+import com.lookie.opluskey.ui.RootTab
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.onDebugCommand
-import com.lookie.opluskey.ui.feedback.HintText
-import com.lookie.opluskey.ui.feedback.LocalDisabledHint
 import com.lookie.opluskey.ui.feedback.LocalTick
-import com.lookie.opluskey.ui.feedback.hint
-import com.lookie.opluskey.ui.feedback.hintReason
 import com.lookie.opluskey.ui.feedback.tickNow
+import com.lookie.opluskey.ui.kit.dismissSwipeOnOutside
 import com.lookie.opluskey.ui.model.icon.IconTint
 import com.lookie.opluskey.ui.model.icon.PrewarmActionIcons
 import com.lookie.opluskey.ui.model.theme.AppTheme
-import com.lookie.opluskey.ui.model.theme.PAGE_COVER_DIM
 import com.lookie.opluskey.ui.model.theme.PAGE_TRANSITION
 import com.lookie.opluskey.ui.model.theme.PagePalette
 import com.lookie.opluskey.ui.model.theme.colorsOf
-import com.lookie.opluskey.ui.row.LocalReduceRowIcons
-import com.lookie.opluskey.ui.row.LocalSwitchPositions
 import com.lookie.opluskey.ui.screen.binding.bindingTargetsOf
 import com.lookie.opluskey.ui.screen.command.COMMAND_LIST_PAGE
+import com.lookie.opluskey.ui.screen.command.commandFormPage
 import com.lookie.opluskey.ui.screen.command.draftCommand
 import com.lookie.opluskey.ui.screen.command.sceneGesturePage
 import com.lookie.opluskey.ui.screen.home.HomeLinkSelfCheck
@@ -66,15 +61,19 @@ import com.lookie.opluskey.ui.state.page.UiState
 import com.lookie.opluskey.ui.style.LocalAppTheme
 import com.lookie.opluskey.ui.style.LocalIconTint
 import com.lookie.opluskey.ui.style.LocalMonetColors
+import com.lookie.opluskey.ui.style.LocalReduceRowIcons
+import com.lookie.opluskey.ui.style.MaterialBackdropProviderScope
+import com.lookie.opluskey.ui.style.MaterialBlurProviderScope
 import com.lookie.opluskey.ui.style.SyncToHost
-import com.lookie.opluskey.ui.style.appTextStyles
-import com.lookie.opluskey.ui.wire.disabledClickReason
 import com.lookie.opluskey.ui.wire.registerLocalReceiver
-import io.github.suqi8.coui.kmp.basic.LocalDisabledClick
 import io.github.suqi8.coui.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
+import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
+import io.github.suqi8.coui.kmp.nav.core.NavCornerClipMode
 import io.github.suqi8.coui.kmp.nav.core.NavDisplay
 import io.github.suqi8.coui.kmp.nav.core.NavDisplayEffects
 import io.github.suqi8.coui.kmp.nav.core.NavEntryBuilder
+import io.github.suqi8.coui.kmp.overlay.OverlayLoadingDialog
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import kotlinx.coroutines.delay
@@ -131,105 +130,91 @@ internal fun SettingsPage.PageContent() {
             //  下面那层 `CompositionLocalProvider` 就得把整棵页面树重画一遍。
             if (factor == 1f) hostDensity else Density(hostDensity.density * factor, hostDensity.fontScale)
         }
-    //  提示条那一层（`popupHost`）是 **SubcomposeLayout 另起的子组合**，读不到页面级的窗口 inset
-    //  （同一个坑见 `LocalHeaderBoxHeight` 那条注释：在那里 `error()` 过一次）。在 `popupHost`
-    //  里面调 `statusBarsPadding()` 拿到的是 **0**，提示条于是画到 y=0 —— 真机视频里它盖住了
-    //  系统状态栏的时间与电量。所以在这一层（页面级、Scaffold 之外）读好，按 Dp 传下去。
-    //
-    //  **必须用 `pageDensity` 换算**：这个 Dp 是在 `LocalDensity provides pageDensity` 那一层里
-    //  被消费的（提示条自己那层）。用宿主密度算、再在页面密度下转回像素，开了「界面缩放」之后
-    //  就差一个倍率。
-    val statusBarTop = with(pageDensity) { WindowInsets.statusBars.getTop(this).toDp() }
     val iconTint = rememberIconTint(global.iconTintSeed, night)
+    //  提示条那一层是 SubcomposeLayout 另起的子组合，读不到页面级的窗口 inset；在这里按页密度量好传下去。
+    val statusBarTop = with(pageDensity) { WindowInsets.statusBars.getTop(this).toDp() }
     COUITheme(
         colors = colorsOf(night, palette, monet, LocalContext.current),
-        //  **折行规则一处声明、全页生效**（见 `appTextStyles`）：这一份 `TextStyles` 就是
-        //  COUI 的「默认文本样式」—— 不传 `style` 的 `Text` 拿它的 `main`，显式传
-        //  `COUITheme.textStyles.xxx` 的也拿它的另一格，库里二十多个组件同源。
-        //  Material 那套 `LocalTextStyle` 在这里没有对应物：COUI 的 `Text` 默认参数读的是
-        //  `COUITheme.textStyles.main`，而那条 `LocalTextStyles` 是 `internal`，外面 provide 不了。
-        textStyles = appTextStyles(),
     ) {
         CompositionLocalProvider(
             LocalDensity provides pageDensity,
-            //  浮层（菜单 / 确认弹窗）自己定底色，不吃 `COUITheme.surface`：它们要知道这一页
-            //  处在哪一档，Monet 那一档才跟着系统取色（见 `LocalAppTheme` / `LocalMonetColors`
-            //  与 `popupSurfaceColor`）
+            //  主题与 Monet 配色继续下传给页面内容；弹层底色 / 模糊由 COUI 材质按当前深浅处理。
             LocalAppTheme provides theme,
             LocalMonetColors provides monet,
             LocalNavigationEventDispatcherOwner provides navOwner,
-            //  禁用态那几格点一下要说明原因（见 `ui/feedback/DisabledHint.kt`）：
-            //  提示怎么弹、以及「整页现在为什么改不了」，都从页面这一层传下去 ——
-            //  控件层不带 `SettingsPage` 接收者，拿不到这两样。
-            //  原因取**点击那一刻**的结论，不是组合期快照：禁用期间链路可能刚好恢复。
-            //  `remember` 住：与下面那条 `LocalDisabledClick` 同一个理由 ——
-            //  `hint` 在**调用那一刻**才读，每次重组换一个新实例会让所有读它的控件白白重组一遍。
-            //  卡片行的「这一行为什么不能点」—— **与整页那条同一个槽位**：
-            //  行级说法与本页原因共用一个位，连点几行只会改同一条提示里的字，不叠条。
-            //  落哪一位由那句话自己定（「还在检查」要落回检查那一位），见 `hintReason`。
-            LocalDisabledHint provides
-                remember {
-                    { t: HintText -> hintReason(t) }
-                },
             //  能点的行默认振一下（见 `LocalTick`）：控件层拿不到页面实例，走这一条下来。
             //  `remember` 住同一个理由：每次重组换新实例会让读它的控件白白重组。
             LocalTick provides remember { { tickNow() } },
             //  图标配色（见上面那段）：关着时是恒 `null` 的一支
             LocalIconTint provides iconTint,
-            //  「减少界面图标」：卡片行行首那颗字形画不画，由这一层递给每一行
-            //  （应用图标那种自己画的与网格不受影响，见 `LocalReduceRowIcons`）
+            //  「减少界面图标」：纯显示项，拨完整页当场重画
             LocalReduceRowIcons provides global.reduceIcons,
-            //  开关「上一次落定的位置」：页面级一份，供开关行在被重建时复位（见 `LocalSwitchPositions`）
-            LocalSwitchPositions provides remember { mutableMapOf<String, Boolean>() },
-            //  禁用态被点一下要说的话：库里所有可点控件（`BasicComponent` / `IconButton` /
-            //  可交互 `Card` / 菜单行）在 `enabled = false` 时把这一下点击交给它
-            //  —— 见 `patches/coui/0008-disabled-click-explains.patch`。
-            //  `remember` 住这个 lambda：`hint` / `disabledClickReason()` 都在**调用那一刻**才读，
-            //  每次重组换一个新实例会让所有读它的控件白白重组一遍。
-            //  落位同样交给 `hintReason`：连点几下是这一条在改字，不叠一串
-            LocalDisabledClick provides
-                remember {
-                    {
-                        hintReason(disabledClickReason())
-                    }
-                },
         ) {
-            Scaffold(
-                containerColor = COUITheme.colorScheme.surface,
-                //  整页**边到边**，insets 一概不加：状态栏那一条由页面自己画
-                // （顶栏 107dp 含状态栏 inset，底色铺到 y=0），所以顶栏的模糊、
-                // 浮层的 dim 都自然作用到它 —— 之前那条盖着 hook 侧的
-                // 实心遮罩，模糊 / dim 都到不了，只能一个个单独处理（已删）。
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                //  提示条（常驻结论 + 操作回执）挂**浮层槽**、排在弹窗宿主**之后**：
-                //   · 内容之上、不随滚动 —— 挂进页内就得跟着列表滚，而各页都是滚动容器；
-                //   · 位置在**页面最顶部**（状态栏之下）：贴着底边时它会压在弹窗那一排按钮上
-                //     （弹窗是居中/偏下的，二者必然重叠）。挪到顶部之后两者不再抢地方，
-                //     而「弹窗开着时的提示」（「这颗键不能添加」）照样看得见。
-                //     **只让状态栏这一条**，不要让顶栏 —— 提示条本来就浮在顶栏那一行，
-                //     让了顶栏会看着「离顶部很远」（真机反馈）。
-                //   · 状态栏那条 inset **不在这里加**：它加在这一层的话，提示条入场那层 alpha
-                //     的上边界就是状态栏下沿，而阴影往上要溢出 22dp ⇒ 那 150ms 里阴影上沿被切平
-                //     （真机反馈「提示条顶部阴影在入场出场时被裁切」）。让给提示条自己加
-                //     （见 `PageSnackbar.HintSlot`）：画布从**屏幕顶**开始，胶囊位置不变。
-                popupHost = {
-                    COUIPopupHost()
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        PageSnackbars(statusBarTop)
+            val snackbarBackdrop =
+                rememberLayerBackdrop(backgroundColor = COUITheme.colorScheme.backgroundWithCard)
+            Box(Modifier.fillMaxSize().dismissSwipeOnOutside(chrome.swipe)) {
+                Scaffold(
+                    containerColor = COUITheme.colorScheme.backgroundWithCard,
+                    //  整页**边到边**，insets 一概不加：状态栏那一条由页面自己画
+                    // （顶栏 107dp 含状态栏 inset，底色铺到 y=0），所以顶栏的模糊、
+                    // 浮层的 dim 都自然作用到它 —— 之前那条盖着 hook 侧的
+                    // 实心遮罩，模糊 / dim 都到不了，只能一个个单独处理（已删）。
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    //  提示条挂**浮层槽**、排在弹窗宿主**之后**：
+                    //   · 内容之上、不随滚动 —— 挂进页内就得跟着列表滚，而各页都是滚动容器；
+                    //   · 位置与叠放由页面提示队列统一管理，胶囊的模糊与跑马灯使用 COUI 实现。
+                    //   · 排在 `COUIPopupHost` 之后，弹窗开着时的提示照样看得见。
+                    popupHost = {
+                        COUIPopupHost()
+                        //  全屏 loading（导出日志跨进程收集 / 手动检查更新）—— 走 COUI 的 OverlayLoadingDialog，
+                        //  接页面级浮窗账（系统返回先收这一层、关页一并收掉）。
+                        //  材质 provider 只包这一处，不包根 Scaffold：后者会让 COUI 判定 popupHost 在
+                        //  取样层内，把所有菜单的模糊一并关掉（见 Scaffold.hostInsideBackdrop）。
+                        val loadingText =
+                            when {
+                                updateCheckLoading -> I18n.get("update_checking")
+                                logExportLoading -> I18n.get("toast_log_collecting")
+                                else -> null
+                            }
+                        val loading = loadingText != null
+                        OverlayCloser(show = loading) {
+                            logExportLoading = false
+                            updateCheckLoading = false
+                        }
+                        MaterialBlurProviderScope(chrome.pageBackdrop) {
+                            OverlayLoadingDialog(
+                                show = loading,
+                                text = loadingText,
+                                onDismissRequest = {
+                                    logExportLoading = false
+                                    updateCheckLoading = false
+                                },
+                            )
+                        }
+                        //  提示条叠在顶栏上，取样层必须包含整页（含顶栏）；pageBackdrop 只录页内容。
+                        MaterialBackdropProviderScope(snackbarBackdrop) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                PageSnackbars(statusBarTop)
+                            }
+                        }
+                    },
+                ) { padding ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            //  裁掉转场出画的部分：push/pop 时旧页滑出、新页滑入，
+                            .clipToBounds(),
+                    ) {
+                        //  分页器一次建好、打成一个包往下传（见 [rememberPagePagers]）
+                        val pagers = rememberPagePagers()
+                        MaterialBlurProviderScope(chrome.pageBackdrop) {
+                            PageEffects(navOwner, pagers)
+                        }
+                        Box(Modifier.fillMaxSize().layerBackdrop(snackbarBackdrop)) {
+                            PageBackStack(pagers)
+                        }
                     }
-                },
-            ) { padding ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        //  裁掉转场出画的部分：push/pop 时旧页滑出、新页滑入，
-                        .clipToBounds(),
-                ) {
-                    //  分页器一次建好、打成一个包往下传（见 [rememberPagePagers]）
-                    val pagers = rememberPagePagers()
-                    PageEffects(navOwner, pagers)
-                    PageBackStack(pagers)
                 }
             }
         }
@@ -254,24 +239,24 @@ private fun SettingsPage.PageEffects(
     // 浮窗渲染在根 Scaffold 的 `popupHost` 里、不跟着页面转场走
     // （见 [closeOverlays]），不收的话它会**钉在屏幕上**：页面滑走了它还在，
     // 要等那一页出栈才跟着消失。
-    LaunchedEffect(navStack.lastOrNull()) { closeOverlays("换页 → ${navStack.lastOrNull()}") }
-    //  磨砂取样源跟着**栈顶页**走（理由见 [pageHazeState]）：往回退（pop）时下面
+    LaunchedEffect(screen) { closeOverlays("换页 → $screen") }
+    //  模糊取样源跟着**栈顶页**走（理由见 [pageBackdrop]）：往回退（pop）时下面
     //  那一页不会重新组合，只有这个 effect 能把取样源摆回去。
     //
-    //  但它**单独用不够**：新页的 entry 可能比它晚一帧才组合，那一刻 [hazeStatesByPage]
-    //  里还没有那一页 ⇒ 取样源被摆成 null，紧接着打开的浮层菜单就没有磨砂
+    //  但它**单独用不够**：新页的 entry 可能比它晚一帧才组合，那一刻 [backdropsByPage]
+    //  里还没有那一页 ⇒ 取样源被摆成 null，紧接着打开的提示条 / 根级浮窗就没有模糊
     // （真机反馈「所有带菜单的页首次进入、开菜单都没糊」，日志里那一行是
-    //  「浮层磨砂跳过：页面取样层未就绪」）。所以各页组合时还各自兜一次底，
+    //  「浮层模糊跳过：页面取样层未就绪」）。所以各页组合时还各自兜一次底，
     //  见 [PageEntry] 里那个 `LaunchedEffect(s)`。
-    LaunchedEffect(navStack.lastOrNull()) {
-        val top = navStack.lastOrNull() as? Screen
-        val picked = top?.let { chrome.hazeStatesByPage[it] }
+    LaunchedEffect(screen) {
+        val top = screen
+        val picked = chrome.backdropsByPage[top]
         if (picked != null) {
-            chrome.pageHazeState = picked
+            chrome.pageBackdrop = picked
         } else {
             // 正常路径不会走到（那一页组合时自己会兜一次底，见 [PageEntry]）。
-            // 真走到这里说明取样源还是空的 —— 接着开的浮层不会有磨砂，留一行凭据。
-            XLog.w("磨砂取样源查不到：${top?.name ?: "无"} 那一页还没登记取样状态")
+            // 真走到这里说明取样源还是空的 —— 接着开的浮层不会有模糊，留一行凭据。
+            XLog.w("模糊取样源查不到：${top.name} 那一页还没登记取样状态")
         }
     }
     DebugChannelBridge()
@@ -307,15 +292,13 @@ private fun SettingsPage.PageEffects(
     //  给「关掉整个设置页」那一下做跟手动画。首帧也会跑一次（重同步，无害）。
     //  注意：浮层那个计数是在 `DisposableEffect` 里加减的、与这里差一帧，所以「刚开 /
     //  刚关浮层那一瞬」的注册时机晚一帧 —— 手速到不了那一帧，不必额外对账。
-    LaunchedEffect(navStack.size, overlays.openCount.intValue) {
+    val interceptBack = needsBackInterception()
+    LaunchedEffect(interceptBack) {
         hooks.onBackInterceptionChanged?.invoke()
     }
     DebugGestureSwitch(pagers.gestures)
     PushResetsPagers(pagers)
-    //  提示条那条**页面级**副作用（一次性提醒）—— 提示条全局只有这一叠，
-    //  所以弹它的人也只能在页面级这一处（实现见 `PageSnackbar.kt`，那里是提示条的家）。
-    //  常驻结论那条已经删掉：见 `HintQueue` 的类注释。
-    //  链路自检也在页面级：它要把 `injectChecked` 置 true，而那一位正是一堆判据的门
+    //  链路自检在页面级：它要把 `injectChecked` 置 true，而那一位正是一堆判据的门
     //  （「系统侧还是旧版」「页面还在检查」都等它）。挂在首页时一离开那一页就被取消 ——
     //  于是「留在首页才看得到提示」，与本意（一趟进程只说一次）相反。
     HomeLinkSelfCheck()
@@ -323,8 +306,6 @@ private fun SettingsPage.PageEffects(
     //  而且同样只在**有结论**时才出声（见 `UpdateState`）。
     UpdateSelfCheck()
     UpdateDialog()
-    PageNoticeHint()
-    PageCheckingHint()
 }
 
 /**
@@ -368,16 +349,12 @@ private fun SettingsPage.LinkCheckBridge() {
         //  **注册失败要说出来**：这一条收的是「模块活没活」的两条回音，收不到就一直显示
         //  「模块未生效」、整页控件全灰 —— 而用户唯一的自救动作是重开这一页（不再是点某颗键）。
         //  以前返回值没人看，页面上只多一行日志，读起来像模块坏了。
-        val registered =
-            context.registerLocalReceiver(
-                "链路自检（链路会一直显示未就绪）",
-                receiver,
-                ModuleWire.ACTION_HOST_SERVICE_UP,
-                ModuleWire.ACTION_INJECT_READY,
-            )
-        if (!registered) {
-            hint(I18n.get(Strings.HOME_LINK_CHECK_FAILED))
-        }
+        context.registerLocalReceiver(
+            "链路自检（链路会一直显示未就绪）",
+            receiver,
+            ModuleWire.ACTION_HOST_SERVICE_UP,
+            ModuleWire.ACTION_INJECT_READY,
+        )
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 }
@@ -481,12 +458,20 @@ private fun SettingsPage.DebugGestureSwitch(pagerState: PagerState) {
  */
 @Composable
 private fun SettingsPage.PushResetsPagers(pagers: PagePagers) {
-    var previousDepth by remember { mutableIntStateOf(navStack.size) }
-    LaunchedEffect(navStack.size) {
-        val depth = navStack.size
-        val pushed = depth > previousDepth
-        previousDepth = depth
-        if (!pushed) return@LaunchedEffect
+    var previous by remember { mutableStateOf<Triple<Int, Screen, RootTab>?>(null) }
+    LaunchedEffect(navStack.size, screen) {
+        val now = Triple(navStack.size, screen, rootTabState)
+        val old = previous
+        previous = now
+        //  压栈是深度变大; 底栏切根页是深度不变、栈顶换人; 从子页跳到另一个根页
+        //  深度反而变小、但栈底换了 —— 三者都算「刚进这一页」。
+        //  只有同一根页下的出栈(深度变小、栈底没变)才保留原分页位置。
+        val entered =
+            old == null ||
+                now.third != old.third ||
+                now.first > old.first ||
+                (now.first == old.first && now.second != old.second)
+        if (!entered) return@LaunchedEffect
         when (screen) {
             Screen.BINDING -> {
                 pagers.gestures.scrollToPage(0)
@@ -509,7 +494,7 @@ private fun SettingsPage.PushResetsPagers(pagers: PagePagers) {
                     if (commandDraft.consumeOpenListPage()) {
                         COMMAND_LIST_PAGE
                     } else {
-                        CommandKind.FORM_TABS.indexOf(commandDraft.draft.kind).coerceAtLeast(0)
+                        commandFormPage(commandDraft.draft.kind)
                     }
                 pagers.commands.scrollToPage(page)
             }
@@ -522,9 +507,8 @@ private fun SettingsPage.PushResetsPagers(pagers: PagePagers) {
 }
 
 /**
- * 页面栈。一页一个 entry，但 `entry` 只注册一次：库按 key 的**运行时类**取注册
- * （`entry<T>` 就是拿 `T::class` 建的索引），而 `Screen` 是个枚举 —— 六页的运行时类是同一个，
- * 所以注册一次就够，页与页的区别全在 [PageEntry] 里那个 `when`。
+ * 页面栈。栈底固定是 [RootShellKey]（四个一级页共用的根壳 + 持久底栏），
+ * 二级页按 [Screen] 压在它上面；两类 key 各注册一次，库按 key 的**运行时类**取注册。
  */
 @Composable
 private fun SettingsPage.PageBackStack(pagers: PagePagers) {
@@ -538,6 +522,9 @@ private fun SettingsPage.PageBackStack(pagers: PagePagers) {
     val routes: NavEntryBuilder.() -> Unit =
         remember(pagers) {
             {
+                entry<RootShellKey> {
+                    RootShell(pagers)
+                }
                 entry<Screen> { s ->
                     PageEntry(s, pagers)
                 }
@@ -549,13 +536,16 @@ private fun SettingsPage.PageBackStack(pagers: PagePagers) {
         // 只在 dispatcher 真收到事件时兜底 —— 语义与 [goBack] 一致。
         onBack = { goBack() },
         transition = PAGE_TRANSITION,
-        //  圆角裁剪关掉（整幅平移，没有卡片式缩放，不必跟着屏幕圆角切角）；
-        // 压暗用库的通用开关 [NavDisplayEffects.dimAmount]：栈顶之下那一页
-        // 垫一层黑，静止恒定压着、转场随进度渐变（见 [PAGE_COVER_DIM]）。
+        //  圆角裁剪与转场屏蔽输入全开；压暗不传，沿用 COUI 默认的 0.5f。
+        //  返回方向会跟随滑动边缘翻转，`Leading` 只按布局方向固定切左侧圆角，右缘返回时会切在屏外；
+        //  用 `All` 让两侧都切：滑动页总有一侧在屏外，实际露出来的仍是正确那一侧的圆角。
         effects =
             NavDisplayEffects(
-                enableCornerClip = false,
-                dimAmount = PAGE_COVER_DIM,
+                enableCornerClip = true,
+                cornerClipMode = NavCornerClipMode.All,
+                //  转场中途两页都处于半动画状态：底栏现在挂在根页里, 根页被推走的途中仍露在左侧;
+                //  不拦住输入的话, 点到露出那一截会切根页并把正在进行的 push / pop 转场截断。
+                blockInputDuringTransition = true,
             ),
         modifier = Modifier.fillMaxSize(),
         content = routes,

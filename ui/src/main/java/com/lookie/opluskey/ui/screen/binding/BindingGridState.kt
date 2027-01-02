@@ -15,19 +15,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.present.ActionCatalog
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageCornerFab
-import com.lookie.opluskey.ui.chrome.PageCornerFabStack
 import com.lookie.opluskey.ui.chrome.PageFabButton
 import com.lookie.opluskey.ui.chrome.PageFabIcon
 import com.lookie.opluskey.ui.feedback.tickNow
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.COLUMNS
-import com.lookie.opluskey.ui.screen.openVarOpsForTarget
 import com.lookie.opluskey.ui.wire.linkReady
 import com.lookie.opluskey.ui.write.BindingTarget
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
@@ -63,9 +59,6 @@ internal class BindingGridState(
      */
     initialFocus: Int,
 ) {
-    /** 这一张网格是哪一档手势 —— 折叠清单 / 入口格菜单都按它判（见 [BindingTarget.gesture]）。 */
-    val g: GestureTrigger get() = target.gesture
-
     /** 焦点格总数 —— 与 [specs] 下标一一对应（见 `BindingList` 里「扁平焦点索引的账」）。 */
     val totalCount: Int get() = specs.size
 
@@ -284,8 +277,8 @@ internal fun BindingGridState.focusOn(token: String) {
 /**
  * 点一下某一格 —— **点击与确认键共用这一个入口**。
  *
- *  注意：入口格必须在这里分派（「打开应用」进挑选页、其余入口格弹菜单、变量那格开底部抽屉），
- *  **不能交给 [bindingSelect]**：`app:` / `vars:` / `nav:` / `key:` / `panel:` / `zoom:` 这些都是
+ *  注意：入口格必须在这里分派（「打开应用」进挑选页、其余入口格弹菜单），
+ *  **不能交给 [bindingSelect]**：`app:` / `nav:` / `key:` / `panel:` / `zoom:` 这些都是
  *  **标记** token，`Action.parse` 认不出 —— `nav:` / `key:` / `zoom:` 落 `else -> Shell(...)`、
  *  `app:` 落 `App("")`、`panel:` 落 `Panel("")`，交过去就是把垃圾写进配置再广播出去。
  *
@@ -298,21 +291,9 @@ internal fun SettingsPage.bindingActivate(
     enabled: Boolean,
 ) {
     // 「这一格点下去干什么」只有清单一个答案（`clickKind`），这里只按它分派：
-    //  · 变量格 → 去「变量操作」页；
     //  · 其余有下一层的（弹菜单 / 状态弹窗）→ 先开那一层，选中了才改绑；
     //  · 直接落盘的那些格 → 当场绑上。
-    //  以前这里单独判一次 `VARS_TILE`，与清单里那份判据事实上是同一句话写了两遍。
     when (ActionCatalog.clickKind(spec)) {
-        ActionCatalog.ClickKind.PAGE_VARS -> {
-            // 自定义变量：当场挑一颗变量、再挑对它做哪一步，落成 `setvar:` 写进配置。
-            //  它不进 [ActionCatalog.modeMenu]（变量是运行时收集的，静态表里列不出来）。
-            if (enabled) {
-                tickNow()
-                openVarOpsForTarget(st.target)
-            }
-            return
-        }
-
         ActionCatalog.ClickKind.DIRECT -> {
             bindingSelect(st, spec, enabled)
             return
@@ -439,30 +420,6 @@ private enum class KeyIntent(
 }
 
 /**
- * 进「自定义命令」页的浮动操作按钮 —— 「按键绑定」与「组合键」两页**共用这一颗**。
- *
- *  **不跟整页的禁用态一起灰掉**（用户口径）：这一颗进的是「自定义命令」页 —— 那一页管的是
- *  命令库，不挂在某颗键的绑定上，主开关关着、或停在收集来的键上时它照样有意义。
- *  灰着却还留着（或灰着又拦点击）比直接放着更难解释。
- *
- *  **「场景动作」页不用这一颗**：那一页改的是草稿，右下角摆的是「确认」（见 [BoundConfirmFab]）。
- */
-@Composable
-internal fun BoxScope.BindingFab(
-    visible: Boolean,
-    onClick: () -> Unit,
-) {
-    PageCornerFabStack(visible = visible) {
-        PageFabButton(onClick = onClick) {
-            PageFabIcon(
-                PageIcons.CommandAdd,
-                contentDescription = I18n.get(Strings.COMMAND_SAVED_COMMANDS),
-            )
-        }
-    }
-}
-
-/**
  * 把改动落盘的「确认」—— 只给**写着草稿**的那一页（「场景动作」）用。
  *
  *  与「按键绑定」「组合键」那两页刚好相反：那两页点一格子就当场写配置，而这一页改的是
@@ -482,36 +439,9 @@ internal fun BoxScope.BoundConfirmFab(
         PageFabButton(onClick = onClick) {
             PageFabIcon(
                 PageIcons.Confirm,
-                contentDescription = I18n.get(Strings.DIALOG_CONFIRM),
+                contentDescription = I18n.get("dialog_confirm"),
             )
         }
-    }
-}
-
-/**
- * 这一页右下角那颗 —— 「场景动作」页是「确认」，另外两页是「进自定义命令」。
- *
- * ## 场景动作页那颗
- *
- *  这一页改的是上一页那份整表草稿（见 `BindingTarget.Scene`），点一格子不落盘 ——
- *  落盘只有这一颗，**落完就退回那张表**（用户口径「确认并退出」）。
- *  显隐不跟滚动走、也不跟整份草稿的 `dirty` 走，只跟「**这一块**改没改」走
- *  （判据由调用点按 `sceneBindingDirty` 算好递进来，与返回拦截同一把尺子）。
- *
- *  两页的差别只是「哪一颗 + 显隐判据是谁」，所以收成一个参数表，调用点只剩一行。
- */
-@Composable
-internal fun BoxScope.BindingPageFab(
-    scenePage: Boolean,
-    sceneDirty: Boolean,
-    scrollVisible: Boolean,
-    onCommands: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    if (scenePage) {
-        BoundConfirmFab(visible = sceneDirty, onClick = onConfirm)
-    } else {
-        BindingFab(visible = scrollVisible, onClick = onCommands)
     }
 }
 

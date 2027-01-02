@@ -26,9 +26,8 @@ HOSTAPP = 'contract/src/main/java/com/lookie/opluskey/core/model/HostApp.kt'
 MODULE_INFO = 'contract/src/main/java/com/lookie/opluskey/core/ModuleInfo.kt'
 BUILD_GRADLE = 'app/build.gradle.kts'
 KEY_MODULE = 'app/src/main/java/com/lookie/opluskey/KeyModule.kt'
-STRINGS_KT = 'bridge-api/src/main/java/com/lookie/opluskey/core/i18n/Strings.kt'
-ZH = 'app/src/main/assets/locales/zh-CN.json'
-EN = 'app/src/main/assets/locales/en.json'
+ZH = 'bridge-api/src/main/res/values/strings.xml'
+EN = 'bridge-api/src/main/res/values-en/strings.xml'
 
 # 注入侧不得引用的那几族：Compose / COUI / 图标库 / 界面层。
 # 判据是「这个类会不会在 system_server 里被执行」：`inject/` 是注入侧本体，
@@ -361,12 +360,11 @@ def check_injection_imports(checks):
 
 # ── (10) 字典覆盖 ─────────────────────────────────────────────────────────────
 
-KEY_IN_SOURCE = re.compile(r'"([a-z0-9_.]+)"')
-KEY_IN_JSON = re.compile(r'"([a-z0-9_.]+)":')
+KEY_IN_XML = re.compile(r'<string\s+name="([a-z0-9_]+)"')
 
 
-def json_keys(text):
-    return {m.group(1) for m in KEY_IN_JSON.finditer(text)}
+def xml_keys(text):
+    return {m.group(1) for m in KEY_IN_XML.finditer(text)}
 
 
 def placeholders(text):
@@ -374,7 +372,7 @@ def placeholders(text):
     数量相同也不能互换（运行期 `String.format` 会抛 `MissingFormatArgumentException`）。"""
     out = {}
     for line in text.splitlines():
-        m = KEY_IN_JSON.search(line)
+        m = KEY_IN_XML.search(line)
         if not m:
             continue
         #  **位置写法（`%1$s` / `%2$d`）也要认**：只认 `%s` 时，用位置参数的那条会被算成
@@ -384,30 +382,21 @@ def placeholders(text):
 
 
 def check_dictionaries(checks):
-    for rel in (STRINGS_KT, ZH, EN):
+    for rel in (ZH, EN):
         if not (c.ROOT / rel).is_file():
             checks.bad(f'找不到字典文件 {rel}（路径挪过？这条校验会失效）')
             return
 
-    src_text, zh_text, en_text = (read_text(p) for p in (STRINGS_KT, ZH, EN))
-    k_src = {m.group(1) for m in KEY_IN_SOURCE.finditer(src_text)}
-    k_zh, k_en = json_keys(zh_text), json_keys(en_text)
+    zh_text, en_text = (read_text(p) for p in (ZH, EN))
+    k_zh, k_en = xml_keys(zh_text), xml_keys(en_text)
 
-    miss_zh, miss_en = sorted(k_src - k_zh), sorted(k_src - k_en)
-    #  两份字典都要查「多出来的键」：只查 zh 的话，en 里多一条旧键（改名后留下的）永远没人发现
-    #  —— 它不会显示，但下一次「按 zh 抄一遍」时会被当成有效键带回来。
-    extra_zh, extra_en = sorted(k_zh - k_src), sorted(k_en - k_src)
-
-    if miss_zh or miss_en or extra_zh or extra_en:
-        if miss_zh:
-            print('zh-CN.json 缺键：\n' + '\n'.join(miss_zh))
-        if miss_en:
-            print('en.json 缺键：\n' + '\n'.join(miss_en))
-        if extra_zh:
-            print('zh-CN.json 里有而 Strings.kt 没有的键：\n' + '\n'.join(extra_zh))
-        if extra_en:
-            print('en.json 里有而 Strings.kt 没有的键：\n' + '\n'.join(extra_en))
-        checks.bad('字典与 Strings.kt 对不上（界面会直接显示键名）')
+    only_zh, only_en = sorted(k_zh - k_en), sorted(k_en - k_zh)
+    if only_zh or only_en:
+        if only_zh:
+            print('values-en/strings.xml 缺键：\n' + '\n'.join(only_zh))
+        if only_en:
+            print('values-en/strings.xml 多出孤儿键：\n' + '\n'.join(only_en))
+        checks.bad('两份原生资源表键集合对不上')
         return
 
     ph_zh, ph_en = placeholders(zh_text), placeholders(en_text)
@@ -416,10 +405,10 @@ def check_dictionaries(checks):
         if ph_zh.get(key) != ph_en.get(key):
             diffs.append(f'{key}: zh={ph_zh.get(key, "（缺）")!r} en={ph_en.get(key, "（缺）")!r}')
     if diffs:
-        print('占位符不一致（zh-CN 与 en）：\n' + '\n'.join(diffs))
+        print('占位符不一致（默认资源与英文资源）：\n' + '\n'.join(diffs))
         checks.bad('两边的 %s / %d 数量或顺序对不上（运行期 String.format 会抛）')
     else:
-        checks.ok(f'字典覆盖：Strings.kt / zh-CN.json / en.json 三边键一致（{len(k_src)} 条），'
+        checks.ok(f'字典覆盖：values/strings.xml / values-en/strings.xml 键集合一致（{len(k_zh)} 条），'
                   '占位符也一致')
 
 

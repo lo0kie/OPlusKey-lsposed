@@ -294,10 +294,11 @@ internal object ForegroundApp {
  *
  * ## 转交的是什么
  *
- *  `remote.transition.d#m(Context, Intent, int, boolean)` —— 原版三个入口最终都落到它
- *  （文档 §2.1），内部依次选动画实现、埋点、配 COE 扫光、建 animator，最后由
- *  `context.startActivityAsUser(intent, options, CURRENT)` 起界面。**界面也由它起**，
- *  所以调用方转交之后不能再自己起一次（会两个任务）。
+ *  原版三个入口最终都落到同一个启动入口（17.0.0 / 17.0.1 是
+ *  `remote.transition.d#m(Context, Intent, int, boolean)`，17.0.2 是 `ta.q#e(…)`，见下方
+ *  [CANDIDATES] 与 `docs/device/actions/launch.md` 五十一）—— 内部依次选动画实现、埋点、
+ *  配 COE 扫光、建 animator，最后由 `context.startActivityAsUser(intent, options, CURRENT)`
+ *  起界面。**界面也由它起**，所以调用方转交之后不能再自己起一次（会两个任务）。
  *
  * ## 为什么只对主用户
  *
@@ -311,11 +312,52 @@ internal object ForegroundApp {
  *  而这条链路在真机上是活的，正常路径不会走到兜底里来。
  */
 internal object OriginalLaunch {
-    /** 原版那套启动控制器的类名（R8 之后的名字，见文档 §12.1 的符号表）。 */
-    private const val LAUNCH_CONTROLLER = "com.oplus.gesture.remote.transition.d"
-
-    /** `d#m` 的类型参数：`2` = 打开应用 / 打开设置页（文档 §2.2）。 */
+    /** 启动入口的类型参数：`2` = 打开应用 / 打开设置页（文档 §2.2）。 */
     private const val TYPE_OPEN_APP = 2
+
+    /**
+     * 原版启动链路的一档候选 —— **按版本隔离**：每个 ROM 系列自带类名、入口方法名与类型探测
+     * 方法名，两档不共用任何名字（与流体云 `FluidAction` 的候选表同一个口径，避免修一档时把
+     * 另一档改坏）。
+     *
+     * @param label 这一档是哪版 ROM 的名字（只用于日志）
+     * @param controller 原版启动控制器的类名（R8 之后的名字；符号表见
+     *   `docs/features/launch-animation.md` §12.1）
+     * @param entry 启动入口方法名，签名固定 `(Context, Intent, int, boolean)`
+     * @param probe 查「这个 type 认不认」的探测方法 `(Context, int)`；旧版 `d#k` 用它确认
+     *   `type=2` 取得到动画实现，17.0.2 把类型分支内联进入口方法、没有这个方法，填 `null`
+     */
+    private class Candidate(
+        val label: String,
+        val controller: String,
+        val entry: String,
+        val probe: String?,
+    )
+
+    /**
+     * 候选按版本项排开，逐个试「类在不在 + 入口方法在不在」，第一个命中的就是这一版 ROM 的落点。
+     *
+     *  - `17.0.0` / `17.0.1`：`com.oplus.gesture.remote.transition.d#m`（类型分支 `#k`）
+     *  - `17.0.2`：`ta.q#e` —— 整套名字被重新混淆（`d` → `ta.q`，`m` → `e`），类型分支
+     *    内联进了 `e`，没有可单独探测的方法
+     *
+     * 旧档放前面：老 ROM 上先命中老名字，不会摸到新名；新 ROM 上老类加载失败，再落到新档。
+     */
+    private val CANDIDATES =
+        listOf(
+            Candidate(
+                label = "17.0.0 / 17.0.1",
+                controller = "com.oplus.gesture.remote.transition.d",
+                entry = "m",
+                probe = "k",
+            ),
+            Candidate(
+                label = "17.0.2",
+                controller = "ta.q",
+                entry = "e",
+                probe = null,
+            ),
+        )
 
     /**
      * 把这次启动交给原版 — `true` = 已经交出（界面由它起），调用方不要再起一次。
@@ -329,53 +371,77 @@ internal object OriginalLaunch {
     fun launch(
         context: Context,
         intent: Intent,
-    ): Boolean =
-        try {
+    ): Boolean {
+        var failure: Throwable? = null
+        for (candidate in CANDIDATES) {
             //  **必须用宿主的 ClassLoader**：模块自己那条 dex 路径里只有模块包（异常信息里那个
             //  `InMemoryDexFile[...]`），默认的 `Class.forName(name)` 会当场 ClassNotFoundException。
-            val cls = Class.forName(LAUNCH_CONTROLLER, false, context.classLoader)
-            val controller = controllerOf(cls)
-            //  「type 认不出」时宿主那条路会**连界面都不起**：`d#m` 第一件事就是 `d#k(context, type)`
-            //  取动画实现，取不到只打一行 `e` 日志就 `return`。我们不能把它当「已交出」——
-            //  那样用户看到的是「按了没反应」（界面也没起来），比没有动画更糟。
-            if (implMissing(cls, controller, context)) {
-                XLog.w("打开应用：原版链路认不出 type=$TYPE_OPEN_APP（取不到动画实现），改由模块自己起")
-                return false
+            //  类不在（换 ROM 改名）⇒ 试下一档候选。
+            val cls =
+                runCatching { Class.forName(candidate.controller, false, context.classLoader) }
+                    .onFailure { failure = it }
+                    .getOrNull() ?: continue
+            val entry =
+                runCatching {
+                    cls
+                        .getDeclaredMethod(
+                            candidate.entry,
+                            Context::class.java,
+                            Intent::class.java,
+                            Int::class.javaPrimitiveType,
+                            Boolean::class.javaPrimitiveType,
+                        ).apply { isAccessible = true }
+                }.onFailure { failure = it }.getOrNull() ?: continue
+            try {
+                val controller = controllerOf(cls)
+                //  「type 认不出」时宿主那条路会**连界面都不起**：17.0.0 的 `d#m` 第一件事就是
+                //  `d#k(context, type)` 取动画实现，取不到只打一行 `e` 日志就 `return`。我们不能把它
+                //  当「已交出」—— 那样用户看到的是「按了没反应」（界面也没起来），比没有动画更糟。
+                if (implMissing(cls, controller, context, candidate.probe)) {
+                    XLog.w("打开应用：原版链路认不出 type=$TYPE_OPEN_APP（取不到动画实现），改由模块自己起")
+                    return false
+                }
+                entry.invoke(controller, context, intent, TYPE_OPEN_APP, false)
+                XLog.w("打开应用：已转交原版启动链路（由宿主建 RemoteTransition）")
+                return true
+            } catch (e: Throwable) {
+                //  这一档的类与方法都在、却调不起来 —— 不再换下一档重试（同一次启动试两个
+                //  控制器只会让失败更难归因），直接退回模块自己起。
+                failure = e
+                break
             }
-            cls
-                .getDeclaredMethod(
-                    "m",
-                    Context::class.java,
-                    Intent::class.java,
-                    Int::class.javaPrimitiveType,
-                    Boolean::class.javaPrimitiveType,
-                ).apply { isAccessible = true }
-                .invoke(controller, context, intent, TYPE_OPEN_APP, false)
-            XLog.w("打开应用：已转交原版启动链路（由宿主建 RemoteTransition）")
-            true
-        } catch (e: Throwable) {
-            val cause = Reflect.deepestCause(e)
-            XLog.w("打开应用：原版链路调不起来，改由模块自己起：${cause.javaClass.simpleName}: ${cause.message}")
-            false
         }
+        val cause = failure?.let { Reflect.deepestCause(it) }
+        XLog.w(
+            "打开应用：原版链路调不起来，改由模块自己起：" +
+                (cause?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "候选一个都没命中"),
+        )
+        return false
+    }
 
     /**
-     * `d#k(Context, int)` 这一趟拿不到实现吗 —— `true` = 确定拿不到（调用方别再转交）。
+     * 这一档的 `type` 拿不到动画实现吗 —— `true` = 确定拿不到（调用方别再转交）。
      *
-     *  拿不准（方法改名 / 反射失败）时返回 `false`，照旧转交：这一档只用来挡「宿主自己会静默
-     *  返回、界面都不起」那一种，不能因为探不到就把整条原版动画关掉。
+     *  拿不准（方法改名 / 反射失败 / 这一版没有探测方法）时返回 `false`，照旧转交：这一档只用来
+     *  挡「宿主自己会静默返回、界面都不起」那一种，不能因为探不到就把整条原版动画关掉。
+     *
+     *  `probe == null`（17.0.2）：类型分支内联在入口方法 `e` 里（类型 2 走 `e9.c.c()` 选
+     *  `ia.a` / `d2.q`），没有 `k` 的对应物 —— 入口方法在，就当 type 2 仍支持。
      */
     private fun implMissing(
         cls: Class<*>,
         controller: Any,
         context: Context,
-    ): Boolean =
-        runCatching {
+        probe: String?,
+    ): Boolean {
+        if (probe == null) return false
+        return runCatching {
             cls
-                .getDeclaredMethod("k", Context::class.java, Int::class.javaPrimitiveType)
+                .getDeclaredMethod(probe, Context::class.java, Int::class.javaPrimitiveType)
                 .apply { isAccessible = true }
                 .invoke(controller, context, TYPE_OPEN_APP) == null
         }.getOrDefault(false)
+    }
 
     /**
      * 原版那个控制器实例 —— **必须是宿主自己那一份**，不能自己新造一个。
@@ -392,6 +458,9 @@ internal object OriginalLaunch {
      *
      *  `f` 那个静态字段因此是「全世界只有一份」的那个开关：为 null 说明宿主自己还没建过，
      *  这时必须走它自己的懒入口（建好并写回字段），而不是在旁边再造一份。
+     *
+     *  17.0.2 同一个陷阱换了名字：单例字段是 `ta.q.f`，懒入口是 `ta.o.a()`；转场回调
+     *  `ta.c#d` 读的仍是 `ta.o.a()`（不是传进去的 `this`），所以同样必须拿宿主那一份。
      */
     private fun controllerOf(cls: Class<*>): Any {
         staticField(cls)?.let { field ->
@@ -427,12 +496,13 @@ internal object OriginalLaunch {
 
     private object ControllerSetupFailed : RuntimeException("原版启动控制器没能建好或写回")
 
-    /** `d` 上那个「存着单例」的静态字段（类型就是 `d` 自己）。 */
+    /** 控制器上那个「存着单例」的静态字段（类型就是控制器自己）。 */
     private fun staticField(cls: Class<*>): java.lang.reflect.Field? =
         cls.declaredFields.firstOrNull { Modifier.isStatic(it.modifiers) && it.type == cls }
 
     /**
-     * 走宿主自己的懒单例入口 —— 伴生对象上那个「无参、返回 `d`」的方法（`d$a#b()`）。
+     * 走宿主自己的懒单例入口 —— 伴生对象上那个「无参、返回控制器」的方法
+     * （17.0.0 是 `d$a#b()`，17.0.2 是 `ta.o#a()`）。
      *
      *  不写死方法名：R8 每版都重排短名，而形状（静态字段里那个伴生对象 + 它上面唯一的无参工厂）
      *  是稳定的；找不到就返回 `null` 交给 [controllerOf] 的兜底，不硬猜。

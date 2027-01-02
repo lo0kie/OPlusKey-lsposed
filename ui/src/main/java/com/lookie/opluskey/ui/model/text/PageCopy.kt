@@ -3,7 +3,6 @@ package com.lookie.opluskey.ui.model.text
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.i18n.AppLanguage
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.model.Gesture
@@ -17,28 +16,28 @@ import com.lookie.opluskey.ui.model.theme.PagePalette
 
 /** 「按键绑定」子页的标题。 */
 internal val BINDING_TITLE: String
-    get() = I18n.get(Strings.BINDING_TITLE)
+    get() = I18n.get("binding_title")
 
 /** 「自定义命令」子页的标题（第三级页面，从「按键绑定」页尾部网格进入）。 */
 internal val COMMANDS_TITLE: String
-    get() = I18n.get(Strings.ACTION_CUSTOM_COMMAND)
+    get() = I18n.get("action_custom_command")
 
 /**
  * 「条件执行」页的标题 —— 与「按键绑定」页菜单里那一项**共用同一个键**
  * （`command.type_branch`）：点的那一行与进去之后看到的标题同名。
  */
 internal val BRANCHES_TITLE: String
-    get() = I18n.get(Strings.COMMAND_TYPE_BRANCH)
+    get() = I18n.get("command_type_branch")
 
 /**
- * 「按键设置」页的标题 —— 首页「按键操作」卡第二行、「按键功能」页顶栏那颗齿轮进来。
+ * 「按键设置」页的标题 —— 按键列表页顶栏那颗齿轮进来。
  *
  *  那一行与这一页顶上的标题**共用同一个键**：进去之后看到的与点的那一行同名。
- *  **与「独立设置」不是一个名字**（`Strings.KEY_SETTINGS_TITLE`）：那一页是这一档
+ *  **与「独立设置」不是一个名字**（`"key_settings_title"`）：那一页是这一档
  *  自己那份覆盖，这一页是所有档共用的默认。
  */
 internal val GENERAL_TITLE: String
-    get() = I18n.get(Strings.GENERAL_TITLE)
+    get() = I18n.get("general_title")
 
 /**
  * 「组合按键」—— **列表页与编辑页共用这一个标题**（用户口径：顶栏不要「列表」两个字）。
@@ -49,19 +48,15 @@ internal val GENERAL_TITLE: String
  *  —— 与顶栏同一个词，但说的是**那一列是什么**，不是「这一页叫什么」。
  */
 internal val COMBO_TITLE: String
-    get() = I18n.get(Strings.COMBO_TITLE)
+    get() = I18n.get("combo_title")
 
 /**
  * 「按键功能」页的标题 —— 那页三块清单：默认按键（内置侧键）/ 自定义按键 / 组合按键。
  *
- *  与首页那一行同名（[Strings.KEYS_ENTRY] 那一行）：点进来看到的标题与点的那一行一致。
+ *  与首页那一行同名（`keys_entry_desc` 那一行）：点进来看到的标题与点的那一行一致。
  */
 internal val KEYS_TITLE: String
-    get() = I18n.get(Strings.KEYS_TITLE)
-
-/** 「选择应用」页的标题。 */
-internal val APP_PICKER_TITLE: String
-    get() = I18n.get(Strings.APP_PICKER_TITLE)
+    get() = I18n.get("keys_title")
 
 /**
  * 「选择界面」页的标题 —— 「选择应用」页上**点**某个应用进来（二级页）。
@@ -70,18 +65,7 @@ internal val APP_PICKER_TITLE: String
  *  用户不需要知道 Activity 这个词（用户定稿口径）。
  */
 internal val ACTIVITY_PICKER_TITLE: String
-    get() = I18n.get(Strings.APP_PICKER_ACTIVITY_TITLE)
-
-/**
- * 「更多选项」页的标题（首页「其他 → 更多选项」那一行进入；这是**唯一入口**）。
- *
- * 用户要求从「关于模块」改叫「更多」、随后定稿为「更多选项」：这一页早就不只是
- * 「关于」—— 除了最下面「关于」那张卡（版本 / 作者 / 查看地址 / 反馈问题），还有**运行状态**、
- * **适配清单**与**配置导入导出**。
- * 内部符号仍叫 `ABOUT_*`（页面枚举 `Screen.ABOUT` 等同理），只改**给用户看的**这一处。
- */
-internal val ABOUT_TITLE: String
-    get() = I18n.get(Strings.MORE_OPTIONS_TITLE)
+    get() = I18n.get("app_picker_activity_title")
 
 /**
  * 「捐赠列表」页的标题（首页「其他 → 捐赠打赏」那层菜单里最后那一项进入；这是**唯一入口**）。
@@ -91,17 +75,16 @@ internal val ABOUT_TITLE: String
  *  从这个键开始往下才是「一份带金额的名单」。
  */
 internal val DONATE_LIST_TITLE: String
-    get() = I18n.get(Strings.DONATE_LIST_TITLE)
+    get() = I18n.get("donate_list_title")
 
 /**
- * 首页那条常驻提示的文案（页面被闸住时弹，见 [HomeScreen] 的 `blockHint`）。
+ * 首页那条常驻提示：YukiHook 的激活判据没通过（`LinkFacts.yukiActive = false`）。
  *
- * **一档一句、只说结论、不点技术细节**：用户界面不需要知道是哪一段断了，
- * 「哪一段」是给「更多选项 → 运行状态」看的；这一条只回答「现在能不能用、要我做什么」。
- * 五句一句话说清一件事，逐条见下面各条自己的说明。
+ *  这是链路最外面的一道：模块没有在当前宿主环境里激活时，后面的宿主报活 / 注入回包都不该被当成
+ *  「模块已生效」。给用户的话仍是能照做的那一句（在 LSPosed 中启用并确认作用域后重启）。
  */
-internal val MODULE_UNAVAILABLE_HINT: String
-    get() = I18n.get(Strings.STATUS_UNAVAILABLE)
+internal val MODULE_INACTIVE_HINT: String
+    get() = I18n.get("status_module_inactive")
 
 /**
  * 首页那条常驻提示的**另一种**文案：这次**配置没读成功**（文件在、但读不了 / 读不懂）。
@@ -111,7 +94,7 @@ internal val MODULE_UNAVAILABLE_HINT: String
  *（等多久都没用）。此时页面整页只读（见 `SettingsPage.configReadOnly`）。
  */
 internal val CONFIG_READ_FAILED_HINT: String
-    get() = I18n.get(Strings.STATUS_CONFIG_FAILED)
+    get() = I18n.get("status_config_failed")
 
 /**
  * 首页那条常驻提示的第五种文案：**模块总闸关着**（`GlobalConfig.enabled = false`）。
@@ -128,7 +111,7 @@ internal val CONFIG_READ_FAILED_HINT: String
  *  点一下说「可在 ⋮ 菜单中启用」（见 `disabledClickReason`）。
  */
 internal val KEY_DISABLED_HINT: String
-    get() = I18n.get(Strings.STATUS_KEY_DISABLED)
+    get() = I18n.get("status_key_disabled")
 
 /**
  * 首页那条常驻提示的第六种文案：**宿主那一路服务没起来**（`link.hostServiceUp = false`）。
@@ -137,7 +120,7 @@ internal val KEY_DISABLED_HINT: String
  *  只是宿主主进程没报活 —— 要么它被杀了，要么它那一侧的手势劫持没装上。用户能做的是重进页面 / 重启。
  */
 internal val SERVICE_NOT_RUNNING_HINT: String
-    get() = I18n.get(Strings.STATUS_SERVICE_NOT_RUNNING)
+    get() = I18n.get("status_service_not_running")
 
 /**
  * 首页那条常驻提示的第七种文案：**注入侧没回音** —— 两种来路，动作是同一句：
@@ -148,7 +131,7 @@ internal val SERVICE_NOT_RUNNING_HINT: String
  */
 internal val INJECT_NOT_LOADED_HINT: String
     get() =
-        I18n.get(Strings.STATUS_DISABLED)
+        I18n.get("status_disabled")
 
 /**
  * 自检**还没问完**时那条提示 —— 这一小段（开机后几秒、或刚进页面那一下）此前什么都不显示。
@@ -160,7 +143,7 @@ internal val INJECT_NOT_LOADED_HINT: String
  *  就是为这件事加的）。
  */
 internal val CHECKING_HINT: String
-    get() = I18n.get(Strings.STATUS_CHECKING)
+    get() = I18n.get("status_checking")
 
 /**
  * 「装了新版、系统侧还没用上」与「作用域里撤掉了系统框架」**共用**的一句话。
@@ -171,7 +154,7 @@ internal val CHECKING_HINT: String
  */
 internal val PENDING_OR_SCOPE_HINT: String
     get() =
-        I18n.get(Strings.STATUS_PENDING_OR_SCOPE)
+        I18n.get("status_pending_or_scope")
 
 /**
  * 首页那条常驻提示的第十二种文案：**系统侧回着话，但它跑的是旧包**（进程比盘上这个包起得还早）。
@@ -182,7 +165,7 @@ internal val PENDING_OR_SCOPE_HINT: String
  */
 internal val SYSTEM_STALE_HINT: String
     get() =
-        I18n.get(Strings.STATUS_SYSTEM_STALE)
+        I18n.get("status_system_stale")
 
 /**
  * 首页那条常驻提示的第十一种文案：**宿主侧跑着旧包** —— 那个进程比盘上这个包起得还早。
@@ -191,47 +174,7 @@ internal val SYSTEM_STALE_HINT: String
  *  （`AGENTS.md` 五之一、6）。把它混进「重启手机」那一档，等于让人为一次装包多付一次重启。
  */
 internal val HOST_STALE_HINT: String
-    get() = I18n.get(Strings.STATUS_HOST_STALE)
-
-/**
- * 「能用，只是这次没落到新代码上」那两档提醒的**身份** —— 去重比的是它，不是文案。
- *
- *  比文案的话「整趟进程只说一遍」这一位随时会失效：切一次语言，同一件事的两句话就变成两个
- *  字符串，`lastNoticeShown` 判不出「这条已经说过」，系统侧那条提醒于是又弹一遍。
- *
- *  [text] 是**取的时候现查**（不缓存）：语言切了以后同一档要跟着换成新的那句话。
- */
-internal enum class LinkNotice {
-    /** 系统侧跑着旧包：换过包但没重启。 */
-    SystemStale,
-
-    /** 宿主侧跑着旧包：它是普通应用进程，重开就好。 */
-    HostStale,
-
-    /** 配置主文件读不懂、从 `.bak` 恢复了 —— 比最后一次成功写入旧一个版本。 */
-    ConfigRecovered,
-    ;
-
-    fun text(): String =
-        when (this) {
-            SystemStale -> SYSTEM_STALE_HINT
-            HostStale -> HOST_STALE_HINT
-            ConfigRecovered -> CONFIG_RECOVERED_HINT
-        }
-}
-
-/**
- * 配置从 `.bak` 恢复时那句话。
- *
- *  要提这一句的理由：恢复回来的那份**比用户最后一次成功写入旧一个版本** —— 坏掉那一版里的
- *  改动没了。不说的话，用户只会发现「我明明配过的那一项不见了」，而界面上一切正常、
- *  也没有任何日志可看。
- *
- *  「改一次就好」也写进去：用户不用去找什么恢复按钮 —— 随便改一处，写盘就把这份写回主文件，
- *  主文件当场修好，下次进页不再恢复、也不再提这句。
- */
-internal val CONFIG_RECOVERED_HINT: String
-    get() = I18n.get(Strings.STATUS_CONFIG_RECOVERED)
+    get() = I18n.get("status_host_stale")
 
 /**
  * 首页那条常驻提示的第九种文案：回包了、但**一个接管点都没装上** —— 这一版 ROM 把那些私有类改了形。
@@ -239,7 +182,7 @@ internal val CONFIG_RECOVERED_HINT: String
  *  用户什么也做不了（只能等适配），所以不写任何「请重试」。
  */
 internal val API_MISMATCH_HINT: String
-    get() = I18n.get(Strings.STATUS_API_MISMATCH)
+    get() = I18n.get("status_api_mismatch")
 
 /**
  * 首页那条常驻提示的第十种文案：**设置没同步到系统那一侧**（两边指纹对不上）。
@@ -247,20 +190,11 @@ internal val API_MISMATCH_HINT: String
  *  这一档重进页面就会重发一遍配置，所以写的动作是「重进本页」，不是「等」。
  */
 internal val CONFIG_NOT_SYNCED_HINT: String
-    get() = I18n.get(Strings.STATUS_CONFIG_NOT_SYNCED)
-
-/**
- * 「导入配置」校验没过时的那**一句**提示。
- *
- * 用户界面上只给结论、不点细节：不解释「哪一段坏了 / 第几条认不出」——那是日志的事
- *（见 `XLog`）。措辞说清「怎么办」，不说内部结构。
- */
-internal val UNKNOWN_CONFIG_FORMAT: String
-    get() = I18n.get(Strings.CONFIG_UNKNOWN_FORMAT)
+    get() = I18n.get("status_config_not_synced")
 
 /** 「风险提示与免责声明」那个弹窗的标题（首次启用、以及清空配置之后再启用时弹）。 */
 internal val DISCLAIMER_TITLE: String
-    get() = I18n.get(Strings.DIALOG_DISCLAIMER_TITLE)
+    get() = I18n.get("dialog_disclaimer_title")
 
 /**
  * 弹窗正文：一句风险、一句让用户自己拍板。
@@ -270,11 +204,11 @@ internal val DISCLAIMER_TITLE: String
  */
 internal val DISCLAIMER_TEXT: String
     get() =
-        I18n.get(Strings.DIALOG_DISCLAIMER_CONTENT)
+        I18n.get("dialog_disclaimer_content")
 
 /** 「温馨提醒」那个弹窗的标题 —— 免责声明**确认之后**接着弹（见 `ui/screen/HomeScreen`）。 */
 internal val FREE_NOTICE_TITLE: String
-    get() = I18n.get(Strings.DIALOG_FREE_NOTICE_TITLE)
+    get() = I18n.get("dialog_free_notice_title")
 
 /**
  * 「温馨提醒」的正文：模块免费、认准官方正版。
@@ -285,11 +219,11 @@ internal val FREE_NOTICE_TITLE: String
  */
 internal val FREE_NOTICE_TEXT: String
     get() =
-        I18n.get(Strings.DIALOG_FREE_NOTICE_CONTENT)
+        I18n.get("dialog_free_notice_content")
 
 /** 「自定义命令」那一页的风险提示标题（首次进那一页弹；不确认就退出那一页）。 */
 internal val COMMAND_DISCLAIMER_TITLE: String
-    get() = I18n.get(Strings.DIALOG_COMMAND_DISCLAIMER_TITLE)
+    get() = I18n.get("dialog_command_disclaimer_title")
 
 /**
  * 「自定义命令」那一份的正文 —— **自成一段**，不复用首页那份免责声明（[DISCLAIMER_TEXT]）。
@@ -302,7 +236,7 @@ internal val COMMAND_DISCLAIMER_TITLE: String
  */
 internal val COMMAND_DISCLAIMER_TEXT: String
     get() =
-        I18n.get(Strings.DIALOG_COMMAND_DISCLAIMER_CONTENT)
+        I18n.get("dialog_command_disclaimer_content")
 
 /**
  * 「支持的命令格式」卡上的几行 —— 讲**命令输入框里能写什么**。
@@ -374,21 +308,6 @@ private fun formatIconFor(prefix: String): ImageVector =
     }
 
 /**
- * 一档手势在界面上叫什么 —— **所有露出手势名的地方都走这里**（分段带、场景块的动作行、
- * 顶栏副标题…），别在调用点读 [Gesture.label]：那串是枚举里写死的中文，注入侧与宿主侧也读它
- * （那些地方不引界面层），译文只能在界面这一层过。
- *
- *  三档（单击 / 双击 / 长按）走字典。
- *
- * ## 自定义手势的接口
- *
- *  下面那个按 **id** 取的[重载][gestureLabel]才是这一支的真身：认得的 id 走字典，**认不得的
- *  原样用传进来的名字**。将来自定义手势（用户自己起名的那种）接进来时，只需要把它的 id 与名字
- *  喂给这一个口子 —— 界面侧一行都不用改，也不会冒出中文常量。
- */
-internal fun gestureLabel(gesture: Gesture): String = gestureLabel(gesture.id, gesture.label)
-
-/**
  * 一档**触发条件**在界面上叫什么 —— 界面这一层按 [GestureTrigger] 排页之后，
  *  所有露手势名的地方（分段带、日志、场景块的动作行）都走这一支。
  *
@@ -406,29 +325,29 @@ internal fun gestureLabel(
     fallback: String,
 ): String =
     when (id) {
-        Gesture.SINGLE.id -> I18n.get(Strings.GESTURE_SINGLE)
+        Gesture.SINGLE.id -> I18n.get("gesture_single")
 
-        Gesture.DOUBLE.id -> I18n.get(Strings.GESTURE_DOUBLE)
+        Gesture.DOUBLE.id -> I18n.get("gesture_double")
 
-        Gesture.LONG.id -> I18n.get(Strings.GESTURE_LONG)
+        Gesture.LONG.id -> I18n.get("gesture_long")
 
-        GestureTrigger.Release.id -> I18n.get(Strings.GESTURE_RELEASE)
+        GestureTrigger.Release.id -> I18n.get("gesture_release")
 
-        GestureTrigger.Click(3).id -> I18n.get(Strings.GESTURE_CLICK3)
+        GestureTrigger.Click(3).id -> I18n.get("gesture_click3")
 
-        GestureTrigger.Click(4).id -> I18n.get(Strings.GESTURE_CLICK4)
+        GestureTrigger.Click(4).id -> I18n.get("gesture_click4")
 
-        GestureTrigger.ClickThenLong(1).id -> I18n.get(Strings.GESTURE_CLICK_THEN_LONG)
+        GestureTrigger.ClickThenLong(1).id -> I18n.get("gesture_click_then_long")
 
-        GestureTrigger.ClickThenLong(2).id -> I18n.get(Strings.GESTURE_DOUBLE_THEN_LONG)
+        GestureTrigger.ClickThenLong(2).id -> I18n.get("gesture_double_then_long")
 
-        GestureTrigger.ClickThenLong(3).id -> I18n.get(Strings.GESTURE_TRIPLE_THEN_LONG)
+        GestureTrigger.ClickThenLong(3).id -> I18n.get("gesture_triple_then_long")
 
         //  三档「后长按」的松手共用一份文案：槽位是同一件事的收尾，击数由前面那一档说
         GestureTrigger.ClickThenLongRelease(1).id,
         GestureTrigger.ClickThenLongRelease(2).id,
         GestureTrigger.ClickThenLongRelease(3).id,
-        -> I18n.get(Strings.GESTURE_CLICK_THEN_LONG_RELEASE)
+        -> I18n.get("gesture_click_then_long_release")
 
         //  认不得的 id：那是（将来的）自定义手势与手改配置的第 5 击起，名字不翻译
         else -> fallback
@@ -437,8 +356,8 @@ internal fun gestureLabel(
 /** 两个分段标题（单条 / 多条），理由同上。 */
 internal fun commandKindLabel(kind: CommandKind): String =
     when (kind) {
-        CommandKind.SINGLE -> I18n.get(Strings.COMMAND_TYPE_SINGLE)
-        CommandKind.SERIAL -> I18n.get(Strings.COMMAND_TYPE_SERIAL)
+        CommandKind.SINGLE -> I18n.get("command_type_single")
+        CommandKind.SERIAL -> I18n.get("command_type_serial")
     }
 
 /**
@@ -449,9 +368,9 @@ internal fun commandKindLabel(kind: CommandKind): String =
  */
 internal fun languageLabel(lang: AppLanguage): String =
     when (lang) {
-        AppLanguage.AUTO -> I18n.get(Strings.MORE_LANGUAGE_AUTO)
-        AppLanguage.ZH_CN -> I18n.get(Strings.MORE_LANGUAGE_ZH)
-        AppLanguage.EN -> I18n.get(Strings.MORE_LANGUAGE_EN)
+        AppLanguage.AUTO -> I18n.get("more_language_auto")
+        AppLanguage.ZH_CN -> I18n.get("more_language_zh")
+        AppLanguage.EN -> I18n.get("more_language_en")
     }
 
 /**
@@ -462,12 +381,12 @@ internal fun languageLabel(lang: AppLanguage): String =
  */
 internal fun paletteLabel(palette: PagePalette): String =
     when (palette) {
-        PagePalette.DEFAULT -> I18n.get(Strings.MORE_PALETTE_DEFAULT)
-        PagePalette.BLUE -> I18n.get(Strings.MORE_PALETTE_BLUE)
-        PagePalette.GREEN -> I18n.get(Strings.MORE_PALETTE_GREEN)
-        PagePalette.ORANGE -> I18n.get(Strings.MORE_PALETTE_ORANGE)
-        PagePalette.PURPLE -> I18n.get(Strings.MORE_PALETTE_PURPLE)
-        PagePalette.PINK -> I18n.get(Strings.MORE_PALETTE_PINK)
+        PagePalette.DEFAULT -> I18n.get("more_palette_default")
+        PagePalette.BLUE -> I18n.get("more_palette_blue")
+        PagePalette.GREEN -> I18n.get("more_palette_green")
+        PagePalette.ORANGE -> I18n.get("more_palette_orange")
+        PagePalette.PURPLE -> I18n.get("more_palette_purple")
+        PagePalette.PINK -> I18n.get("more_palette_pink")
     }
 
 /**
@@ -480,8 +399,8 @@ internal fun paletteLabel(palette: PagePalette): String =
 internal fun themeTitle(theme: AppTheme): String =
     I18n.get(
         when (theme.fixedDark) {
-            null -> Strings.MORE_THEME_AUTO
-            false -> Strings.MORE_THEME_LIGHT
-            true -> Strings.MORE_THEME_DARK
+            null -> "more_theme_auto"
+            false -> "more_theme_light"
+            true -> "more_theme_dark"
         },
     )

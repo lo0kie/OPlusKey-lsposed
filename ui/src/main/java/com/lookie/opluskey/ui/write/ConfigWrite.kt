@@ -1,13 +1,10 @@
 package com.lookie.opluskey.ui.write
 
 import com.lookie.opluskey.core.config.ConfigStore
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.i18n.applyLanguage
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.wire.localConfigTag
 import com.lookie.opluskey.ui.wire.primeLocalTag
@@ -105,7 +102,6 @@ private fun SettingsPage.applyWritten(
     saved: Boolean,
 ): CommandsSave {
     if (!saved) {
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return CommandsSave.Failed
     }
     configState.config.value = next
@@ -127,7 +123,6 @@ private fun SettingsPage.applyWritten(
 internal fun SettingsPage.canWriteConfig(what: String): Boolean {
     if (!configState.readOnly) return true
     XLog.w("配置处在只读态（这次没读成功），拒绝改动：$what")
-    hint(I18n.get(Strings.TOAST_CONFIG_READ_FAILED))
     return false
 }
 
@@ -168,7 +163,6 @@ internal fun SettingsPage.finishWrite(
         //  本地指纹跟着变，而注入侧那份还是旧的 ⇒ `configSideOk=false` ⇒ `linkReady=false`
         //  ⇒ ⋮ 菜单里的「重启服务」**正好被灰掉**，指过去等于让用户点一个点不动的入口。
         //  真正能自愈的是「退出重进」（重进会重发配置并重问自检），所以说这个。
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_BROADCAST_FAILED))
         return CommandsSave.BroadcastFailed
     }
     resyncInjectStatus()

@@ -1,8 +1,10 @@
 package com.lookie.opluskey.ui.screen.combo
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.ComboWindows
 import com.lookie.opluskey.core.model.GlobalConfig
@@ -10,23 +12,26 @@ import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.isOn
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMBO
-import com.lookie.opluskey.ui.feedback.hint
-import com.lookie.opluskey.ui.feedback.switchNotice
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.text.WindowLabel
 import com.lookie.opluskey.ui.model.text.fixedWindowStartTitle
 import com.lookie.opluskey.ui.model.text.holdWindowLabelOf
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.row.SliderRow
 import com.lookie.opluskey.ui.row.SliderSpec
 import com.lookie.opluskey.ui.screen.binding.DelayParamSource
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.setComboFixedWindowStart
 import com.lookie.opluskey.ui.write.setComboHoldFixedWindowStart
 import com.lookie.opluskey.ui.write.setComboHoldMin
 import com.lookie.opluskey.ui.write.setComboSceneOnStarter
 import com.lookie.opluskey.ui.write.setComboStarterKeepLong
 import com.lookie.opluskey.ui.write.setGlobalComboMemberThenLongPress
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.LocalCardListPosition
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「等待组合」与「按住组合」两张卡 —— **公共设置页与某一组的「独立设置」页用的是同一份**。
 //
@@ -60,7 +65,6 @@ import com.lookie.opluskey.ui.write.setGlobalComboMemberThenLongPress
  *   两者是**两个变量**：一种按法把窗口改成「整串共用一个」，另一种不跟着变。
  *   每一颗同时决定**它那张卡的哪一格窗口**上滑杆（见 [WaitComboCard] / [HoldComboCard]）。
  * @param enabled 这几行能不能动。某一组那一份传的是「页面闸门 && 这一组的独立设置开着」。
- * @param disabledHint 灰着被点一下时的说法（`null` = 用整页那句）—— 同一个原因不该在几个地方各算一遍。
  * @param onWaitWindow 写「等待组合、起点开」那一格，返回「写盘成没成」：滑杆失败时要拨回原值
  *   （见 `SliderRow` 的 `commit`）。下面三支同形 —— **四格各一支**，卡片按当前那格挑一支，
  *   免得「该写哪一格」的判断散在调用点上。
@@ -102,7 +106,7 @@ internal class ComboParamSource(
      *    窗口与判定时机读的也是这两行（用户口径：这个设置就是给多击手势用的）。
      *
      *  两件都不成立时（只有一颗成员、且成员连击一档都没开）没有可量的间隔，拨了什么都不变。
-     *  `false` ⇒ 界面把这两行置灰并说明（[Strings.COMBO_HOLD_WINDOW_IDLE]），
+     *  `false` ⇒ 界面把这两行置灰并说明（["combo_hold_window_idle"]），
      *  不摆一根空转的旋钮。
      *
      *  **这条判据只对独立设置那一份成立**（公共那一份取默认 `true`）：公共值是「没单独设过的组」与
@@ -122,7 +126,6 @@ internal class ComboParamSource(
      */
     val memberDelay: DelayParamSource? = null,
     val enabled: Boolean,
-    val disabledHint: String? = null,
     val onWaitWindow: (Int) -> Boolean,
     val onWaitPair: (Int) -> Boolean,
     val onHoldWindow: (Int) -> Boolean,
@@ -164,61 +167,65 @@ internal fun SettingsPage.WaitComboCard(source: ComboParamSource) {
     //  这一根滑杆写的是哪一格：开 = 整串（`wait`），关 = 相邻两颗（`waitPair`）。
     //  读的是**等待组合那一侧**那颗开关（`waitFixedWindowStart`），按住组合那颗与此无关
     val wholeString = source.waitFixedWindowStart
-    CardList(
-        rows =
-            listOf(
-                CardRow.Switch(
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SwitchPreference(
                     //  等待组合两种（普通 / 有序）量的是同一件事：两次按下之间的间隔 ⇒ 都写
                     //  「按键间隔…」；前缀只标在开关这一行，下面那根滑杆不带前缀。
                     title = I18n.get(WindowLabel.INTERVAL.fixedWindowStartTitle()),
-                    summaryOn =
-                        I18n.get(Strings.COMBO_FIXED_WINDOW_START_DESC_ON),
-                    summaryOff =
-                        I18n.get(Strings.COMBO_FIXED_WINDOW_START_DESC_OFF),
                     //  与单击设置那张卡的「固定窗口起点」同一颗 `window`：两处管的是同一件事
-                    icon = PageIcons.CollectWindow,
+                    startAction = rowStartIcon(PageIcons.CollectWindow),
                     checked = source.waitFixedWindowStart,
                     enabled = source.enabled,
-                    disabledHint = source.disabledHint,
                     onCheckedChange = source.onWaitFixedWindowStart,
-                ),
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                title = I18n.get(Strings.COMBO_WINDOW_TITLE),
-                                //  **不画副标题**：这一格管「整串」还是「相邻两颗」由上面那颗开关说清，
-                                //  这一根只回答「等多久」
-                                //  「等一段时间再继续」那一颗钟 + 暂停（与「命令执行间隔」的播放记号分开）
-                                icon = PageIcons.ComboWait,
-                                min = GlobalConfig.COMBO_WINDOW_MIN_MS,
-                                //  上限按**当前写哪一格**取：固定等 1000 / 逐次等 500
-                                //  （见那两个常量 —— 逐次等会被 (n-1) 放大，所以它更窄）
-                                max =
-                                    if (wholeString) {
-                                        GlobalConfig.COMBO_WINDOW_MAX_MS
-                                    } else {
-                                        GlobalConfig.COMBO_PAIR_MAX_MS
-                                    },
-                                value = if (wholeString) source.windows.wait else source.windows.waitPair,
-                                default = if (wholeString) source.windowDefaults.wait else source.windowDefaults.waitPair,
-                                //  取值 10ms 一档（固定等 50~1000 / 逐次等 50~500）—— 这个数同时是
-                                //  「算不算凑齐」与「第一颗键等多久才回落单击」，细档只影响手输与落盘。
-                                //  **拖动 50ms 一档**：几十档铺在一根轨道上手指根本分不开，粗拖 + 手输
-                                //  才是这一行的用法（见 `SliderSpec.dragStep`）
-                                step = 10,
-                                dragStep = 50,
-                                enabled = source.enabled,
-                                disabledHint = source.disabledHint,
-                                //  行尾写「80ms」—— 这一行问的就是「等多久」，不写数看不出来
-                                valueText = { I18n.format(Strings.COMMON_TIME_MS, it) },
-                            ),
-                        onCommit = if (wholeString) source.onWaitWindow else source.onWaitPair,
-                    )
-                },
-            ),
-    )
+                )
+            }
+            item {
+                SliderRow(
+                    position = LocalCardListPosition.current,
+                    spec =
+                        SliderSpec(
+                            title = I18n.get("combo_window_title"),
+                            //  这一格管「整串」还是「相邻两颗」由上面那颗开关说清，
+                            //  这一根只回答「等多久」；副标题按当前那一格写明计时方式
+                            summary =
+                                if (wholeString) {
+                                    I18n.get("combo_window_desc_fixed")
+                                } else {
+                                    I18n.get("combo_window_desc_restart")
+                                },
+                            //  「等一段时间再继续」那一颗钟 + 暂停（与「命令执行间隔」的播放记号分开）
+                            icon = PageIcons.ComboWait,
+                            min = GlobalConfig.COMBO_WINDOW_MIN_MS,
+                            //  上限按**当前写哪一格**取：固定等 1000 / 逐次等 500
+                            //  （见那两个常量 —— 逐次等会被 (n-1) 放大，所以它更窄）
+                            max =
+                                if (wholeString) {
+                                    GlobalConfig.COMBO_WINDOW_MAX_MS
+                                } else {
+                                    GlobalConfig.COMBO_PAIR_MAX_MS
+                                },
+                            value = if (wholeString) source.windows.wait else source.windows.waitPair,
+                            default = if (wholeString) source.windowDefaults.wait else source.windowDefaults.waitPair,
+                            //  取值 10ms 一档（固定等 50~1000 / 逐次等 50~500）—— 这个数同时是
+                            //  「算不算凑齐」与「第一颗键等多久才回落单击」，细档只影响手输与落盘。
+                            //  **拖动 50ms 一档**：几十档铺在一根轨道上手指根本分不开，粗拖 + 手输
+                            //  才是这一行的用法（见 `SliderSpec.dragStep`）
+                            step = 10,
+                            dragStep = 50,
+                            enabled = source.enabled,
+                            //  行尾写「80ms」—— 这一行问的就是「等多久」，不写数看不出来
+                            valueText = { I18n.format("common_time_ms", it) },
+                        ),
+                    onCommit = if (wholeString) source.onWaitWindow else source.onWaitPair,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -251,120 +258,133 @@ internal fun SettingsPage.HoldComboCard(source: ComboParamSource) {
     //  见 `Config.comboMemberChain`）—— 两件都不成立时才量不到任何东西，置灰并说明：
     //  拨得动却不改行为比摆着不给拨更糟。**多击手势开着就是一件成立**，那时必须可拨。
     //  页面级那句原因（独立设置没开）优先：那一条是用户当下能动手改的。
-    val windowHint = if (source.holdWindowLive) source.disabledHint else (source.disabledHint ?: I18n.get(Strings.COMBO_HOLD_WINDOW_IDLE))
-    CardList(
-        rows =
-            listOf(
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
                 //  这两行是**这一档自己的窗口**（按住组合那两格：起点开关 + 窗口滑杆），
                 //  与等待组合那张卡不是同一个值
-                CardRow.Switch(
+                SwitchPreference(
                     //  与「等待组合」那张卡**同名、另一颗开关、另一个变量**
                     //  （`Config.comboHoldFixedWindowStartFor`）：一种按法改成整串共用一个，
                     //  另一种不该跟着变，所以两颗各存各的。
-                    //  **副标题是这一档自己那两句**：按住档的窗口从**第一个成员**按下起算，
-                    //  首键按住多久都不计时（`ComboDetector.multiFor` 的 `followers.firstOrNull()`）；
-                    //  借用等待卡那两句「第一颗按下就开始计时」会把首键算进去，那是错的。
+                    //  开关副标题只说明这一行在判什么；起点口径的差别由下面那根滑杆的副标题说清。
                     //
                     //  前缀由来源给（见 [ComboParamSource.holdWindowLabel]）：公共那页写
                     //  「按键间隔和多击…」，独立设置页只写这一档自己那一个。
                     title = I18n.get(source.holdWindowLabel.fixedWindowStartTitle()),
-                    summaryOn = I18n.get(Strings.COMBO_HOLD_FIXED_WINDOW_DESC_ON),
-                    summaryOff = I18n.get(Strings.COMBO_HOLD_FIXED_WINDOW_DESC_OFF),
-                    icon = PageIcons.CollectWindow,
+                    summary = I18n.get("combo_hold_judge_desc"),
+                    startAction = rowStartIcon(PageIcons.CollectWindow),
                     checked = source.holdFixedWindowStart,
                     enabled = source.enabled && source.holdWindowLive,
-                    disabledHint = windowHint,
                     onCheckedChange = source.onHoldFixedWindowStart,
-                ),
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                //  滑杆标题**不随上面那颗开关的前缀变**，恒为「等待窗口」：前缀标的是
-                                //  「这一格量什么」（按键间隔 / 多击），标题说的是「这一格本身」。
-                                //  两键按住档上它就是多击窗口，而这个数承载的仍是「固定窗口起点」
-                                //  开 / 关那两格（整串一个 / 每颗各自一个）—— 名字不必跟着换。
-                                title = I18n.get(Strings.COMBO_WINDOW_TITLE),
-                                //  这一格管「整串」还是「每颗各自等」由上面那颗开关说清，不另写副标题。
-                                //  **不写「成员连击也用它」**：`memberGestures` 只在两键按住档上非空，
-                                //  而那一档这一格本来就**只**服务成员连击（`Config.comboMemberChain`；
-                                //  「成员之间接收」要三颗起）—— 上面的开关已经叫「多击固定窗口起点」，
-                                //  再补一句是同义反复。三颗以上那一档读的是「成员之间接收」，与连击无关。
-                                icon = PageIcons.ComboWait,
-                                min = GlobalConfig.COMBO_WINDOW_MIN_MS,
-                                //  同「等待组合」那一根：上限按当前那一格取（固定等 1000 / 逐次等 500）
-                                max =
-                                    if (wholeString) {
-                                        GlobalConfig.COMBO_WINDOW_MAX_MS
-                                    } else {
-                                        GlobalConfig.COMBO_PAIR_MAX_MS
-                                    },
-                                value = if (wholeString) source.windows.hold else source.windows.holdFollower,
-                                default = if (wholeString) source.windowDefaults.hold else source.windowDefaults.holdFollower,
-                                //  与「等待组合」那一根同一套：取值 10ms、拖动 50ms（理由见那边）
-                                step = 10,
-                                dragStep = 50,
-                                enabled = source.enabled && source.holdWindowLive,
-                                disabledHint = windowHint,
-                                valueText = { I18n.format(Strings.COMMON_TIME_MS, it) },
-                            ),
-                        onCommit = if (wholeString) source.onHoldWindow else source.onHoldFollower,
-                    )
-                },
-                //  首键按住时长摆在**窗口那两行之后**：先答「成员多快接上」（窗口），再答
-                //  「首键要按住多久才算数」—— 两件都是时序，但后者是「凑成」的门槛，
-                //  放在窗口后面读起来是「窗口定完，门槛在这」。
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                title = I18n.get(Strings.COMBO_HOLD_MIN_TITLE),
-                                summary =
-                                    I18n.get(Strings.COMBO_HOLD_MIN_DESC),
-                                //  「撑满就定格」那只钟（`clock-stop`，与「长按延迟」那颗闪电分开）
-                                icon = PageIcons.ComboHold,
-                                min = GlobalConfig.COMBO_HOLD_MIN_MIN_MS,
-                                max = GlobalConfig.COMBO_HOLD_MIN_MAX_MS,
-                                value = source.holdMinMs,
-                                default = source.holdMinDefault,
-                                //  50ms 一档：50~500 之间 10 档 —— 这一位只判「按住够不够久」，
-                                //  粗档够用；`dragStep` 默认跟 `step` 走，拖动也是同一格
-                                step = 50,
-                                enabled = source.enabled,
-                                disabledHint = source.disabledHint,
-                                valueText = { I18n.format(Strings.COMMON_TIME_MS, it) },
-                            ),
-                        onCommit = source.onHoldMin,
-                    )
-                },
-                CardRow.Switch(
-                    title = I18n.get(Strings.COMBO_SCENE_ON_STARTER_TITLE),
-                    summaryOn =
-                        I18n.get(Strings.COMBO_SCENE_ON_STARTER_DESC_ON),
-                    summaryOff =
-                        I18n.get(Strings.COMBO_SCENE_ON_STARTER_DESC_OFF),
-                    icon = PageIcons.ScenePin,
+                )
+            }
+            item {
+                SliderRow(
+                    position = LocalCardListPosition.current,
+                    spec =
+                        SliderSpec(
+                            //  滑杆标题**不随上面那颗开关的前缀变**，恒为「等待窗口」：前缀标的是
+                            //  「这一格量什么」（按键间隔 / 多击），标题说的是「这一格本身」。
+                            //  两键按住档上它就是多击窗口，而这个数承载的仍是「固定窗口起点」
+                            //  开 / 关那两格（整串一个 / 每颗各自一个）—— 名字不必跟着换。
+                            title = I18n.get("combo_window_title"),
+                            //  这一格管「整串」还是「每颗各自等」由上面那颗开关说清，
+                            //  副标题按当前那一格写明计时方式
+                            summary =
+                                if (wholeString) {
+                                    I18n.get("combo_window_desc_fixed")
+                                } else {
+                                    I18n.get("combo_window_desc_restart")
+                                },
+                            //  **不写「成员连击也用它」**：`memberGestures` 只在两键按住档上非空，
+                            //  而那一档这一格本来就**只**服务成员连击（`Config.comboMemberChain`；
+                            //  「成员之间接收」要三颗起）—— 上面的开关已经叫「多击固定窗口起点」，
+                            //  再补一句是同义反复。三颗以上那一档读的是「成员之间接收」，与连击无关。
+                            icon = PageIcons.ComboWait,
+                            min = GlobalConfig.COMBO_WINDOW_MIN_MS,
+                            //  同「等待组合」那一根：上限按当前那一格取（固定等 1000 / 逐次等 500）
+                            max =
+                                if (wholeString) {
+                                    GlobalConfig.COMBO_WINDOW_MAX_MS
+                                } else {
+                                    GlobalConfig.COMBO_PAIR_MAX_MS
+                                },
+                            value = if (wholeString) source.windows.hold else source.windows.holdFollower,
+                            default = if (wholeString) source.windowDefaults.hold else source.windowDefaults.holdFollower,
+                            //  与「等待组合」那一根同一套：取值 10ms、拖动 50ms（理由见那边）
+                            step = 10,
+                            dragStep = 50,
+                            enabled = source.enabled && source.holdWindowLive,
+                            valueText = { I18n.format("common_time_ms", it) },
+                        ),
+                    onCommit = if (wholeString) source.onHoldWindow else source.onHoldFollower,
+                )
+            }
+            //  首键按住时长摆在**窗口那两行之后**：先答「成员多快接上」（窗口），再答
+            //  「首键要按住多久才算数」—— 两件都是时序，但后者是「凑成」的门槛，
+            //  放在窗口后面读起来是「窗口定完，门槛在这」。
+            item {
+                SliderRow(
+                    position = LocalCardListPosition.current,
+                    spec =
+                        SliderSpec(
+                            title = I18n.get("combo_hold_min_title"),
+                            summary =
+                                I18n.get("combo_hold_min_desc"),
+                            //  「撑满就定格」那只钟（`clock-stop`，与「长按延迟」那颗闪电分开）
+                            icon = PageIcons.ComboHold,
+                            min = GlobalConfig.COMBO_HOLD_MIN_MIN_MS,
+                            max = GlobalConfig.COMBO_HOLD_MIN_MAX_MS,
+                            value = source.holdMinMs,
+                            default = source.holdMinDefault,
+                            //  50ms 一档：50~500 之间 10 档 —— 这一位只判「按住够不够久」，
+                            //  粗档够用；`dragStep` 默认跟 `step` 走，拖动也是同一格
+                            step = 50,
+                            enabled = source.enabled,
+                            valueText = { I18n.format("common_time_ms", it) },
+                        ),
+                    onCommit = source.onHoldMin,
+                )
+            }
+            item {
+                SwitchPreference(
+                    title = I18n.get("combo_scene_on_starter_title"),
+                    summary =
+                        if (source.sceneOnStarter) {
+                            I18n.get("combo_scene_on_starter_desc_on")
+                        } else {
+                            I18n.get("combo_scene_on_starter_desc_off")
+                        },
+                    startAction = rowStartIcon(PageIcons.ScenePin),
                     checked = source.sceneOnStarter,
                     enabled = source.enabled,
-                    disabledHint = source.disabledHint,
                     onCheckedChange = source.onSceneOnStarter,
-                ),
-                CardRow.Switch(
-                    title = I18n.get(Strings.COMBO_STARTER_KEEP_LONG_TITLE),
-                    summaryOn =
-                        I18n.get(Strings.COMBO_STARTER_KEEP_LONG_DESC_ON),
-                    summaryOff =
-                        I18n.get(Strings.COMBO_STARTER_KEEP_LONG_DESC_OFF),
-                    icon = PageIcons.ComboKeepLong,
+                )
+            }
+            item {
+                SwitchPreference(
+                    title = I18n.get("combo_starter_keep_long_title"),
+                    summary =
+                        if (source.starterKeepLong) {
+                            I18n.get("combo_starter_keep_long_desc_on")
+                        } else {
+                            I18n.get("combo_starter_keep_long_desc_off")
+                        },
+                    startAction = rowStartIcon(PageIcons.ComboKeepLong),
                     checked = source.starterKeepLong,
                     enabled = source.enabled,
-                    disabledHint = source.disabledHint,
                     onCheckedChange = source.onStarterKeepLong,
-                ),
-            ) + memberDelayRows(source),
-    )
+                )
+            }
+            source.memberDelay?.let { delay ->
+                item { memberDelayRow(delay) }
+            }
+        }
+    }
 }
 
 /**
@@ -377,31 +397,25 @@ internal fun SettingsPage.HoldComboCard(source: ComboParamSource) {
  *  两页共用这一份：公共那一页给公共值、某一组的独立设置页给这一组自己的（来源见
  *  [ComboParamSource.memberDelay]）；用不到它的组合（多成员 / 等待）来源给 `null`，这一行不摆。
  */
-private fun SettingsPage.memberDelayRows(source: ComboParamSource): List<CardRow> =
-    source.memberDelay
-        ?.let { delay ->
-            listOf(
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                title = I18n.get(Strings.BINDING_LONG_PRESS_DELAY_MULTI_TITLE),
-                                icon = PageIcons.DelayHold,
-                                min = KeyConfig.MIN_LONG_PRESS_MS,
-                                max = KeyConfig.MAX_LONG_PRESS_MS,
-                                value = delay.value,
-                                default = KeyConfig.DEFAULT_LONG_PRESS_MS,
-                                step = 10,
-                                dragStep = 50,
-                                enabled = delay.enabled,
-                                disabledHint = delay.disabledHint,
-                            ),
-                        onCommit = delay.onCommit,
-                    )
-                },
-            )
-        }.orEmpty()
+@Composable
+private fun SettingsPage.memberDelayRow(delay: DelayParamSource) {
+    SliderRow(
+        position = LocalCardListPosition.current,
+        spec =
+            SliderSpec(
+                title = I18n.get("binding_long_press_delay_multi_title"),
+                icon = PageIcons.DelayHold,
+                min = KeyConfig.MIN_LONG_PRESS_MS,
+                max = KeyConfig.MAX_LONG_PRESS_MS,
+                value = delay.value,
+                default = KeyConfig.DEFAULT_LONG_PRESS_MS,
+                step = 10,
+                dragStep = 50,
+                enabled = delay.enabled,
+            ),
+        onCommit = delay.onCommit,
+    )
+}
 
 /**
  * **公共**那一份来源 —— 值读 `GlobalConfig`，写入落到全局配置（没单独设过的组都用它）。
@@ -462,7 +476,6 @@ internal fun SettingsPage.comboPublicParams(enabled: Boolean): ComboParamSource 
 internal fun SettingsPage.comboOwnParams(
     combo: ComboKey,
     enabled: Boolean,
-    disabledHint: String?,
 ): ComboParamSource {
     val cfg = configState.config.value
     //  「固定窗口起点」两颗的出厂值（模型上就一个默认值，见 `GlobalConfig.DEFAULT_COMBO_FIXED_WINDOW_START`）
@@ -502,17 +515,10 @@ internal fun SettingsPage.comboOwnParams(
                     //  取生效值的话，拨一下总开关它就从公共值跳到这一组自己的值。
                     value = cfg.comboStoredMemberThenLongPressFor(combo),
                     enabled = enabled && anyThenLongOn,
-                    disabledHint =
-                        if (enabled && !anyThenLongOn) {
-                            I18n.get(Strings.BINDING_NO_THEN_LONG_GESTURE)
-                        } else {
-                            disabledHint
-                        },
                     onCommit = { ms -> setComboOwnMemberThenLongPress(combo.id, ms) },
                 )
             },
         enabled = enabled,
-        disabledHint = disabledHint,
         onWaitWindow = { ms -> setComboOwnWaitWindow(combo.id, ms) },
         onWaitPair = { ms -> setComboOwnWaitPair(combo.id, ms) },
         onHoldWindow = { ms -> setComboOwnHoldWindow(combo.id, ms) },
@@ -534,16 +540,7 @@ private fun SettingsPage.setOwnSceneOnStarter(
     id: String,
     on: Boolean,
 ) {
-    val ok =
-        updateCombo(id, "scene_on_starter=${if (on) 1 else 0}") {
-            it.copy(sceneOnStarter = on)
-        }
-    if (ok) {
-        hint(
-            switchNotice(I18n.get(Strings.COMBO_SCENE_ON_STARTER_TITLE), on),
-            slot = HINT_SLOT_COMBO,
-        )
-    }
+    updateCombo(id, "scene_on_starter=${if (on) 1 else 0}") { it.copy(sceneOnStarter = on) }
 }
 
 /** 写这一组的「首键松手后仍执行长按」—— 与 [setOwnSceneOnStarter] 同一个形状。 */
@@ -551,16 +548,7 @@ private fun SettingsPage.setOwnStarterKeepLong(
     id: String,
     on: Boolean,
 ) {
-    val ok =
-        updateCombo(id, "starter_keep_long=${if (on) 1 else 0}") {
-            it.copy(starterKeepLong = on)
-        }
-    if (ok) {
-        hint(
-            switchNotice(I18n.get(Strings.COMBO_STARTER_KEEP_LONG_TITLE), on),
-            slot = HINT_SLOT_COMBO,
-        )
-    }
+    updateCombo(id, "starter_keep_long=${if (on) 1 else 0}") { it.copy(starterKeepLong = on) }
 }
 
 /**
@@ -573,42 +561,20 @@ private fun SettingsPage.setOwnFixedWindowStart(
     id: String,
     on: Boolean,
 ) {
-    val ok =
-        updateCombo(id, "fixed_window_start=${if (on) 1 else 0}") {
-            it.copy(fixedWindowStart = on)
-        }
-    if (ok) {
-        hint(
-            switchNotice(I18n.get(Strings.COMBO_FIXED_WINDOW_START_TITLE), on),
-            slot = HINT_SLOT_COMBO,
-        )
-    }
+    updateCombo(id, "fixed_window_start=${if (on) 1 else 0}") { it.copy(fixedWindowStart = on) }
 }
 
 /**
  * 写这一组的「固定窗口起点」—— **按住组合那一侧**（`ComboKey.holdFixedWindowStart`）。
  *
- *  与 [setOwnFixedWindowStart] 同一个形状、同一个回执句，但落的是另一个字段：
+ *  与 [setOwnFixedWindowStart] 同一个形状，但落的是另一个字段：
  *  这一组里「等待组合」与「按住组合」两种按法可以各用各的取窗口方式。
  */
 private fun SettingsPage.setOwnHoldFixedWindowStart(
     id: String,
     on: Boolean,
 ) {
-    //  回执的名字跟卡片标题走：同一个 `holdWindowLabelOf`（有序 / 两键 / 三颗以上各一种写法）
-    val label =
-        configState.config.value.combos
-            .firstOrNull { it.id == id }
-            ?.let { holdWindowLabelOf(it) }
-            ?: WindowLabel.PLAIN
-    val ok =
-        updateCombo(id, "hold_fixed_window_start=${if (on) 1 else 0}") {
-            it.copy(holdFixedWindowStart = on)
-        }
-    if (ok) {
-        hint(
-            switchNotice(I18n.get(label.fixedWindowStartTitle()), on),
-            slot = HINT_SLOT_COMBO,
-        )
+    updateCombo(id, "hold_fixed_window_start=${if (on) 1 else 0}") {
+        it.copy(holdFixedWindowStart = on)
     }
 }

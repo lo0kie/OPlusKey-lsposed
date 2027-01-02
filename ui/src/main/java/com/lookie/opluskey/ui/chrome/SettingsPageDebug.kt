@@ -13,7 +13,6 @@ import com.lookie.opluskey.core.rom.DeviceSupport
 import com.lookie.opluskey.core.rom.RomProfile
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.page.deviceModel
 import com.lookie.opluskey.ui.state.page.deviceSupport
@@ -50,9 +49,9 @@ internal fun SettingsPage.onDebugCommand(intent: android.content.Intent) {
                 val slots = GestureTrigger.slotsOn(key.extraClicksOn, key.doubleClickOn, key.thenLongClicks)
                 picker.openForGesture(slots.getOrElse(branchGesture) { GestureTrigger.Click(1) })
             }
-            // 走 [navTo]（不是「压一层」）：目标已经在栈里就直接回到它，否则压上去。
+            // 走 [navTo]（不是「压一层」）：目标是根页就切根 tab，已经在栈里就回到它。
             // 于是 `--es screen COMMANDS` 从首页一步落到「自定义命令」页，
-            // 上面那条「push 时拨分页状态」的 effect 照样会跑到（栈深变深了）。
+            // 上面那条「进页时拨分页状态」的 effect 照样会跑到（根页换了）。
             navTo(target)
         } else {
             XLog.w("调试：认不出的 screen=$raw（可用：${Screen.entries.joinToString()}）")
@@ -107,7 +106,6 @@ internal fun SettingsPage.onDebugCommand(intent: android.content.Intent) {
     //  不这么做就得先点两下菜单才能触发一次，而这一段要看的是**动画**。
     intent.getStringExtra("hint")?.let { text ->
         XLog.w("调试：弹提示 → $text")
-        hint(text)
     }
     // 通用动作派发：`--es action NAME` —— 页面级调试动作统一走这张表，加新动作只动这里
     intent.getStringExtra("action")?.let { raw ->

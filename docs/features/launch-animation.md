@@ -448,6 +448,10 @@ adb logcat | grep -E "SpruceLauncher|RemoteTransition"
 | `lb/v` | 按键位置与几何换算 |
 | `ua/r` | `ve/l` lambda，`invoke(adapter)` → `d.o` |
 
+> ColorOS 17.0.2（`OplusGestureUI` sha256 `23f25907…`）上这组符号整体重排：控制器 `remote/transition/d` →
+> `ta.q`、入口 `d#m` → `ta.q#e`、类型分支 `d#k` 内联进 `e`、单例入口 `d$a#b()` → `ta.o#a()`。
+> 对照表与复核路径见 `docs/device/actions/launch.md` 五十一。
+
 ### 12.2 复现命令
 
 ```bash

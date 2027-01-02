@@ -1,28 +1,29 @@
 package com.lookie.opluskey.ui.screen
 
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
-import com.lookie.opluskey.core.model.ComboKey
-import com.lookie.opluskey.core.model.Config
-import com.lookie.opluskey.core.present.comboKeyNames
 import com.lookie.opluskey.core.present.comboLabel
 import com.lookie.opluskey.core.present.comboLabelOf
-import com.lookie.opluskey.core.present.comboMemberSeparator
-import com.lookie.opluskey.core.present.comboOrderedLabelOf
 import com.lookie.opluskey.core.present.keyName
+import com.lookie.opluskey.ui.RootTab
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
+import com.lookie.opluskey.ui.chrome.HeaderIconButton
+import com.lookie.opluskey.ui.chrome.HeaderMenuButton
 import com.lookie.opluskey.ui.chrome.PageHeader
-import com.lookie.opluskey.ui.kit.ChipSentence
-import com.lookie.opluskey.ui.model.page.HEADER_ICON_GAP
-import com.lookie.opluskey.ui.model.text.ABOUT_TITLE
+import com.lookie.opluskey.ui.kit.rememberMenuState
+import com.lookie.opluskey.ui.kit.rememberRowIconColor
+import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.text.ACTIVITY_PICKER_TITLE
 import com.lookie.opluskey.ui.model.text.BINDING_TITLE
 import com.lookie.opluskey.ui.model.text.BRANCHES_TITLE
@@ -31,34 +32,30 @@ import com.lookie.opluskey.ui.model.text.COMMANDS_TITLE
 import com.lookie.opluskey.ui.model.text.DONATE_LIST_TITLE
 import com.lookie.opluskey.ui.model.text.GENERAL_TITLE
 import com.lookie.opluskey.ui.model.text.KEYS_TITLE
-import com.lookie.opluskey.ui.screen.apppicker.ActivitySearchBand
 import com.lookie.opluskey.ui.screen.apppicker.AppPickerMenu
-import com.lookie.opluskey.ui.screen.apppicker.AppSearchBand
+import com.lookie.opluskey.ui.screen.apppicker.labeledCount
 import com.lookie.opluskey.ui.screen.apppicker.pickerSubtitle
 import com.lookie.opluskey.ui.screen.binding.BindingKeyMenu
+import com.lookie.opluskey.ui.screen.binding.BindingTabBand
 import com.lookie.opluskey.ui.screen.binding.HeaderSettingsButton
-import com.lookie.opluskey.ui.screen.binding.bindingTabBand
 import com.lookie.opluskey.ui.screen.combo.ComboEditMenu
-import com.lookie.opluskey.ui.screen.combo.KeysHeaderEdit
-import com.lookie.opluskey.ui.screen.combo.holdSentenceTemplate
 import com.lookie.opluskey.ui.screen.command.BranchHeaderAdd
 import com.lookie.opluskey.ui.screen.command.COMMAND_LIST_PAGE
-import com.lookie.opluskey.ui.screen.command.CommandHeaderReset
 import com.lookie.opluskey.ui.screen.command.CommandKindBand
 import com.lookie.opluskey.ui.screen.command.branchOwnerLabel
-import com.lookie.opluskey.ui.screen.command.branchOwnerNames
-import com.lookie.opluskey.ui.screen.common.CommonCommandsHeaderEdit
 import com.lookie.opluskey.ui.screen.home.HomeHeaderMenu
-import com.lookie.opluskey.ui.screen.variables.VariableHeaderAdd
 import com.lookie.opluskey.ui.state.binding.ComboEditState
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
+import com.lookie.opluskey.ui.state.binding.KeysEditState
+import com.lookie.opluskey.ui.state.command.CommandListEditState
 import com.lookie.opluskey.ui.state.page.SettingsTarget
 import com.lookie.opluskey.ui.state.page.SettingsTargetState
 import com.lookie.opluskey.ui.wire.appNameOf
-import dev.chrisbanes.haze.HazeState
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
-import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
+import io.github.suqi8.coui.kmp.basic.rememberTopAppBarSearchState
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 
 /**
  * 顶栏 —— 标题 / 副标题 / 右上角动作 / 底下那条固定带，全部按页分派。
@@ -69,110 +66,33 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 internal fun SettingsPage.PageTopBar(
     s: Screen,
     scrollBehavior: ScrollBehavior,
-    hazeState: HazeState,
+    backdrop: LayerBackdrop,
     pagers: PagePagers,
 ) {
-    //  这行小标题的字色 —— **不参与「整页禁用」的压暗**（用户口径）：标题下面那行装的是
-    //  「这一页在编哪一颗键 / 哪一组」，名字本来就该看得清；停用与否由页内那句原因与内容区
-    //  整片变灰表达，够了。原先这里按 `editingDisabled` 把 alpha 乘一半（`SUBTITLE_DIM_FACTOR`），
-    //  结果是「键名被压成看不太清的一行」，已经撤掉。
-    //
-    //  取的就是库那档次要色 —— 与 `PageHeader` 的参数默认值、与 coui `subtitleColor` 的默认值同一档，
-    //  所以下面 `PageHeader(...)` 不必再传 `subtitleColor`。
-    val subtitleColor = COUITheme.colorScheme.onSurfaceVariantSummary
-    //  装**键名**的那几页自己排这一行（[keyNames] / [holdComboChips]）：组合要按颗分开念，
-    //  拼成一整串就很难看出中间那个「和」/「A 后 B 再 C」属于哪两颗。
-    //  其余页仍是纯文字（[pageSubtitle]）：它们装的是句子或应用名。
-    val cfg = configState.config.value
-    val subtitleContentSlot: (@Composable () -> Unit)? =
-        when (s) {
-            Screen.BINDING -> {
-                keyNames(listOf(editingKeyName()), subtitleColor)
-            }
-
-            Screen.KEY_SETTINGS -> {
-                //  **按住那一档的独立设置也写成一句话**（用户口径）：这一页与它自己的列表行、
-                //  编辑页顶栏说的是同一档组合，三处不该有两种念法。
-                val target = SettingsTargetState.current
-                val combo =
-                    (target as? SettingsTarget.Combo)
-                        ?.let { t -> cfg.combos.firstOrNull { it.id == t.id } }
-                if (combo != null && combo.isHold) {
-                    holdComboChips(cfg, combo, subtitleColor)
-                } else {
-                    keyNames(
-                        settingsTargetNames(cfg, target),
-                        subtitleColor,
-                        ordered = combo?.ordered == true,
-                    )
-                }
-            }
-
-            Screen.BRANCHES -> {
-                //  这一页在编「哪一份」的场景表：归属是**按住组合**时与列表 / 编辑页 / 独立设置
-                //  同一句话（用户口径）—— 同一档组合在这四处不该有两种念法。
-                val combo =
-                    branchDraft.comboId
-                        ?.let { id -> cfg.combos.firstOrNull { it.id == id } }
-                if (combo != null && combo.isHold) {
-                    holdComboChips(cfg, combo, subtitleColor)
-                } else {
-                    keyNames(
-                        branchOwnerNames(cfg, branchDraft.comboId, editingKeyName()),
-                        subtitleColor,
-                        ordered = combo?.ordered == true,
-                    )
-                }
-            }
-
-            //  组合键编辑页：那一组还在时才有名字；刚被删掉（退场那一帧）时退回纯文字那句兜底。
-            //
-            //  **按住那两档写成一句话**（用户口径「副标题改成和列表一样，按住 A 按 B」）：
-            //  那两档的判据就是「谁先按住」，只摆一串名字读不出顺序，而顺序正是这两档的区分所在。
-            //  与组合列表那一行同一份实现（`ChipSentence`）。
-            Screen.COMBO_EDIT -> {
-                val combo =
-                    ComboEditState.editingId
-                        ?.let { id -> cfg.combos.firstOrNull { it.id == id } }
-                when {
-                    combo == null -> {
-                        null
-                    }
-
-                    combo.isHold -> {
-                        holdComboChips(cfg, combo, subtitleColor)
-                    }
-
-                    else -> {
-                        keyNames(comboKeyNames(cfg, combo), subtitleColor, ordered = combo.ordered)
-                    }
-                }
-            }
-
-            else -> {
-                null
-            }
-        }
+    //  展开式搜索的动画状态（OEnhance 同款）：收起时顶栏不占搜索带，点开才展开输入与取消键。
+    //  两页不会同屏，共用一份 `searchExpanded`；`resetSession` 进新一趟时收掉。
+    val searchState = rememberTopAppBarSearchState(active = picker.searchExpanded.value)
     PageHeader(
         title = pageTitle(s),
-        // 大标题**下面**那行小标题（库的 `subtitle` 槽位，折叠后保留），内容见 [pageSubtitle]。
-        subtitle = if (subtitleContentSlot == null) pageSubtitle(s) else "",
-        subtitleContent = subtitleContentSlot,
-        //  **不传 `subtitleColor`**：`PageHeader` 的默认值就是库那档次要色；
-        //  「整页禁用时压暗」已经撤掉（口径见上面 `subtitleColor` 那一段）。
-        // 右上角那几颗动作键按页分派：**首页 / 「按键绑定」/「选择应用」三页有**
-        // （首页是打开默认界面 / 重启服务 / 导出日志，「按键绑定」是「快捷键」「自定义按键」两组，
-        // 「选择应用」是「以小窗口打开」那颗开关 + ⋮「显示系统应用 / 显示失效应用」）。
-        // 顶栏只留一个 `actions` 槽位、不认识页面（见 [PageHeader]），
-        // 两份菜单各自跟着自己那一屏走（[HomeHeaderMenu] / [AppPickerMenu]）。
+        // 大标题下面那行小标题走 COUI 2 官方 subtitle 槽位，折叠后保留。
+        subtitle = pageSubtitle(s),
+        // 右上角那几颗动作键按页分派：一级页默认不留顶栏按钮；
+        // 「按键列表」页的公共按键设置是例外，进入编辑态后同样隐藏。
+        // 顶栏只留一个 `actions` 槽位、不认识页面（见 [PageHeader]）。
         //
-        //  「按键绑定」页那一套「新增命令」菜单晚些时候**撤掉了**，不再有 ⋮。
-        // 进「自定义命令」页的唯一入口现在是那一页右下角的那颗 FAB（见 `BindingPagerScreen`）。
-        actions = { PageActions(s, pagers) },
+        //  「按键绑定」页不再提供进「自定义命令」页的入口；统一走底栏的「自定义命令」tab。
+        actions = { PageActions(s) },
         scrollBehavior = scrollBehavior,
-        state = hazeState,
+        backdrop = backdrop,
+        //  四个一级页是底栏并列的 tab, 没有返回箭头; 子页照旧显示。
+        //  按**本页是谁**判而不是按当前栈顶: 压栈 / 退栈转场期间底下那一页还在组合,
+        //  按栈顶判会让根页在滑出 / 滑入的那一下短暂长出一颗返回箭头。
+        showBack = RootTab.of(s) == null,
+        //  只有顶级页（底栏四个 tab）折叠时保留副标题；子页照旧隐藏。
+        hideSubtitleOnCollapse = RootTab.of(s) == null,
         // 顶栏底下那条**固定带**（三条带子各归各的页），见 [PageBottomBand]。
         bottomContent = { PageBottomBand(s, pagers) },
+        searchState = searchState.takeIf { s == Screen.APP_PICKER || s == Screen.ACTIVITY_PICKER },
     )
 }
 
@@ -186,10 +106,13 @@ internal fun SettingsPage.PageTopBar(
 private fun SettingsPage.pageTitle(s: Screen): String =
     when (s) {
         // 首页标题 = **模块自己的名字**（`OPlusKey`，与 `app_name` 同一串）。
-        //  不再显示宿主 Activity 那句「快捷键」：这一页是模块的门面，标题该说「这是谁」，
-        //  而不是复述宿主给这一格起的名 —— 宿主那串只在字典缺这一档时兜底（`hooks.homeTitle`）。
+        //  不再显示宿主 Activity 那句「快捷键」：这一页是模块的门面，标题该说「这是谁」。
         Screen.SHORTCUTS -> {
-            I18n.get(Strings.HOME_TITLE)
+            I18n.get("home_title")
+        }
+
+        Screen.SETTINGS -> {
+            I18n.get("settings_title")
         }
 
         Screen.BINDING -> {
@@ -200,7 +123,7 @@ private fun SettingsPage.pageTitle(s: Screen): String =
         //  两页都叫「按键设置」时，用户分不清进的是默认值还是覆盖值。副标题写「在改哪一颗」
         //  （见 [pageSubtitle]）。
         Screen.KEY_SETTINGS -> {
-            I18n.get(Strings.KEY_SETTINGS_TITLE)
+            I18n.get("key_settings_title")
         }
 
         Screen.COMMANDS -> {
@@ -209,7 +132,7 @@ private fun SettingsPage.pageTitle(s: Screen): String =
 
         // 「常用命令」：与绑定页那一段同名 —— 同一个东西在两处叫两个名字只是多一处要记。
         Screen.COMMON_COMMANDS -> {
-            I18n.get(Strings.BINDING_COMMON_COMMANDS)
+            I18n.get("binding_common_commands")
         }
 
         Screen.BRANCHES -> {
@@ -219,7 +142,19 @@ private fun SettingsPage.pageTitle(s: Screen): String =
         //  **不与「系统场景」同名**：那一页是这张表，这一页是表里某一块的某一档 ——
         //  两页都写「系统场景」时分不清退一层会回到哪里。
         Screen.SCENE_BINDING -> {
-            I18n.get(Strings.COMMAND_BRANCH_BINDING_TITLE)
+            I18n.get("command_branch_binding_title")
+        }
+
+        Screen.ACTION_PICKER -> {
+            actionPickerRoute.title.ifBlank { I18n.get("command_add") }
+        }
+
+        Screen.CONDITION_PICKER -> {
+            conditionPickerRoute.title.ifBlank { I18n.get("command_branch_pick_condition") }
+        }
+
+        Screen.COMMAND_BEHAVIOR -> {
+            I18n.get("command_behavior_title")
         }
 
         Screen.APP_PICKER -> {
@@ -231,9 +166,9 @@ private fun SettingsPage.pageTitle(s: Screen): String =
             //  才落盘，写「打开应用」会被读成「点一下就打开它」。三档的判据与行尾图标、
             //  点行行为同一个 `appOnly` 家族，不另立一套。
             when {
-                picker.forBranch -> I18n.get(Strings.APP_PICKER_MULTI_TITLE)
-                picker.stopApp -> I18n.get(Strings.TOOL_STOP_APP)
-                else -> I18n.get(Strings.TOOL_OPEN_APP)
+                picker.forBranch -> I18n.get("app_picker_multi_title")
+                picker.stopApp -> I18n.get("tool_stop_app")
+                else -> I18n.get("tool_open_app")
             }
         }
 
@@ -241,12 +176,12 @@ private fun SettingsPage.pageTitle(s: Screen): String =
             ACTIVITY_PICKER_TITLE
         }
 
-        Screen.ABOUT -> {
-            ABOUT_TITLE
-        }
-
         Screen.DONATE_LIST -> {
             DONATE_LIST_TITLE
+        }
+
+        Screen.HELP -> {
+            I18n.get("more_about_help")
         }
 
         Screen.GENERAL -> {
@@ -261,11 +196,6 @@ private fun SettingsPage.pageTitle(s: Screen): String =
 
         Screen.COMBO_EDIT -> {
             COMBO_TITLE
-        }
-
-        // 变量页标题与「快捷功能」里那一格同名：用户是从那一格进来的，两处叫法要一致
-        Screen.VARIABLES -> {
-            I18n.get(Strings.TOOL_VARIABLES)
         }
     }
 
@@ -291,7 +221,11 @@ private fun SettingsPage.pageSubtitle(s: Screen): String =
         // 首页这一行**不写版本号**（用户口径）：一句模块是干什么的，短，且不随构建变。
         //  版本只在下面「激活状态」那张卡里（见 `appVersionLabel`）。
         Screen.SHORTCUTS -> {
-            I18n.get(Strings.HOME_SUBTITLE)
+            I18n.get("home_subtitle")
+        }
+
+        Screen.SETTINGS -> {
+            I18n.get("settings_subtitle")
         }
 
         // 停在哪一颗就写哪一颗：侧键那一组仍叫「快捷键」，收集来的键用它自己的名字。
@@ -311,9 +245,9 @@ private fun SettingsPage.pageSubtitle(s: Screen): String =
         // 直接说「没有保存的命令」，与页内那块空态同一句话。
         Screen.COMMANDS -> {
             if (configState.commands.value.isEmpty()) {
-                I18n.get(Strings.COMMAND_NO_SAVED_COMMANDS)
+                I18n.get("command_no_saved_commands")
             } else {
-                I18n.format(Strings.COMMAND_SAVED_COUNT, configState.commands.value.size)
+                I18n.format("command_saved_count", configState.commands.value.size)
             }
         }
 
@@ -327,10 +261,18 @@ private fun SettingsPage.pageSubtitle(s: Screen): String =
         Screen.COMMON_COMMANDS -> {
             val count = configState.config.value.global.commonCommands.size
             if (count == 0) {
-                I18n.get(Strings.COMMON_COMMANDS_SUBTITLE_EMPTY)
+                I18n.get("common_commands_subtitle_empty")
             } else {
-                I18n.format(Strings.COMMON_COMMANDS_SUBTITLE, count)
+                I18n.format("common_commands_subtitle", count)
             }
+        }
+
+        Screen.ACTION_PICKER, Screen.CONDITION_PICKER -> {
+            ""
+        }
+
+        Screen.COMMAND_BEHAVIOR -> {
+            I18n.get("command_behavior_subtitle")
         }
 
         Screen.APP_PICKER -> {
@@ -353,13 +295,13 @@ private fun SettingsPage.pageSubtitle(s: Screen): String =
         Screen.SCENE_BINDING -> {
             //  `+1` 之后再夹一道：这一位在**出栈清回 -1 之后**还会被画上几百毫秒（退场动画），
             //  不夹就会在那一段写着「场景 0」。
-            I18n.format(Strings.COMMAND_BRANCH_ITEM, (sceneBinding.at + 1).coerceAtLeast(1))
+            I18n.format("command_branch_item", (sceneBinding.at + 1).coerceAtLeast(1))
         }
 
         // 二级页：这行小字说明**在看哪个应用**（页面标题只写「选择界面」，那一行放不下应用名）
         Screen.ACTIVITY_PICKER -> {
             picker.activityTarget?.let { appNameOf(it) }
-                ?: I18n.get(Strings.APP_PICKER_NONE_SELECTED)
+                ?: I18n.get("app_picker_none_selected")
         }
 
         // 组合键编辑页：这一行写**在编哪一组**（`侧键 和 电量 +`）—— 标题只写「组合键」，
@@ -373,58 +315,66 @@ private fun SettingsPage.pageSubtitle(s: Screen): String =
                 //  **用 `comboLabel` 而不是 `comboLabelOf`**：按顺序那一档要念「A 后 B 再 C」，
                 //  只看名字拼不出先后。
                 ?.let { comboLabel(cfg, it) }
-                ?: I18n.get(Strings.COMBO_PICK_KEYS)
+                ?: I18n.get("combo_pick_keys")
         }
 
         // 「按键功能」：这一页就是两张清单，标题已经说了叫什么，这一行说清单里是什么。
         Screen.KEYS -> {
-            I18n.get(Strings.KEYS_ENTRY_DESC)
-        }
-
-        // 「更多选项」：这一页是三节 + 一节关于，一句「装了什么」比重复版本号有用。
-        Screen.ABOUT -> {
-            I18n.get(Strings.MORE_SUBTITLE)
+            I18n.get("keys_entry_desc")
         }
 
         // 「捐赠列表」：与首页「捐赠打赏」那一行同一句（说的是这一页为什么存在）；
         //  页内空态那句「收到的每一份支持都会记在这里」讲的是列表本身，两处不混。
         Screen.DONATE_LIST -> {
-            I18n.get(Strings.HOME_DONATE_SUMMARY)
+            I18n.get("home_donate_summary")
+        }
+
+        Screen.HELP -> {
+            I18n.get("help_subtitle")
         }
 
         // 「按键设置」（公共那份）：与每颗键自己那份「独立设置」相对 —— 这里改的是默认值。
         Screen.GENERAL -> {
-            I18n.get(Strings.GENERAL_SUBTITLE)
-        }
-
-        // 变量：一句「它是干什么用的」—— 这一页没有「在编谁」可言（清单是整份）。
-        Screen.VARIABLES -> {
-            I18n.get(Strings.VARIABLES_SUBTITLE)
+            I18n.get("general_subtitle")
         }
     }
 
-/** 顶栏右上角那几颗动作键 —— 首页 / 「按键绑定」/「选择应用」三页各一颗。 */
+/**
+ * 顶栏右上角那几颗动作键。
+ *
+ *  首页的 ⋮ 菜单放这里；「按键列表」页保留公共按键设置入口，编辑态隐藏。
+ *  编辑态操作统一收在底部悬浮工具栏里（见 `PageBottomChrome`）。
+ */
 @Composable
-private fun SettingsPage.PageActions(
-    s: Screen,
-    pagers: PagePagers,
-) {
+private fun SettingsPage.PageActions(s: Screen) {
     when (s) {
         Screen.SHORTCUTS -> {
-            HomeHeaderMenu()
+            val menu = rememberMenuState()
+            Box {
+                HeaderMenuButton(menu.anchor, onOpen = menu::show)
+                HomeHeaderMenu(
+                    preciseClick = menu.anchor,
+                    open = menu.open,
+                    onOpenChange = { menu.dismiss() },
+                )
+            }
         }
 
-        // 「按键绑定」页的 ⋮ 只管**分组**（快捷键 / 自定义按键），不发命令 ——
-        // 进「自定义命令」页的唯一入口仍是那一页右下角那颗 FAB（见 `BindingPagerScreen`）。
-        //  它**左边**多一颗设置键：进的是**这一档的「独立设置」**（`Screen.KEY_SETTINGS`，
-        //  接口 / 振动 / 提示这几项对这一颗键的覆盖）。公共那一份在首页「按键操作」卡第二行
-        //  （`Screen.GENERAL`，见 `GeneralScreen`）—— 两页名字只差一个字，别混。
+        Screen.KEYS -> {
+            if (!KeysEditState.editing) {
+                HeaderGeneralSettingsButton()
+            }
+        }
+
         Screen.BINDING -> {
+            val menu = rememberMenuState()
             HeaderSettingsButton(SettingsTarget.Key(KeyWatchState.editing(configState.config.value)))
-            //  两颗圆键之间要给一条缝：库那排是 `Arrangement.End`、一个挨一个，
-            //  贴在一起时两圈描边连成一条线（见 [HEADER_ICON_GAP]）
-            Spacer(Modifier.width(HEADER_ICON_GAP))
-            BindingKeyMenu()
+            //  菜单弹层收在末颗按钮的 `Box` 里，不作为 `actions` 行的平级子项：
+            //  否则 `Arrangement.spacedBy` 会在它那格 0 宽子项前多插一档间距，把整组按钮推离右边距。
+            Box {
+                HeaderMenuButton(menu.anchor, onOpen = menu::show)
+                BindingKeyMenu(preciseClick = menu.anchor, open = menu.open, onOpenChange = { menu.dismiss() })
+            }
         }
 
         Screen.APP_PICKER -> {
@@ -437,44 +387,19 @@ private fun SettingsPage.PageActions(
             BranchHeaderAdd()
         }
 
-        // 「自定义命令」页那颗「重置 / 取消」：底栏只剩「保存」，重置挪到这一头（用户口径）
-        Screen.COMMANDS -> {
-            CommandHeaderReset(onListPage = pagers.commands.currentPage == COMMAND_LIST_PAGE)
-        }
-
-        // 组合键编辑页的 ⋮：只有「删除组合键」一行（见 [ComboEditMenu]）。
-        //  它**左边**同样有一颗「独立设置」—— 与「按键绑定」页那颗是同一个组件、同一页目标：
-        //  组合也要能自己决定接口 / 振动 / 提示（用户口径：按键与组合键功能完全一样）。
         Screen.COMBO_EDIT -> {
-            ComboEditState.editingId?.let { HeaderSettingsButton(SettingsTarget.Combo(it)) }
-            Spacer(Modifier.width(HEADER_ICON_GAP))
-            ComboEditMenu()
+            val menu = rememberMenuState()
+            ComboEditState.editingId?.let {
+                HeaderSettingsButton(SettingsTarget.Combo(it))
+            }
+            Box {
+                HeaderMenuButton(menu.anchor, onOpen = menu::show)
+                ComboEditMenu(preciseClick = menu.anchor, open = menu.open, onOpenChange = { menu.dismiss() })
+            }
         }
 
-        // 「按键功能」页那颗「编辑 / 完成」：进 / 出这一页的编辑态（勾选 → 删除按键，
-        //  见 [KeysHeaderEdit]）。编辑态里它自己换成「完成」。
-        Screen.KEYS -> {
-            KeysHeaderEdit()
-        }
-
-        // 「常用命令」页那颗「编辑 / 完成」：同一颗按钮、同一套账 —— 进编辑态之后勾选，
-        //  右下角换成「固定 / 取消固定」与「删除」两颗（见 `CommonCommandsHeaderEdit`）。
-        Screen.COMMON_COMMANDS -> {
-            CommonCommandsHeaderEdit()
-        }
-
-        // 「自定义变量」页那颗「新建」：这一页唯一的加法入口（原先在右下角那颗 FAB 上）
-        Screen.VARIABLES -> {
-            VariableHeaderAdd()
-        }
-
-        // 「更多选项」/「按键设置」/「独立设置」三页各一颗「重置」（`eraser`）——
+        // 「按键设置」/「独立设置」两页各一颗「重置」（`restore`）——
         //  重置的是**这一页上的那几项**，不是整个模块（那一档正门在首页 ⋮ 里）。
-        //  三处共用同一个组件，只是范围不同（见 `ResetScope`）。
-        Screen.ABOUT -> {
-            HeaderReset(ResetScope.ABOUT)
-        }
-
         Screen.GENERAL -> {
             HeaderReset(ResetScope.GENERAL)
         }
@@ -483,11 +408,34 @@ private fun SettingsPage.PageActions(
             HeaderReset(ResetScope.KEY_SETTINGS)
         }
 
-        // 「变量操作」页顶栏没有动作：那一页只剩「挑一步」（挑完点页里那颗 FAB 落盘）。
-        //  删掉一颗变量的入口在「自定义变量」页点一行弹的那张窗里（见 `VarManageDialog`）。
+        Screen.COMMAND_BEHAVIOR -> {
+            HeaderReset(ResetScope.COMMAND_BEHAVIOR)
+        }
+
         else -> {
             // 其余页顶栏没有动作
         }
+    }
+}
+
+/** 按键列表页顶栏的公共按键设置入口 —— 编辑态由调用点隐藏。 */
+@Composable
+private fun SettingsPage.HeaderGeneralSettingsButton() {
+    val writable = pageWritable()
+
+    HeaderIconButton(
+        onClick = { navTo(Screen.GENERAL) },
+        enabled = writable,
+    ) {
+        Icon(
+            PageIcons.SettingsCog,
+            contentDescription = I18n.get("general_title"),
+            tint =
+                rememberRowIconColor(
+                    enabled = writable,
+                    label = "HeaderGeneralSettingsIcon",
+                ).value,
+        )
     }
 }
 
@@ -506,14 +454,24 @@ private fun SettingsPage.PageBottomBand(
     pagers: PagePagers,
 ) {
     when (s) {
-        //  带子底下那三页**共用一份实现**，带子也只有一条（`bindingTabBand`）——
-        //  原来是三处分段控件各写一遍，加一页就得记着补一处。
+        //  按键绑定 / 组合键编辑 / 场景动作三页的手势带走顶栏底下的 COUI `TabRow`
         Screen.BINDING, Screen.COMBO_EDIT, Screen.SCENE_BINDING -> {
-            bindingTabBand(s, pagers)
+            BindingTabBand(s, pagers)
         }
 
         Screen.COMMANDS -> {
-            CommandKindBand(pagers.commands)
+            val onCommandList = pagers.commands.currentPage == COMMAND_LIST_PAGE
+            val showTabs = !(CommandListEditState.editing && onCommandList)
+            //  外层量高度：进出场动画逐帧改变它，内容顶占位跟着平滑收放，不跳一档。
+            Box(Modifier.fillMaxWidth().onSizeChanged { bands[Screen.COMMANDS].report(it.height) }) {
+                AnimatedVisibility(
+                    visible = showTabs,
+                    enter = expandVertically(animationSpec = tween(240)) + fadeIn(tween(240)),
+                    exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(tween(160)),
+                ) {
+                    CommandKindBand(pagers.commands)
+                }
+            }
         }
 
         // 「常用命令」页没有带子：它不是「某一档手势」，也没有分页器 —— 一张清单到底。
@@ -527,57 +485,62 @@ private fun SettingsPage.PageBottomBand(
         }
 
         Screen.APP_PICKER -> {
-            AppSearchBand()
+            TopAppBarSearchBar(
+                query = picker.filter.value,
+                onQueryChange = { next ->
+                    picker.filter.value =
+                        if (picker.filter.value.isEmpty()) next.trimStart() else next
+                },
+                expanded = picker.searchExpanded.value,
+                onExpandedChange = { active ->
+                    picker.searchExpanded.value = active
+                    if (!active) picker.filter.value = ""
+                },
+                cancelText = I18n.get("dialog_cancel"),
+                label =
+                    labeledCount(
+                        I18n.get("app_picker_search_app"),
+                        appPickerUi.shown.size,
+                        picker.filter.value,
+                    ),
+                modifier = Modifier.onSizeChanged { bands[Screen.APP_PICKER].report(it.height) },
+            )
         }
 
-        // 二级页那条搜索带与上面那条**同一份**（同一个位置、同一档边距），只是搜索词各归各的
+        // 二级页那条搜索带与上面同一套，只是搜索词与上报高度各归各的
         Screen.ACTIVITY_PICKER -> {
-            ActivitySearchBand()
+            TopAppBarSearchBar(
+                query = picker.activityFilter.value,
+                onQueryChange = { next ->
+                    picker.activityFilter.value =
+                        if (picker.activityFilter.value.isEmpty()) next.trimStart() else next
+                },
+                expanded = picker.searchExpanded.value,
+                onExpandedChange = { active ->
+                    picker.searchExpanded.value = active
+                    if (!active) picker.activityFilter.value = ""
+                },
+                cancelText = I18n.get("dialog_cancel"),
+                label =
+                    labeledCount(
+                        I18n.get("app_picker_search_activity"),
+                        picker.entryCount.value,
+                        picker.activityFilter.value,
+                    ),
+                modifier = Modifier.onSizeChanged { bands[Screen.ACTIVITY_PICKER].report(it.height) },
+            )
         }
 
-        // 首页 / 「关于模块」/「捐赠列表」都没有固定带（后两页都是「短内容」页，见 [pageScrollBehavior]）。
-        //  「自定义变量」同样没有：那一页没有分页器，也就没有带子。
+        // 首页 / 设置 /「捐赠列表」都没有固定带。
         //  「按键设置」（按键级那一页）也不摆：它是一次把四节看完的直列，没有档可切。
-        Screen.SHORTCUTS, Screen.ABOUT, Screen.DONATE_LIST, Screen.GENERAL,
-        Screen.KEY_SETTINGS, Screen.KEYS, Screen.VARIABLES,
+        Screen.SHORTCUTS, Screen.SETTINGS, Screen.HELP, Screen.DONATE_LIST, Screen.GENERAL,
+        Screen.KEY_SETTINGS, Screen.KEYS, Screen.ACTION_PICKER, Screen.CONDITION_PICKER,
+        Screen.COMMAND_BEHAVIOR,
         -> {
             // 这几页不摆固定带
         }
     }
 }
-
-// 副标题装的是**键名**的那几页由 [keyNames] / [holdComboChips] 两支画（就地算，见那里的注释）。
-//
-//  只有「这一行装的是键名」的那几页单独拿出来：单键一颗，组合每颗各一颗、中间一个分隔符。
-//  其余页仍是纯文字（[pageSubtitle]）：它们装的是句子或应用名，按颗排对它们没有意义。
-//
-//  这一行的字号就是副标题那一档（`body2`），颜色跟着 [PageTopBar] 算好的压暗值走 ——
-//  这一页整片变灰时名字与句子一起暗下去，不会只剩名字还亮着。
-
-/**
- * 一串键名 → 顶栏那一行（单行 `body2`，超宽画省略号）。
- *
- * @param ordered 这一串是**按顺序触发**那一档的成员 —— 念成「A 后 B 再 C」。
- *   判据是 `ComboKey.ordered`，与 [comboLabel] 同一条：顶栏这一格**没有副标题**可挂先后，
- *   先后只能念进这一句（列表行那边由副标题承担，标题一律念「和」）
- */
-private fun keyNames(
-    names: List<String>,
-    color: Color,
-    ordered: Boolean = false,
-): @Composable () -> Unit =
-    {
-        //  不分顺序两边留空格（与列表行标题同一个写法）；
-        //  按顺序的那句由 `comboOrderedLabelOf` 统一给。
-        val namesText = if (ordered) comboOrderedLabelOf(names) else names.joinToString(" $comboMemberSeparator ")
-        Text(
-            text = namesText,
-            style = COUITheme.textStyles.body2,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 
 /**
  * 当前这颗键在界面上叫什么 —— 侧键那一组仍叫「快捷键」，收集来的键用它自己的名字。
@@ -591,7 +554,7 @@ private fun keyNames(
 internal fun SettingsPage.editingKeyName(): String =
     KeyWatchState
         .editing(configState.config.value)
-        .let { if (it.isCustom) it.label else I18n.get(Strings.BINDING_SECTION_KEYS) }
+        .let { if (it.isCustom) it.label else I18n.get("binding_section_keys") }
 
 /**
  * 「独立设置」页那一行副标题 —— 在改**哪一颗键 / 哪一组组合**。
@@ -619,62 +582,3 @@ internal fun SettingsPage.settingsTargetLabel(target: SettingsTarget): String {
         }
     }
 }
-
-/**
- * 同一个东西的**成员键名**（一档组合有几颗就是几个名字）—— 需要逐个上样式的调用点用它。
- *
- *  顶栏副标题要的是名单（组合要按颗分开念）而不是拼好的句子；而「单键叫什么、组合的
- *  成员是谁」只有这一份实现，[settingsTargetLabel] 由它压成一串 —— 两处不会长出不同叫法。
- *
- *  `cfg` 由调用点给（而不是收成 `SettingsPage` 的扩展）：这一支是纯取名，不碰页面状态，
- *  于是「页面扩展成员」这本账不会因为多一个读者就涨一格。
- */
-internal fun settingsTargetNames(
-    cfg: Config,
-    target: SettingsTarget,
-): List<String> =
-    when (target) {
-        is SettingsTarget.Key -> {
-            //  单键直接写名字（`keyName`）：内置键的 `label` 只是配置里那一份，字典换成英文时
-            //  它不会跟着变 —— 走同一个出口才与「按键功能」页清单、执行提示同一个叫法。
-            listOf(keyName(target.id))
-        }
-
-        is SettingsTarget.Combo -> {
-            cfg.combos
-                .firstOrNull { it.id == target.id }
-                ?.let { comboKeyNames(cfg, it) }
-                // 那一组刚被删掉（退场那一帧）：报 id 总比空串强，页面自己会退
-                ?: listOf(target.id)
-        }
-    }
-
-/**
- * **按住**那一档的副标题 —— 一句话「A按住后 B」/「A按住后 B 和 C」。
- *
- *  与组合列表那一行的标题**逐字相同**（`comboTitleText`）：语序在模板里（首键之后念「后」）、
- *  名字在 `Text` 里，区别只是这边按颗分开渲染、那边是一整串文字。
- *
- *  三处顶栏共用这一支：组合编辑页、「按键设置」里那一档组合的独立设置 —— 它们说的是同一档组合，
- *  不该两种念法。
- *
- *  **这一句不表达先后**（不分顺序与按顺序长得一样）：先后在列表行的副标题里
- *  （`comboOrderSummary`），而顶栏这一格只有一句话的位置，不再为它换连接词。
- *
- * @param color 这一行的字色 —— 恒定是库那档次要色（`subtitleColor`，停用与否都不压暗）
- */
-private fun holdComboChips(
-    cfg: Config,
-    combo: ComboKey,
-    color: Color,
-): @Composable () -> Unit =
-    {
-        val names = comboKeyNames(cfg, combo)
-        //  首键就是 `keys` 第一位（迁移之后老配置也已是这个形状），不再需要「要不要倒过来」
-        ChipSentence(
-            template = holdSentenceTemplate(names.size - 1, holdThen = true),
-            names = names,
-            style = COUITheme.textStyles.body2,
-            color = color,
-        )
-    }

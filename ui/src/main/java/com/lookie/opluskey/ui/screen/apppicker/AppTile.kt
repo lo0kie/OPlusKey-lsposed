@@ -1,15 +1,10 @@
 package com.lookie.opluskey.ui.screen.apppicker
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,13 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.command.platform.AppCloneCatalog
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.Feedback
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.model.page.APP_KIND_TAG_INSIDE
-import com.lookie.opluskey.ui.model.page.APP_KIND_TAG_RADIUS
 import com.lookie.opluskey.ui.model.page.APP_STATE_ICON_SIZE
 import com.lookie.opluskey.ui.model.target.LaunchableApp
 import com.lookie.opluskey.ui.model.theme.APP_KIND_MODULE_DARK
@@ -38,10 +31,12 @@ import com.lookie.opluskey.ui.model.theme.isDarkScheme
 import com.lookie.opluskey.ui.style.AnimatedFade
 import com.lookie.opluskey.ui.style.CenteredInInsets
 import com.lookie.opluskey.ui.style.DrawablePainter
+import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.ProgressIndicatorDefaults
 import io.github.suqi8.coui.kmp.basic.RotatingProgressIndicator
-import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,20 +115,21 @@ internal fun SettingsPage.AppIconByPkg(
         Image(
             painter = painter,
             contentDescription = null,
-            // `fillMaxHeight` 把高度钉在内容区整高上（行高见 [APP_ROW_HEIGHT]），`aspectRatio(1f)`
-            // 再按高度算宽度。顺序不能反：先 `aspectRatio` 会拿宽度当基准。
-            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+            modifier = Modifier.size(APP_ICON_SIZE),
         )
     } else if (!resolved) {
         // **还在取**：留一块同尺寸的空白，不要画通用字形。
         //  否则每一行都会走「通用字形 → 真图标」那一下跳变，进页/滚动时满屏都在闪
         //  （真机反馈：「选择应用的图标进去后会闪一下」）。
-        Spacer(Modifier.fillMaxHeight().aspectRatio(1f))
+        Spacer(Modifier.size(APP_ICON_SIZE))
     } else {
         // 问过一轮、确实没有（包已删 / 取图标抛异常）—— 这时才退回通用「应用」字形
-        Icon(PageIcons.MenuStock, null, Modifier.fillMaxHeight().aspectRatio(1f))
+        Icon(PageIcons.MenuStock, null, Modifier.size(APP_ICON_SIZE))
     }
 }
+
+/** 应用行行首图标的边长 —— 与 COUI `BasicComponent` 的默认图标档一致（24dp）。 */
+private val APP_ICON_SIZE = 24.dp
 
 /**
  * 取一次应用图标 —— **跨进程**，只能在 IO 上跑；取不到返回 `null` 并记一行 `d`。
@@ -174,14 +170,14 @@ private suspend fun SettingsPage.loadIconOnce(
  * @param visible 显不显示（三种形态互斥，判据在调用点）
  * @param topInset 顶上要让出的那一档（顶栏 + 搜索带）
  * @param text 下面那句话
- * @param glyph 上面那颗字形（转圈 / 图标）；取色由这一份给（次要文字色）
+ * @param illustration 插画槽（转圈 / 图标），由 COUI `EmptyState` 负责尺寸与居中
  */
 @Composable
 internal fun BoxScope.PageStatePlaceholder(
     visible: Boolean,
     topInset: Dp,
     text: String,
-    glyph: @Composable (Color) -> Unit,
+    illustration: @Composable () -> Unit,
 ) {
     //  摆位走全项目那一层（[CenteredInInsets]）：浮层这一档的高度是「整屏」，
     //  与列表项（`fillParentMaxHeight`）、滚动内容（量好的一块）只在高度从哪来上不同。
@@ -190,9 +186,12 @@ internal fun BoxScope.PageStatePlaceholder(
         topInset = topInset,
     ) {
         AnimatedFade(visible = visible) {
-            //  排版（字形 32dp 定框 + 说明 + 居中）全在 [Feedback] 里 —— 与「条件执行」「已保存的
-            //  命令」那两处空态同一份。这一层只负责「浮在列表上、让出顶栏、显隐淡入淡出」。
-            Feedback(glyph = glyph, text = text)
+            //  排版、插画槽与居中全由 COUI `EmptyState` 负责；这一层只管「浮在列表上、让出顶栏、显隐淡入淡出」。
+            EmptyState(
+                title = text,
+                modifier = Modifier.fillMaxSize(),
+                illustration = illustration,
+            )
         }
     }
 }
@@ -205,17 +204,20 @@ internal fun BoxScope.PageStatePlaceholder(
  *  迟早有一处只换了 `size` ——那等于只多留白、圈没变大（这一处原先正是这么错的，见下面那段注释）。
  *
  * @param tint 圈的取色 —— 由调用点给（两处都是次要文字色，但那一条判据属于空态那一层）
+ * @param size 画布边长 —— 在 `EmptyState` 插画槽里与字形同档
  */
 @Composable
-internal fun PageStateSpinner(tint: Color) {
-    // 库那套三个数是按 26dp 画布算出来的，只把 `size` 换成 32dp 等于只多留白、
-    // 圈没变大 —— 三个数要按同一比例一起放大（比例由 `APP_STATE_ICON_SIZE` 现算）。
+internal fun PageStateSpinner(
+    tint: Color,
+    size: Dp = APP_STATE_ICON_SIZE,
+) {
+    // 库那套三个数是按 26dp 画布算出来的，放大 `size` 时三个数要按同一比例一起放大。
     val spinnerScale =
-        APP_STATE_ICON_SIZE.value /
+        size.value /
             ProgressIndicatorDefaults.DefaultRotatingProgressIndicatorSize.value
     RotatingProgressIndicator(
         color = tint,
-        size = APP_STATE_ICON_SIZE,
+        size = size,
         ringDiameter = ProgressIndicatorDefaults.DefaultRotatingProgressIndicatorRingDiameter * spinnerScale,
         strokeWidth = ProgressIndicatorDefaults.DefaultRotatingProgressIndicatorStrokeWidth * spinnerScale,
     )
@@ -224,10 +226,10 @@ internal fun PageStateSpinner(tint: Color) {
 /**
  * 应用种类标签的配色 —— 用户 / 系统 / 模块三档各一个色（区分开）。
  *
- *  · 用户 = 中性（`onSurfaceVariantSummary`）—— 大多数行都是它，不抢眼；
+ *  · 用户 = 中性（`labelSecondaryVariant`）—— 大多数行都是它，不抢眼；
  *  · 系统 = 主题色（`primary`，库那套色板里的蓝）；
  *  · 模块 = 紫（[APP_KIND_MODULE_LIGHT] / [APP_KIND_MODULE_DARK]）—— 库色板只有蓝与红两个色相，
- *    第三个色相得自己定一份，按背景亮度切深浅（与 `popupSurfaceColor` 同一套判据）。
+ *    第三个色相得自己定一份，按背景亮度切深浅（与主题色板同一套判据）。
  */
 @Composable
 internal fun appKindTagTint(
@@ -248,7 +250,7 @@ internal fun appKindTagTint(
         }
 
         else -> {
-            COUITheme.colorScheme.onSurfaceVariantSummary
+            COUITheme.colorScheme.labelSecondaryVariant
         }
     }
 
@@ -268,13 +270,8 @@ internal fun cloneTagTint(): Color =
  * 系统应用混进来，光看名字分不出来（「设置」「信息」既有系统的也有用户装的）；关着时以
  * 用户应用为主，逐行挂标签纯属噪音。「不可打开」不看那个开关：任何一行拉不起来都该有。
  *
- * 样式是一枚胶囊（`footnote2` + 低透明度底 + 4dp 圆角）；不用库的 `Chip` —— 那是可选中
- * 的筛选控件，这里要的只是纯展示的小标记。底色由**文字色的低透明度**派生，所以调用点
- * 只需要给颜色。
- *
- * **竖向对齐靠行盒本身**：行盒贴着墨迹（见 `AppTextStyles` 的行高样式），胶囊高度 = 行盒 +
- * 上下对称 padding ⇒ 胶囊中线就是墨迹中线，行里 `CenterVertically` 摆上去就与标题齐 ——
- * 这里不另加偏移量，也不再有「按字形边界修正」那一层。
+ * 样式走 COUI `TagView`（ColorOS 的 `COUITagView`）：圆角、字号、内边距用库默认，
+ * 底色仍由**文字色的低透明度**派生，所以调用点只需要给颜色。
  *
  * @param text 标签文字
  * @param tint 标签色（文字与底色都由它派生）—— 三档的配色见 [appKindTagTint]，
@@ -286,22 +283,35 @@ internal fun SettingsPage.AppKindTag(
     tint: Color,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier =
-            modifier
-                .background(
-                    color = tint.copy(alpha = APP_KIND_TAG_BG_ALPHA),
-                    shape = RoundedCornerShape(APP_KIND_TAG_RADIUS),
-                ).padding(APP_KIND_TAG_INSIDE),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            //  胶囊高度由**行盒 + 上下对称 padding** 撑出来，所以只要把行盒收紧，
-            //  文字就落在胶囊的几何中心 —— 换字体也不会偏，不用比例补偿。
-            style = COUITheme.textStyles.footnote2,
-            color = tint,
-            maxLines = 1,
-        )
-    }
+    TagView(
+        text = text,
+        modifier = modifier,
+        colors =
+            TagViewDefaults.tagViewColors(
+                containerColor = tint.copy(alpha = APP_KIND_TAG_BG_ALPHA),
+                contentColor = tint,
+            ),
+    )
+}
+
+/**
+ * 当前选中行名字旁边那枚实心标签（「已选」）。
+ *
+ *  走 COUI `TagView` 的实心样式：主题主色底 + `onPrimary` 文字，与旁边低透明度底色的小标签区分开。
+ */
+@Composable
+internal fun SettingsPage.AppSelectedTag(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = COUITheme.colorScheme
+    TagView(
+        text = text,
+        modifier = modifier,
+        colors =
+            TagViewDefaults.tagViewColors(
+                containerColor = scheme.primary,
+                contentColor = scheme.onPrimary,
+            ),
+    )
 }

@@ -3,18 +3,14 @@ package com.lookie.opluskey.ui.screen.apppicker
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.command.platform.AppEntry
 import com.lookie.opluskey.command.platform.MiniWindowSupport
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.appKeyOf
@@ -22,14 +18,9 @@ import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageCornerFab
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
-import com.lookie.opluskey.ui.input.AppInputField
-import com.lookie.opluskey.ui.input.AppInputOptions
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.model.page.PAGE_TOP_PADDING
 import com.lookie.opluskey.ui.rememberAppPickerUiState
 import com.lookie.opluskey.ui.state.picker.AppPickerUiState
 import com.lookie.opluskey.ui.state.picker.PickedDetail
-import com.lookie.opluskey.ui.state.signal.BandHeight
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,126 +77,19 @@ internal const val XPOSED_MODULE_SETTINGS_CATEGORY = "de.robv.android.xposed.cat
 internal const val LIBXPOSED_PROVIDER = "io.github.libxposed.service.XposedProvider"
 
 /**
- * 两条搜索带最多收多少个字符。
- *
- *  这是**筛选用的一行字**，不是内容：100 个字早就够把任何一个应用名 / 组件名写完，再多的部分
- *  只会在框里挤成一条看不懂的长串（而且过滤照样什么都匹配不上）。超出的部分由 [AppInputField]
- *  按码点直接吃掉 —— 与别的输入框同一条账，不靠调用点自己截。
- *
- *  两页共用这一档：那两条带子是同一个组件（见 [PickerSearchBand]），限一个不限另一个，
- *  表现上就是「同一副长相、一个能打一百多字一个不能」。
- */
-internal const val PICKER_QUERY_MAX_LENGTH = 100
-
-/**
- * 「选择应用」页那条搜索带（固定搜索框）—— 挂在顶栏的 `bottomContent` 里。
- *
- * 位置是折叠栏底边（顶栏自己排的），底色 / 模糊 / 下沿细线都由顶栏那层负责。搜索词是页面级
- * 状态 [SettingsPage.picker]；高度报给 [SettingsPage.bands]，列表顶上那个
- * 占位 Spacer 读它。
- */
-@Composable
-internal fun SettingsPage.AppSearchBand() {
-    PickerSearchBand(
-        query = picker.filter.value,
-        onQueryChange = { next ->
-            // 空表时**不接受空白开头的输入**：打一个空格等于没打（否则搜索框里先出现一个看不见的
-            //  空格，后面打的字全带着它，看着像「搜了但没结果」）。
-            //  一旦已经有内容就**照收**：应用名里可能真要空格（`We Chat` 那种），拦掉就打不进去。
-            picker.filter.value = if (picker.filter.value.isEmpty()) next.trimStart() else next
-        },
-        label = I18n.get(Strings.APP_PICKER_SEARCH_APP),
-        height = bands[Screen.APP_PICKER],
-        //  空着搜索框时把「列出来几行」写上（那两个显示开关算过、搜索词不算 —— 空着时两者一样）
-        count = appPickerUi.shown.size,
-    )
-}
-
-/**
- * 「选择界面」页那条搜索带 —— 与「选择应用」页**同一份**（同一个位置、同一档边距），
- * 只是搜索词与上报的高度各归各的。
- */
-@Composable
-internal fun SettingsPage.ActivitySearchBand() {
-    PickerSearchBand(
-        query = picker.activityFilter.value,
-        onQueryChange = { next ->
-            picker.activityFilter.value =
-                if (picker.activityFilter.value.isEmpty()) next.trimStart() else next
-        },
-        label = I18n.get(Strings.APP_PICKER_SEARCH_ACTIVITY),
-        height = bands[Screen.ACTIVITY_PICKER],
-        //  这一页的清单是页面里 `remember` 出来的（见 `ActivityPickerList`），顶栏这条带子读不到 ——
-        //  由那一页把条数交到页面对象上（`AppPickerState.entryCount`，两节合计）
-        count = picker.entryCount.value,
-    )
-}
-
-/**
- * 两条搜索带共用的那一份 —— 位置、边距、高度上报只有这一处。
- *
- *  两页的搜索框长得必须一样（用户在这两页之间来回跳），所以参数只留「搜什么」「量到哪」
- *  与「现在有多少条」，尺寸、边距与字数上限（[PICKER_QUERY_MAX_LENGTH]）都写死在这里。
- *
- * @param count 把当前列出来的条数写进占位文案（`搜索应用 (42)`）。
- *   只在**搜索框空着**时才加：一旦有输入，占位本来就该说的是「你在搜什么」，再挂个数字
- *   反而让人以为那是搜出来的条数。`null` / 0 一律不加（清单还没读到时不摆一个 `(0)`）。
- */
-@Composable
-internal fun SettingsPage.PickerSearchBand(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    label: String,
-    height: BandHeight,
-    count: Int? = null,
-) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .onSizeChanged { height.report(it.height) },
-    ) {
-        //  **走项目那层**（[AppInputField]）而不是直接用库的 `InputField`：换行折在那一层 ——
-        //  搜索词是页面级的，粘一段带换行的字进来在框里同样一个字都看不见。
-        //  `expanded` / `onExpandedChange` / `onSearch` 由那一层定死（不展开、搜索键不做事）：
-        //  库那套展开态是「点搜索框撑开一页结果」用的，本页本身就是结果列表；而且
-        //  `expanded = true` 会让 `label` 一直不显示，占位文案就没了。
-        //  上下两档与别处同一套，且两档同值（都是 [PAGE_TOP_PADDING]）。
-        AppInputField(
-            query = query,
-            onQueryChange = onQueryChange,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    // 左右与顶栏标题同一条线（都是 [PAGE_MARGIN]）—— 搜索框、下面那些卡片、上面
-                    //  的大标题左对齐；顶栏那三个 padding 也是这一档（见 `PageHeader`）。
-                    // 纵向只带下边一档（[PAGE_TOP_PADDING]）：带子贴着折叠栏下沿，
-                    // 下边这一档就是带子与内容之间的间距，各页同一档。
-                    .padding(
-                        start = PAGE_MARGIN,
-                        end = PAGE_MARGIN,
-                        bottom = PAGE_TOP_PADDING,
-                    ),
-            label = labeledCount(label, count, query),
-            // 搜索词只是一行筛选用字，不给人往框里塞一篇 —— 见 [PICKER_QUERY_MAX_LENGTH]
-            options = AppInputOptions(maxLength = PICKER_QUERY_MAX_LENGTH),
-        )
-    }
-}
-
-/**
  * 占位文案带上条数：`搜索应用` → `搜索应用 (42)`。
  *
  *  三个条件全满足才加：给了数字、数字大于 0、**搜索框是空的**（有输入时那行占位读的是
- *  「你在搜什么」，挂个数字会被当成搜索结果条数）。句式收在 [Strings.COMMON_SEARCH_COUNT_FORMAT]：
+ *  「你在搜什么」，挂个数字会被当成搜索结果条数）。句式收在 ["common_search_count_format"]：
  *  两个语言档同一写法，只有 `label` 那一截不同。
  */
-private fun labeledCount(
+internal fun labeledCount(
     label: String,
     count: Int?,
     query: String,
 ): String =
     if (count != null && count > 0 && query.isEmpty()) {
-        I18n.format(Strings.COMMON_SEARCH_COUNT_FORMAT, label, count)
+        I18n.format("common_search_count_format", label, count)
     } else {
         label
     }
@@ -317,7 +201,7 @@ private fun SettingsPage.AppPickerPlaceholders(
         PickListLoadingState(
             visible = ui.loaded == null && !ui.failed,
             topInset = topInset,
-            text = I18n.get(Strings.APP_PICKER_LOADING_APPS),
+            text = I18n.get("app_picker_loading_apps"),
         )
         PickListFailedState(
             visible = ui.loaded == null && ui.failed,
@@ -450,8 +334,8 @@ private fun SettingsPage.SelectionPrune(ui: AppPickerUiState) {
 /** 下拉刷新那四句 —— 库默认是英文（"Pull down to refresh" …），这一页是中文界面。 */
 internal fun pickerRefreshTexts(): List<String> =
     listOf(
-        I18n.get(Strings.APP_PICKER_PULL_REFRESH),
-        I18n.get(Strings.APP_PICKER_RELEASE_REFRESH),
-        I18n.get(Strings.APP_PICKER_REFRESHING),
-        I18n.get(Strings.APP_PICKER_REFRESH_DONE),
+        I18n.get("app_picker_pull_refresh"),
+        I18n.get("app_picker_release_refresh"),
+        I18n.get("app_picker_refreshing"),
+        I18n.get("app_picker_refresh_done"),
     )

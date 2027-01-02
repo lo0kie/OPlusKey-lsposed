@@ -14,7 +14,6 @@ import com.lookie.opluskey.command.ActionRunner
 import com.lookie.opluskey.core.ProcClock
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.config.ConfigStore
-import com.lookie.opluskey.core.config.VariableStore
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.reflect.ActivityThreadCompat
@@ -47,7 +46,7 @@ object GestureReceiver {
      * **动作执行**用的那条线程 —— 与主线程分开。
      *
      *  一条手势进来之后要做：读配置（`ConfigStore.read`，stat + 解混淆 + JSON）、
-     *  读变量表、`ConditionProbe` 的多次 binder、`ActionNotice` 的 PM 查询、`Settings` 读写。
+     *  `ConditionProbe` 的多次 binder、`ActionNotice` 的 PM 查询、`Settings` 读写。
      *  这些全放在广播回调里（主线程）时，慢磁盘 / 慢 binder 就是宿主 ANR，动作还可能被系统丢掉。
      *
      *  **单线程、串行**：手势是有序的（DOWN/UP、连续触发），并发执行会让「同一条命令两次」
@@ -174,11 +173,6 @@ object GestureReceiver {
         GestureExec.attach(ActionRunner(context = ctx, handler = handler, platform = CommandPlatformImpl { ctx }), ctx) { config ->
             sendAlive(ctx, config.global.enabled)
         }
-
-        // 变量：**这台机器重启过**就把带「重启后重置」的那几颗拉回初始值。判据是开机的 wall clock
-        //  变了（`VariableStore.applyBootResets`）；同一次开机里反复起进程不会重复重置。
-        //  放在执行器装好之后 —— 再早的话这条链路上别的东西都还没就绪。
-        XLog.guard("变量开机重置") { VariableStore.applyBootResets() }
 
         keepProcessAwake(ctx)
 

@@ -2,12 +2,9 @@ package com.lookie.opluskey.ui.write
 
 import com.lookie.opluskey.core.config.ConfigStore
 import com.lookie.opluskey.core.config.withIdentityOf
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +19,7 @@ import kotlinx.coroutines.withContext
 //  · [resetCurrentProfile] —— 「更多选项 → 切换配置」菜单里的「重置配置」：只重建**当前选中的
 //    那一份**（内容 + 它的命令库），名字与位次保留；
 //  · [resetModule] —— 首页 `⋮` 菜单里的「重置模块」：**这个模块落过的盘全回出厂** ——
-//    配置槽（含配置列表里那几份）、命令库、变量、界面状态，一个不留。
+//    配置槽（含配置列表里那几份）、命令库、界面状态，一个不留。
 
 /**
  * **重置当前选中的那份配置** —— 内容按 `DEFAULT` 重建、它自己的命令库清空；**名字与位次保留**。
@@ -56,7 +53,6 @@ internal suspend fun SettingsPage.resetCurrentProfile() {
         // 没写成 ⇒ 把只读位**还原**：它是「手上这份不是用户的真相」的判据，清着不放的话，
         //  之后任何一次普通写入都会以这份默认值落盘，把用户配置抹掉（比原样留着更糟）。
         configState.readOnly = wasConfigReadOnly
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return
     }
     // 命令库是**另一份文件**、另有自己的只读位（[ConfigState.commandsReadOnly]），清空前一起放开；
@@ -76,11 +72,11 @@ internal suspend fun SettingsPage.resetCurrentProfile() {
 
 /**
  * **重置整个模块** —— 这个模块落过的盘**全回出厂**：配置槽（含配置列表里那几份）、命令库
- * （含每份配置各自的）、变量表、界面状态，一个不留。
+ * （含每份配置各自的）、界面状态，一个不留。
  *
  *  为什么是「整盘清空」而不是逐个槽推演「删这份要连带删哪几份」：那是「删配置」那条路的账，
  *  而这里要的只是回出厂 —— 当前那份随后会重建，其余全都该消失（用户口径「重置所有的模块配置」）。
- *  按槽逐个删反而会漏：配置列表、每份配置的命令库 / 变量、界面状态各有一套命名，漏一个就是
+ *  按槽逐个删反而会漏：配置列表、每份配置的命令库、界面状态各有一套命名，漏一个就是
  *  一份谁也认不出的孤儿文件。
  *
  *  **顺序**：先整盘删，再写回一份出厂配置 —— `write` 那一步同时把新配置广播给注入侧、刷新页面
@@ -88,11 +84,11 @@ internal suspend fun SettingsPage.resetCurrentProfile() {
  */
 internal suspend fun SettingsPage.resetModule() {
     val what = "重置模块"
-    XLog.w("菜单：$what（模块全部落盘数据回出厂：配置槽 / 命令库 / 变量 / 界面状态）")
+    XLog.w("菜单：$what（模块全部落盘数据回出厂：配置槽 / 命令库 / 界面状态）")
     // 只读态下这一项同样是「明说要丢掉重来」的正门（见 [resetCurrentProfile] 那段说明）
     val wasConfigReadOnly = releaseConfigReadOnly(what)
     val wasCommandsReadOnly = releaseCommandsReadOnly(what)
-    //  整盘删（含命令库 / 变量 / 界面状态）也是文件 IO，与下面那份出厂配置一样放 IO 上。
+    //  整盘删（含命令库 / 界面状态）也是文件 IO，与下面那份出厂配置一样放 IO 上。
     val wiped = withContext(Dispatchers.IO) { ConfigStore.files().deleteAll() }
     if (!wiped) XLog.w("$what：有文件没删掉（继续写回出厂配置，删不掉的留在盘上）")
     //  出厂配置：**连名字与位次一起回默认** —— 配置列表也要回到「只有默认这一份」
@@ -101,7 +97,6 @@ internal suspend fun SettingsPage.resetModule() {
         // 与另一支同一条纪律：没写成 ⇒ 只读位还原（否则后续任何一次普通写入都会拿默认值落盘）
         configState.readOnly = wasConfigReadOnly
         configState.commandsReadOnly = wasCommandsReadOnly
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED))
         return
     }
     //  命令表要跟着清空：文件已经没了，但**内存里那份**还在（界面与执行侧都还看得见旧命令）。
@@ -155,17 +150,9 @@ private fun SettingsPage.reportReset(
         }
 
         cleared == CommandsSave.Failed -> {
-            hint(I18n.get(Strings.TOAST_CONFIG_CLEAR_FAILED))
         }
 
         else -> {
-            hint(
-                if (moduleReset) {
-                    I18n.get(Strings.TOAST_MODULE_RESET)
-                } else {
-                    I18n.get(Strings.TOAST_CONFIG_CLEARED)
-                },
-            )
         }
     }
 }

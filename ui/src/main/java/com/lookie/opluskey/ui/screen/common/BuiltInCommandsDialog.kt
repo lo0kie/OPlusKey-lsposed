@@ -6,19 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.mergeCommandSeeds
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.dialog.PickerOption
-import com.lookie.opluskey.ui.dialog.PickerRows
-import com.lookie.opluskey.ui.feedback.hint
-import com.lookie.opluskey.ui.kit.DialogButtonRow
-import com.lookie.opluskey.ui.kit.DialogPositiveStyle
-import com.lookie.opluskey.ui.kit.FrostedDialog
-import com.lookie.opluskey.ui.row.AddedTag
+import com.lookie.opluskey.ui.dialog.PickerDialogSetup
+import com.lookie.opluskey.ui.kit.DismissibleChoiceDialog
 import com.lookie.opluskey.ui.screen.addBuiltInCommands
 import com.lookie.opluskey.ui.state.page.builtInCommandSeeds
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.layout.ListDialogItem
 
 // 「内置命令」那一窗 —— 加号先问来源（内置 / 手动），这一支是「内置」那一半。
 //
@@ -46,7 +42,7 @@ import com.lookie.opluskey.ui.state.page.builtInCommandSeeds
  *  `cmd:<名字>` 钉进常用命令清单（已有则不重复钉）。两处各自去重，回执报「加了几条 / 跳过几条」。
  *  写失败时**不关窗**（可以直接再点一次）。
  *
- * @param show 开着没有 —— 原样递给 [FrostedDialog]（退场动画靠它，别在外面判）
+ * @param show 开着没有 —— 原样递给 COUI `OverlayMultiChoiceDialog`（退场动画靠它，别在外面判）
  * @param onDismiss 收起
  */
 @Composable
@@ -69,50 +65,42 @@ internal fun SettingsPage.BuiltInCommandsDialog(
     //  勾选的是**下标**：名字会随语言变，拿名字当键会在换语言那一刻全部失配。
     //  每次打开都回到「全勾」（已添加的除外）—— 上一趟留下的选择不该带进下一趟。
     var picked by remember(show) { mutableStateOf(seeds.indices.filterNot { added[it] }.toSet()) }
-    FrostedDialog(
+    val title = I18n.get("common_commands_builtin_title")
+    PickerDialogSetup(show = show, title = title, onDismiss = onDismiss)
+    DismissibleChoiceDialog(
         show = show,
-        title = I18n.get(Strings.COMMON_COMMANDS_BUILTIN_TITLE),
-        onDismiss = onDismiss,
-        //  居中是**这一窗的要求**（用户口径）：它是一段短清单，不是要往下拖着看的抽屉。
-        centered = true,
-        footer = {
-            DialogButtonRow(
-                onNegative = onDismiss,
-                onPositive = {
+        title = title,
+        items =
+            seeds.mapIndexed { index, seed ->
+                val done = added[index]
+                ListDialogItem(
+                    text = seed.command.name,
+                    //  已经在清单里：这一条收不进去了（再收也只会被去重跳过），灰着并写明状态
+                    enabled = !done,
+                    summary = if (done) I18n.get("common_commands_added") else null,
+                )
+            },
+        checked = { it in picked },
+        multiChoice = true,
+        onItemClick = { index ->
+            picked = if (index in picked) picked - index else picked + index
+        },
+        negative =
+            DialogButtonBarAction(
+                text = I18n.get("dialog_cancel"),
+                onClick = onDismiss,
+            ),
+        positive =
+            DialogButtonBarAction(
+                text = I18n.get("combo_add_confirm"),
+                //  一条都没勾时添加没有意义（勾一下就有；全收过时这一颗就是灰的）。
+                enabled = picked.isNotEmpty(),
+                recommended = true,
+                onClick = {
                     //  写失败时不关窗：用户可以直接再点一次（失败提示已由写入口报过）
                     if (addBuiltInCommands(seeds.filterIndexed { index, _ -> index in picked })) onDismiss()
                 },
-                positiveStyle =
-                    DialogPositiveStyle(
-                        //  一条都没勾时添加没有意义（勾一下就有；全收过时这一颗就是灰的）。
-                        //  但**不是按不动**：按禁用色画、点一下说「没有选择」——
-                        //  灰着一颗按钮、点了没反应，是最容易被当成「坏了」的形态
-                        //  （见 `DialogPositiveStyle.onDisabledClick`）。
-                        enabled = picked.isNotEmpty(),
-                        onDisabledClick = { hint(I18n.get(Strings.COMMON_COMMANDS_NONE_SELECTED)) },
-                        label = I18n.get(Strings.COMBO_ADD_CONFIRM),
-                    ),
-            )
-        },
-    ) {
-        PickerRows(
-            options =
-                seeds.mapIndexed { index, seed ->
-                    val done = added[index]
-                    PickerOption(
-                        label = seed.command.name,
-                        //  已经在清单里：这一条收不进去了（再收也只会被去重跳过），灰着
-                        enabled = !done,
-                        //  行尾写明「已添加」—— 只有灰字的话读起来像坏了
-                        trailing = if (done) ({ AddedTag() }) else null,
-                    )
-                },
-            isSelected = { it in picked },
-            onClick = { index -> picked = if (index in picked) picked - index else picked + index },
-            //  退场那一段不再派发（与选择器那一族同一条口径）
-            interactive = show,
-            //  点灰行说一句为什么（不然那一下毫无反应）
-            onDisabledClick = { hint(I18n.get(Strings.COMMON_COMMANDS_ADDED_HINT)) },
-        )
-    }
+            ),
+        onDismissRequest = onDismiss,
+    )
 }

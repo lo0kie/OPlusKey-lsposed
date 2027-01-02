@@ -84,6 +84,8 @@ object Framework {
         val pmEntries: Set<String>,
         val chordCandidates: List<String>,
         val chordEntries: Set<String>,
+        val comboConsumedCandidates: List<String>,
+        val comboConsumedEntries: Set<String>,
         val observerCandidates: List<String>,
         val observerEntries: Set<String>,
         val observerInterceptEntries: Set<String>,
@@ -149,6 +151,8 @@ object Framework {
             pmEntries = setOf("interceptKeyBeforeQueueing"),
             chordCandidates = listOf("com.android.server.input.KeyGestureController"),
             chordEntries = setOf("handleKeyGesture"),
+            comboConsumedCandidates = listOf("com.android.server.input.KeyCombinationManager"),
+            comboConsumedEntries = setOf("isKeyConsumed"),
             //  两处都挂：外层 `OplusKeyEventUtil#onKeyEvent` 与逐条观察者的
             //  `OnKeyEventObserver#onKeyEvent`。哪一层真被 ROM 走到，静态看不出来
             observerCandidates =
@@ -216,9 +220,6 @@ object Framework {
      */
     val HOST_ON_START_COMMAND: String get() = hooks.hostOnStartCommand
 
-    /** 宿主服务内部 Handler 的类名后缀候选（`XxxService$a` 里的 `a`；见 [HookSet] 的说明）。 */
-    val HOST_HANDLER_SUFFIXES: List<String> get() = hooks.hostHandlerSuffixes
-
     /** 那个内部 Handler 上手势消息的落点方法名。 */
     val HOST_HANDLE_MESSAGE: String get() = hooks.hostHandleMessage
 
@@ -234,7 +235,7 @@ object Framework {
     /**
      * 找宿主服务内部那个 Handler 类（`XxxService$后缀`）—— 侧键手势消息真正的落点。
      *
-     *  后缀是混淆名（[HOST_HANDLER_SUFFIXES]），所以按候选**逐个试**（一、7 的候选表 + 五、3 的
+     *  后缀是混淆名（候选表），所以按候选**逐个试**（一、7 的候选表 + 五、3 的
      *  「对不上就退到下一层候选」）：命中的那一行记 `w` 说明用的是哪一个；全部落空时把试过的后缀
      *  一起打出来。这两行的区别正是「服务类没找到」与「服务类在、Handler 后缀变了」的分界 ——
      *  少了它，换一版 ROM 之后只能看到一句「没找到 Handler 类」，断在哪一环说不出来（五、2）。
@@ -415,6 +416,29 @@ object Framework {
             "没找到输入层组合键类（试过 ${hooks.chordCandidates.joinToString("/")}）" +
                 "—— 电源 + 音量的组合仍由 ROM 执行",
         )
+        return emptyList()
+    }
+
+    /**
+     * ROM 组合键「这一下算不算已消费」的判定口（`KeyCombinationManager.isKeyConsumed`）。
+     *
+     *  组合规则被触发后，上游用它给 key event 的 policyFlags 打 `isKeyGestureTriggered`；
+     *  打了就会跳过音量键的正常处理。模块没有真正接管这一对时把它改回未消费，音量键才能
+     *  按系统默认的「音量减」走。
+     *
+     * @return 命中的方法；一个都没命中返回空表（调用方只记日志，不硬猜）
+     */
+    fun findComboConsumedPoints(loader: ClassLoader): List<ChordPoint> {
+        for (name in hooks.comboConsumedCandidates) {
+            val cls = Reflect.findClass(loader, name) ?: continue
+            val scanned = Reflect.methodsOfOrNull(cls) ?: continue
+            val hit = scanned.filter { !it.isSynthetic && it.name in hooks.comboConsumedEntries }
+            if (hit.isNotEmpty()) return hit.map { ChordPoint(cls, it) }
+            XLog.w(
+                "${cls.name} 上没有 ${hooks.comboConsumedEntries.joinToString("/")}()，" +
+                    "ROM 组合判定的消费位改不了",
+            )
+        }
         return emptyList()
     }
 
@@ -619,14 +643,7 @@ object Framework {
         const val SERVICE_MANAGER = "android.os.ServiceManager"
 
         /**
-         * `android.app.ActivityManager` —— 只为它那个静态 `getService()`（拿 IActivityManager）。
-         *
-         *  与 [SERVICE_MANAGER] 分开：那是按服务名换 binder 的通用入口，这是 AMS 自己的门面类。
-         */
-        const val ACTIVITY_MANAGER = "android.app.ActivityManager"
-
-        /**
-         * `getService()` —— 两处同名：`ServiceManager.getService(String)` 与 `ActivityManager.getService()`。
+         * `getService()` —— `ServiceManager.getService(String)`。
          *
          *  取值相同，所以只登记一条；调用点各自按名字取，不在这里分叉。
          */

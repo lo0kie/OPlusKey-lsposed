@@ -62,10 +62,6 @@ internal object UpdateState {
         FAILED,
     }
 
-    /** 正在查（界面上「运行状态」那一行可以据此显示「正在检查更新」）。 */
-    var checking by mutableStateOf(false)
-        private set
-
     /** 查到的新版本；`null` = 没查到 / 已是最新 / 用户说了「不再提示」。 */
     var offer by mutableStateOf<ReleaseInfo?>(null)
         private set
@@ -80,15 +76,6 @@ internal object UpdateState {
     var pending by mutableStateOf<ReleaseInfo?>(null)
         private set
 
-    /**
-     * 有新版、而且用户**还没把它处理掉** —— 首页那条提示、首页「更多选项」与那一页「版本」行的红点跟它走。
-     *
-     *  由 [pending] 派生，**不另存一份布尔**：两者本来就是同一件事（手上有一条没处理的新版记录），
-     *  各存一处必然分叉（清了弹窗忘清红点那种）。清掉的两种情形见 [pending]。
-     */
-    val hasUpdate: Boolean
-        get() = pending != null
-
     /** 窗里那个「不再提示」勾选框。 */
     var dontRemind by mutableStateOf(false)
 
@@ -102,10 +89,6 @@ internal object UpdateState {
     var showDontRemind by mutableStateOf(true)
         private set
 
-    /** 这一趟是从哪一路取到的（日志与弹窗正文都用它）—— 没查到是 `null`。 */
-    var source by mutableStateOf<UpdateSource?>(null)
-        private set
-
     /** 一遍宿主进程只查一次：重启 / 换包之后才重来（与链路自检同一档）。 */
     private var ranThisProcess = false
 
@@ -113,7 +96,7 @@ internal object UpdateState {
      * 手动与自动两条入口共用的一把锁 —— **同一时刻只跑一趟**。
      *
      *  不加锁时「页面打开那一趟还没回来、用户又点了检查更新」会并发跑两轮：两倍请求，
-     *  而且两轮各自写 [checking] / [offer] / [pending]，后到的那一版会把先到的盖掉
+     *  而且两轮各自写 [offer] / [pending]，后到的那一版会把先到的盖掉
      *  （手动那一轮取到的版本被自动那一轮的旧数据顶掉，弹窗里的版本号跟着变）。
      */
     private val checkLock = Mutex()
@@ -140,7 +123,6 @@ internal object UpdateState {
         //  与自动那一趟互斥（见 [checkLock]）：并发时它排队，不另起一轮。
         checkLock.withLock {
             ranThisProcess = true
-            checking = true
             try {
                 runCheck(host, manual = true)
             } catch (e: CancellationException) {
@@ -151,8 +133,6 @@ internal object UpdateState {
                 //  进程的界面拖垮（一次网络/解析的意外不该有这种后果）。
                 XLog.w("手动检查更新失败（已忽略）：${e.javaClass.simpleName}", e)
                 CheckOutcome.FAILED
-            } finally {
-                checking = false
             }
         }
 
@@ -166,7 +146,6 @@ internal object UpdateState {
         checkLock.withLock {
             //  「每进程一次」的闸在锁内再看一遍：排队等来的那一趟可能正是它刚跑完的那一轮。
             if (ranThisProcess) return
-            checking = true
             try {
                 runCheck(host, manual = false)
                 //  **跑完才落闸**：这一位是「本进程已经问过一次」的意思，请求没发出去（无网 / 页面
@@ -177,8 +156,6 @@ internal object UpdateState {
             } catch (e: Throwable) {
                 XLog.w("检查更新失败（已忽略）：${e.javaClass.simpleName}", e)
                 ranThisProcess = true
-            } finally {
-                checking = false
             }
         }
     }
@@ -254,7 +231,6 @@ internal object UpdateState {
             return CheckOutcome.LATEST
         }
         if (skipped) XLog.w("检查更新：${release.version} 勾过「不再提示」，手动这一趟照弹、不上首页提示")
-        source = from
         dontRemind = false
         //  勾过这一版的人不再被问第二次（见 [showDontRemind]）
         showDontRemind = !skipped
@@ -508,7 +484,7 @@ internal data class LinkCheck(
      *
      *  与「整体状态」那两档同一个读法：字形自己也说结论 —— 服务那条从 `server` 换成 `server-off`、
      *  按键接管从 `pointer` 换成 `pointer-cancel`、使用验证那一档两态都是 `test-pipe`。
-     *  只换字形，颜色仍由 [ok]（与 [neverRed]）决定（见 `ui/screen/about/AboutCards` 的 `statusRow`）。
+     *  只换字形，颜色仍由 [ok]（与 [neverRed]）决定（见 `ui/screen/about/AboutCards` 的 `LinkStatusCard`）。
      */
     val iconBroken: ImageVector = icon,
     val blocking: Boolean = true,
@@ -520,12 +496,4 @@ internal data class LinkCheck(
      *  标红会让用户以为模块坏了，而下面那句「未验证」本身已经把话说清楚了。
      */
     val neverRed: Boolean = false,
-    /**
-     * 这一条红，**只是「跑着旧版」的结果**（换包没重启 ⇒ 两边必然对不上）。
-     *
-     *  它仍然是真故障，但说「重启手机」比说「它异常了」有用得多 —— 首页那句话据此排序：
-     *  别的故障先说，只剩它一个时才说重启。没有这一位的话，「装完包没重启」会压住所有其它故障，
-     *  用户永远看不到真正坏在哪一环（真机撞过）。
-     */
-    val staleOnly: Boolean = false,
 )

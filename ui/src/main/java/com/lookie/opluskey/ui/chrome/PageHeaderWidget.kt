@@ -1,9 +1,6 @@
 package com.lookie.opluskey.ui.chrome
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,7 +9,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -25,10 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,31 +30,24 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.rememberTick
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.model.page.HEADER_ICON_SIZE
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
-import com.lookie.opluskey.ui.model.theme.FROSTED_SURFACE_ALPHA
 import com.lookie.opluskey.ui.state.signal.BandHeight
-import com.lookie.opluskey.ui.style.SOFT_SHADOW
 import com.lookie.opluskey.ui.style.ellipsizeToColumns
-import com.lookie.opluskey.ui.style.frosted
-import dev.chrisbanes.haze.HazeState
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
+import io.github.suqi8.coui.kmp.basic.TopAppBarSearchState
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
+import io.github.suqi8.coui.kmp.blur.TopAppBarGlow
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.theme.LocalContentColor
-import io.github.suqi8.coui.kmp.utils.TiltFeedback
-import io.github.suqi8.coui.kmp.utils.pressable
 
 // 顶栏那一整套：**骨架**（高度通道、折叠几何、那条 `TopAppBar` 本身）、右侧那几颗圆键与
 // 「按一下振一下」、以及副标题按可用宽度截断的两档账本。
@@ -150,38 +136,12 @@ internal fun SettingsPage.collapseHeader(scrollBehavior: ScrollBehavior) {
 }
 
 /**
- * 顶栏折叠到底时的高度 —— [currentHeaderHeight] 的同一笔账，折叠位移取满。
- *
- * 系统栏顶边那一档不能漏，漏了目标行会被压在顶栏底下只露一半。
- */
-@Composable
-internal fun SettingsPage.collapsedHeaderHeight(scrollBehavior: ScrollBehavior): Dp {
-    // 与 `currentHeaderHeight` 同一把尺子：展开高是**量**出来的，折叠量取库给的 `heightOffsetLimit`
-    //  （负值，绝对值就是折叠掉多少）。不拿库的 `CollapsedHeight` 常量对账 —— 它与实测的展开高
-    //  差十几 dp，定位时目标行会跟着偏那么多。
-    val expanded = currentHeaderBand().dp()
-    val limit = scrollBehavior.state.heightOffsetLimit
-    val folded =
-        with(LocalDensity.current) {
-            if (limit.isFinite() && limit < 0f) (-limit).toDp() else 0.dp
-        }
-    return if (expanded > 0.dp) {
-        (expanded - folded).coerceAtLeast(0.dp)
-    } else {
-        TopAppBarDefaults.CollapsedHeight + headerStatusBarPadding()
-    }
-}
-
-/**
  * 本页顶栏 —— 标题 / 副标题 / 右上角动作 / 底下那条固定带（内容按页在 `PageTopBar` 里分派）。
  *
  *  **副标题一律排在标题下面、自己占一行**（库的 `subtitle` 槽位）：它装的是键名 / 应用名 /
  *  命令名，长度不受控，挤在大标题同一行只会把大标题压成省略号。宽度在这一层夹，调用点不该
  *  各自截一遍 —— 夹多少**按这一页当刻的可用宽度算**，展开 / 折叠两档分开判，账本在
  *  `HeaderSubtitleBar`。
- *
- *  `subtitleContent` 给**要画圆角框**的那几页（装键名的：按键绑定 / 按键设置 / 场景动作 /
- *  组合键编辑）：框按名字宽度自己排，那本「按格数截断」的账套不上，所以与 `subtitle` 二选一。
  *
  *  副标题的字色**固定用库那档次要色**，不给参数：原先留了个 `subtitleColor` 只为「这一页整体按不动」
  *  时把它压暗一档，现已撤掉（用户口径：整页禁用时副标题不再压暗 —— 那行装的是这一页在编的名字，
@@ -194,55 +154,42 @@ internal fun SettingsPage.collapsedHeaderHeight(scrollBehavior: ScrollBehavior):
 internal fun SettingsPage.PageHeader(
     title: String,
     subtitle: String = "",
-    subtitleContent: (@Composable () -> Unit)? = null,
     scrollBehavior: ScrollBehavior,
-    state: HazeState,
+    backdrop: LayerBackdrop,
+    showBack: Boolean = true,
+    /** 大标题折叠时副标题要不要跟着隐藏 —— 顶级页不隐藏（用户口径），子页隐藏。 */
+    hideSubtitleOnCollapse: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    /** 展开式搜索的动画状态（只有「选择应用 / 选择界面」两页给），由 COUI `TopAppBar` 驱动标题过渡。 */
+    searchState: TopAppBarSearchState? = null,
 ) {
     //  「按一下振一下」在这一层备好、由两个槽位各自提供给里面的圆键（见 [LocalHeaderTick]）——
     //  调用点不必各自 rememberTick，也不会因为挂在槽位容器上把空白处一起算进去。
     val tick = rememberTick()
+    val headerBand = currentHeaderBand()
     // 顶栏里那条固定带的高度（没有带子时为 0）：上报顶栏高度时扣掉它。
     val bandHeightPx = remember { mutableIntStateOf(0) }
-    val headerBand = currentHeaderBand()
     //  副标题的**最大宽度**在这一层夹，调用点只管传全文（键名 / 应用名 / 命令名都会很长）：
     //  不夹的话会铺满整行、读起来像正文。只改**画出来的那一份** —— 日志与配置仍是原文。
     //  宽度**不是**一个常数：展开态与折叠态各算一档，右侧按钮几颗也进账（口径见
     //  `HeaderSubtitleBar`）。这里只负责把三个宽度量出来写进账本。
     val subtitleBar = rememberHeaderSubtitleBar(scrollBehavior)
-    // 磨砂规格（含模糊半径）统一由 [frosted] 挂，见 [HAZE_FROSTED_STYLE]。
+    val colors = COUITheme.colorScheme
     TopAppBar(
         title = title,
-        //  只走库的 `subtitle` 槽位（标题**下面**、自己占一行，见补丁 `0001`）——
+        //  只走 COUI 2 官方 `subtitle` 槽位（标题**下面**、自己占一行）——
         //  同一行那个 `trailingSubtitle` 槽位不再用：它贴在大标题右边，长一点的键名 / 命令
         //  就把大标题压成省略号，而这一行装的全是不受控的名字（口径见本函数的 KDoc）。
         //
-        //  两档二选一：给了 [subtitleContent]（要画圆角框的那几页）就不再画文字 ——
-        //  框自己会按名字宽度排，`subtitleBar` 那套「按格数截断」是给纯文字算的，套不到框上。
-        subtitle = if (subtitleContent == null) subtitleBar.shown(subtitle) else "",
-        subtitleContent = subtitleContent,
-        //  副标题与主标题之间的 3.5dp 就是设计值：两行的行盒都由 `AppTextStyles` 那一档
-        //  `LineHeightStyle(Center, Trim.Both)` 贴着墨迹算，行盒之间的空隙就是眼睛看到的空隙。
+        subtitle = subtitleBar.shown(subtitle),
+        //  副标题与主标题之间的 3.5dp 就是设计值：两行的行盒都由 `AppTextStyles` 统一分配，
+        //  行盒之间的空隙就是眼睛看到的空隙。
         //  **两行的间距归库**（它按副标题盒子高度堆标题），这里只决定整组离栏底多远 ——
         //  所以下面那条底 padding 抬的是两行一起，间距不受影响。
-        hideSubtitleOnCollapse = false,
-        //  **折叠态让「标题 + 副标题」整组抬上去**（用户口径：副标题到分隔线的距离，与圆键
-        //  到分隔线的距离一样）。
-        //
-        //  做法是给副标题槽加一条**底 padding**，而不是只把墨迹往上挪：库按「副标题占多高」
-        //  把折叠标题堆在它上面（`collapsedTitleY = 52 - 副标题高 - 3.5 - 标题高`），所以副标题
-        //  盒子长高一格，标题跟着上移同一格 —— 两行的 3.5dp 间距不变、整组一起抬，副标题底边
-        //  正好落在圆键底边那条水平线上（两者到底边都是 `(52 - 40) / 2 = 6dp`）。
-        //
-        //  旧做法（只 `offset` 提副标题墨迹 3dp）在这里是错的：标题按库的式子不动，副标题
-        //  上移多少就吃掉多少间距 —— 提到 6dp 时两行会叠在一起。
-        //
-        //  代价：展开态也高这一档（副标题盒子本来按内容量高），于是展开的顶栏多 6dp 空白、
-        //  内容起点跟着下移 6dp；折起来的那条 52dp 栏不受影响。要连这 6dp 都不动，得再给库开
-        //  一个 `titleModifier` 把标题单独上提（与补丁 `0014` 同一形状）—— 6dp 的视觉对齐还不值
-        //  一个库版本，所以先这么办。
-        subtitleModifier = Modifier.padding(bottom = SUBTITLE_BOTTOM_GAP),
+        //  折叠时标题收成折叠栏里的单行标题；副标题只有**顶级页**不隐藏、子页照旧隐藏
+        //  （用户口径：只有顶级页的副标题不隐藏，其他的要隐藏）。
+        hideSubtitleOnCollapse = hideSubtitleOnCollapse,
         //  三个水平边距统一到**卡片那一档**（[PAGE_MARGIN]）：整页所有卡片的外边距、固定带里
         //  的分段控件、选择应用页的搜索框都是这一档，顶栏两侧的圆键与大标题跟着走同一条竖线
         //  （原来用库默认的 `TitlePadding` / `NavigationIconPadding` / `ActionIconPadding`
@@ -253,14 +200,20 @@ internal fun SettingsPage.PageHeader(
         navigationIconPadding = PAGE_MARGIN,
         actionIconPadding = PAGE_MARGIN,
         scrollBehavior = scrollBehavior,
-        // 按比例缩这一档，不整个换 alpha（口径见 FROSTED_SURFACE_ALPHA）
-        color =
-            COUITheme.colorScheme.surface.copy(
-                alpha = COUITheme.colorScheme.surface.alpha * FROSTED_SURFACE_ALPHA,
-            ),
+        searchState = searchState,
+        // 顶栏原来就全程磨砂；固定满档滚动量，沿用 COUI 17「凝光」渐变模糊而不引入滚动显隐。
+        color = Color.Transparent,
+        glow = {
+            TopAppBarGlow(
+                backdrop = backdrop,
+                scrollOffsetPx = { Float.MAX_VALUE },
+                isDark = colors.isDark,
+                baseColor = colors.backgroundWithCard,
+                enabled = true,
+            )
+        },
         modifier =
             Modifier
-                .frosted(state, RectangleShape)
                 // 顶栏自己报高度（含系统栏顶边、**不含下面那条固定带**）——
                 //  页内容顶上那个占位 Spacer 读它，见 `currentHeaderHeight`。
                 //  带子高度各页已各自读过一遍，这里必须扣掉，否则有带子的页面让两次。
@@ -270,8 +223,12 @@ internal fun SettingsPage.PageHeader(
                     subtitleBar.barWidthPx.value = it.width
                 },
         navigationIcon = {
-            CompositionLocalProvider(LocalHeaderTick provides tick) {
-                HeaderBackIcon { subtitleBar.navigationWidthPx.value = it }
+            //  一级页 (底栏四个根页) 没有返回箭头: 根页之间是并列关系, 没有「上一页」可退。
+            //  空槽位宽度为 0, 库会自动把标题和折叠标题起点收回到标题边距。
+            if (showBack) {
+                CompositionLocalProvider(LocalHeaderTick provides tick) {
+                    HeaderBackIcon { subtitleBar.navigationWidthPx.value = it }
+                }
             }
         },
         actions = {
@@ -285,7 +242,7 @@ internal fun SettingsPage.PageHeader(
                         //  按在空白处也会振（见 [LocalHeaderTick]）
                         .onSizeChanged { subtitleBar.actionsWidthPx.value = it.width },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(TopAppBarDefaults.ActionItemSpacing, Alignment.End),
                 content = {
                     CompositionLocalProvider(LocalHeaderTick provides tick) { actions() }
                 },
@@ -345,7 +302,7 @@ internal fun headerReady(headerBand: BandHeight): Boolean {
  * @param density 换算用（`sp` / `dp` → px）
  * @param scrollBehavior 这一页顶栏的滚动状态（读折叠进度）
  * @param screenWidthPx 首帧的栏宽估计值（见上面「宽度从哪来」）
- * @param columnWidthPx 一格多宽（= `body2` 字号的一半），由 [rememberHeaderSubtitleBar] 按主题算
+ * @param columnWidthPx 一格多宽（= `bodyM` 字号的一半），由 [rememberHeaderSubtitleBar] 按主题算
  */
 internal class HeaderSubtitleBar(
     private val density: Density,
@@ -396,14 +353,14 @@ internal class HeaderSubtitleBar(
 /**
  * 拿这一页的 [HeaderSubtitleBar]。
  *
- *  一格 = 半个全角字 = `body2` 字号的一半（14sp → 7dp）。取主题里那一档而不是写死 14sp，
+ *  一格 = 半个全角字 = `bodyM` 字号的一半（约 14sp → 7dp）。取主题里那一档而不是写死 14sp，
  *  按 `sp.toPx()` 换算，所以系统字体放大时格数自动跟着变少。
  */
 @Composable
 internal fun rememberHeaderSubtitleBar(scrollBehavior: ScrollBehavior): HeaderSubtitleBar {
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
-    val columnWidthPx = with(density) { (COUITheme.textStyles.body2.fontSize / 2).toPx() }
+    val columnWidthPx = with(density) { (COUITheme.textStyles.bodyM.fontSize / 2).toPx() }
     return remember(scrollBehavior, columnWidthPx) {
         HeaderSubtitleBar(
             density = density,
@@ -446,17 +403,6 @@ private const val SUBTITLE_ELLIPSIS_COLUMNS = 2
 private const val SUBTITLE_SWAP_AT_COLLAPSED = 0.9999f
 
 /**
- * 副标题底边到栏底（折叠态那条分隔线）的距离 —— 与右侧圆键同一条下边距。
- *
- *  折进 52dp 那条栏之后，圆键（[HEADER_ICON_SIZE]）上下各留 `(52 - 40) / 2 = 6dp`；副标题原先
- *  贴着栏底，两者并排看是「字比按钮低一截」。这里让副标题盒子底下也让出同一条 6dp，
- *  副标题的底边就与圆键的底边落在同一条水平线上（标题被库按副标题高度堆着，跟着一起上移）。
- *
- *  数值由两个常量算出来而不是写死 6：栏高换了、圆键换了，这条边距自己跟着变。
- */
-private val SUBTITLE_BOTTOM_GAP: Dp = (TopAppBarDefaults.CollapsedHeight - HEADER_ICON_SIZE) / 2
-
-/**
  * 这段宽度放得下多少**格**字 —— 副标题两档上限共用的那把尺子。
  *
  *  [columnWidthPx] 是「一格多宽」，由调用点按主题字号算好传进来（这里不读主题：
@@ -494,7 +440,7 @@ private fun expandedSubtitleColumns(
  *  `maxWidth − actionIconPadding − actions − ActionIconGap` 减
  *  `navigationIconPadding + nav + NavigationIconGap`。
  *  其中两个 Gap 直接取库的常量，不抄数值 —— 抄了以后库一调就错位。
- *  这样「右侧有几颗按钮」自然进了账：多一颗就是多一个 `HEADER_ACTION_GAP` + 一个圆键。
+ *  这样「右侧有几颗按钮」自然进了账：多一颗就是多一个间距 + 一个圆键。
  */
 private fun collapsedSubtitleColumns(
     barWidthPx: Int,
@@ -506,9 +452,13 @@ private fun collapsedSubtitleColumns(
     val marginPx = with(density) { PAGE_MARGIN.roundToPx() }
     val navigationGapPx = with(density) { TopAppBarDefaults.NavigationIconGap.roundToPx() }
     val actionGapPx = with(density) { TopAppBarDefaults.ActionIconGap.roundToPx() }
+    //  没有返回键 / 没有右侧动作时库不扣对应的 Gap, 这里跟着它算; 一级页没有返回键,
+    //  漏掉这一支会让副标题无端少掉一格多。
+    val navigationBudget = if (navigationWidthPx > 0) navigationWidthPx + navigationGapPx else 0
+    val actionBudget = if (actionsWidthPx > 0) actionsWidthPx + actionGapPx else 0
     val available =
-        barWidthPx - marginPx - navigationWidthPx - navigationGapPx -
-            marginPx - actionsWidthPx - actionGapPx
+        barWidthPx - marginPx - navigationBudget -
+            marginPx - actionBudget
     return columnsForWidth(available, columnWidthPx)
 }
 
@@ -551,42 +501,12 @@ internal fun Modifier.headerPressTick(tick: () -> Unit): Modifier =
     }
 
 /**
- * 顶栏两颗圆键之间的间距 —— 两个圆不贴在一起（首页那排、选择应用页那两颗、按键页编辑态那两颗
- * 共用这一档；各页各写一个数迟早会差出来）。挂在**左边那颗**后面。
- */
-internal val HEADER_ACTION_GAP = 8.dp
-
-/**
- * 顶栏上的一颗圆键 —— 返回 / ⋮ / 添加 / 新建 / 重置 / 设置全走这一份。
+ * 顶栏上的一颗图标按钮 —— 返回 / ⋮ / 添加 / 新建 / 重置 / 设置全走这一份。
  *
- *  顶栏底下是**磨砂**（半透的页面底色 + 模糊），纯透明的圆键压在上面只剩一个字形，看不出
- *  「这里按得动」；所以垫一层**纯色圆底 + 一层淡阴影**（[SOFT_SHADOW]，与首页大卡片同一档）。
+ *  外观、尺寸、圆角、材质与按压反馈全部使用 COUI 2 默认 [IconButton]；这一层只补项目自己的
+ *  按键触觉与调用方传入的布局修饰。
  *
- *  ## 配色只认角色，不判主题
- *
- *  底色 `surfaceContainer`（不是 `surfaceContainerHigh`：高一档压在磨砂顶栏上偏亮，深色下尤其
- *  刺眼）。这个角色在 Monet 那一档就是 MD3 的 `surfaceContainer`（跟着壁纸走），其余主题档是
- *  COUI 标定过的那一档 —— 所以这里**不需要**按 `LocalAppTheme` 分支，换主题时颜色自己跟着换。
- *
- *  禁用时退到 `disabledSecondaryVariant`（被冲淡的那一档容器色）：灰着的键不该还亮着
- *  （顶栏的「重置」有这一档，见 `CommandHeaderReset`）。
- *
- *  ## 禁用样式是**这一层的能力**（圆底 + 字形两件）
- *
- *  这个圆是本项目自己画的（库的 `IconButton` 那层底色置透明），所以「灰」也得自己画全：
- *  只灰底、字形还亮着，看着像「这颗还能按，只是底色淡了」。
- *  而字形是调用点传进来的（`content` 里那颗 `Icon`），默认 tint 取库的 `LocalContentColor`
- *  —— 于是这里把内容色按 `enabled` 两档递下去，**调用点仍然只写 `Icon(图标)`**，
- *  不必逐个记着判启用状态、也不必各自挑一个灰。
- *
- *  能用那一档取**环境里当前那一刻的值**（不是写死某个色）：顶栏上这几颗原本是什么色就是什么色，
- *  这一层只负责在停用时把它换成 [COUITheme.colorScheme] 的 `disabledOnSecondaryVariant`
- *  —— 与行首图标禁用时同一档（见 `rememberRowIconColor`），全项目一处口径。
- *
- *  阴影不跟着 `enabled` 变：它是「这一块浮在栏上」的几何，不是这一颗此刻能不能按。
- *
- * @param enabled 与按钮自己的可用性同一判据 —— 圆底 / 字形两样都跟着它走；
- *   点不点得动由 `onClick` 那边定
+ * @param enabled 按钮自己的可用性
  * @param content 图标本体（`Icon` 自带 `contentDescription`，不在这一层传）
  */
 @Composable
@@ -596,56 +516,17 @@ internal fun HeaderIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val scheme = COUITheme.colorScheme
-    //  圆底随 `enabled` 两档（顶栏的「重置」那颗会在编辑途中变灰 / 变亮），带过渡 ——
-    //  页里其它禁用来回都走同一条曲线（[COLOR_TRANSITION_SPEC]），顶栏这一颗不能「啪」一下。
-    val fill by animateColorAsState(
-        targetValue = if (enabled) scheme.surfaceContainer else scheme.disabledSecondaryVariant,
-        animationSpec = COLOR_TRANSITION_SPEC,
-        label = "HeaderButtonFill",
-    )
-    //  按下去跟着触点轻微倾斜 —— 与首页那张「模块状态」卡同一档手感（库的 `TiltFeedback`）：
-    //  卡片那边是 `pressFeedbackType = Tilt` 挂的，圆键这颗库没给这个参数，所以自己挂一层。
-    //  `pressable` 只做「按下 / 抬起」与那层指示，**不带 onClick、也不消费事件** ——
-    //  点击仍旧交给里面那颗库按钮（含它那条「禁用时给提示」的路）。
-    //  `delay = null` 与卡片一致：按下即倾，不等那一档长按判定。
-    val tiltSource = remember { MutableInteractionSource() }
-    //  字形颜色（第二件禁用样式）—— 见上面那段「禁用样式是这一层的能力」。
-    //  能用的那一档读**环境值**：这几颗圆键原本吃的是页面给的内容色，写死会改变现有观感。
-    val ambientIcon = LocalContentColor.current
-    val iconColor by animateColorAsState(
-        targetValue = if (enabled) ambientIcon else scheme.disabledOnSecondaryVariant,
-        animationSpec = COLOR_TRANSITION_SPEC,
-        label = "HeaderButtonIcon",
-    )
-    //  **圆底与阴影必须用 `CircleShape` 自己画**：库的 `IconButton` 走的是 squircle（超椭圆），
-    //  圆角取边长一半时也只是「很圆的方」，四角仍比正圆鼓一点（用户口径「感觉这个按钮不是圆的」）。
-    //  所以库那层底色置透明，圆底 / 阴影 / 裁剪全在这里做。
     val tick = LocalHeaderTick.current
-    Box(
-        modifier
-            //  按一下振一下，**按这颗圆自己的边界**（见 [LocalHeaderTick]）：槽位容器比它大，
-            //  挂在容器上会让「没有按钮的地方」也振
-            .headerPressTick(tick)
-            //  挂在底色**外面**：倾斜的是整颗圆（阴影 + 圆底 + 字形），不是只有里面那支字
-            .pressable(interactionSource = tiltSource, indication = TiltFeedback(), delay = null)
-            //  阴影画在圆底之前：先落投影、再盖上圆底，边缘才不会被自己的底色盖掉一半
-            .dropShadow(shape = CircleShape, shadow = SOFT_SHADOW)
-            .background(color = fill, shape = CircleShape)
-            //  最后这一档裁子级：按压涟漪是画在按钮节点上的，不裁就会从圆的四角溢出去
-            .clip(CircleShape),
+    IconButton(
+        onClick = onClick,
+        modifier =
+            modifier
+                //  按一下振一下，**按这颗圆自己的边界**（见 [LocalHeaderTick]）：槽位容器比它大，
+                //  挂在容器上会让「没有按钮的地方」也振
+                .headerPressTick(tick),
+        enabled = enabled,
     ) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            backgroundColor = Color.Transparent,
-            minWidth = HEADER_ICON_SIZE,
-            minHeight = HEADER_ICON_SIZE,
-            cornerRadius = HEADER_ICON_SIZE / 2,
-        ) {
-            //  字形跟着圆底一起灰（见上面那段说明）：`Icon` 的默认 tint 就是这一位。
-            CompositionLocalProvider(LocalContentColor provides iconColor) { content() }
-        }
+        content()
     }
 }
 
@@ -677,7 +558,7 @@ internal fun SettingsPage.HeaderBackIcon(onWidth: (Int) -> Unit) {
                 }
             },
         ) {
-            Icon(PageIcons.Back, contentDescription = I18n.get(Strings.COMMON_BACK))
+            Icon(PageIcons.Back, contentDescription = I18n.get("common_back"))
         }
     }
 }
@@ -695,6 +576,6 @@ internal fun SettingsPage.HeaderMenuButton(
         onClick = onOpen,
         modifier = Modifier.preciseClickAnchor(preciseClick),
     ) {
-        Icon(PageIcons.Menu, contentDescription = I18n.get(Strings.COMMON_MENU))
+        Icon(PageIcons.Menu, contentDescription = I18n.get("common_menu"))
     }
 }

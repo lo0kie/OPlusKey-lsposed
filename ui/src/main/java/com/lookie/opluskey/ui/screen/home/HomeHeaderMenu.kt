@@ -13,24 +13,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.core.wire.PageWire
-import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.chrome.HeaderMenuButton
 import com.lookie.opluskey.ui.chrome.openStockPage
 import com.lookie.opluskey.ui.chrome.restartModule
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.model.target.DonateTarget
 import com.lookie.opluskey.ui.model.text.DISCLAIMER_TEXT
 import com.lookie.opluskey.ui.model.text.DISCLAIMER_TITLE
-import com.lookie.opluskey.ui.model.text.DONATE_LIST_TITLE
 import com.lookie.opluskey.ui.model.text.FREE_NOTICE_TEXT
 import com.lookie.opluskey.ui.model.text.FREE_NOTICE_TITLE
 import com.lookie.opluskey.ui.screen.linkSettled
@@ -38,24 +33,23 @@ import com.lookie.opluskey.ui.style.EmphasisText
 import com.lookie.opluskey.ui.wire.linkReady
 import com.lookie.opluskey.ui.write.acceptDisclaimerAndEnable
 import com.lookie.opluskey.ui.write.resetModule
-import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.basic.PreciseClickState
+import io.github.suqi8.coui.kmp.overlay.OverlaySecurityDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 首页顶栏右侧的菜单按钮 + 浮层菜单 —— 四项：「默认界面」「重启服务」「导出日志」「重置模块」。
+ * 首页的浮层菜单（⋮ 那四项：「默认界面」「重启服务」「导出日志」「重置模块」）。
  *
- *  只服务**首页**（`Screen.SHORTCUTS`）那一条顶栏，所以跟着这一屏放 ——
- *  原先它和「选择应用」页那份菜单一起长在那个公共的顶栏文件里，
- *  于是那个「公共组件」文件里躺着两块业务菜单、约 30 处页面字段触点。
- *  现在顶栏只提供 `actions` 槽位，菜单由各页自己摆（口径见 [PageHeader]）。
+ *  触发按钮已经不在这份文件里：它是首页顶栏右上角的 ⋮ 按钮（`PageTopBar`），
+ *  这里只接「开着没有 + 锚点」并摆菜单与确认窗。
  *
  *  **「重置配置」与「重置模块」是两个入口、两个范围**：
- *   · 「重置配置」在「更多选项 → 切换配置」菜单的管理行里（见 `AboutMenus.profileManageRows`）——
+ *   · 「重置配置」在「更多选项 → 切换配置」菜单的管理行里（见 `AboutMenus.profileManageItems`）——
  *     只重建当前选中的那一份（内容 + 它的命令库），确认窗也在那一页；
- *   · 「重置模块」在这一层（第四行）—— 模块落过的盘全回出厂：配置列表、命令库、变量、
+ *   · 「重置模块」在这一层（第四行）—— 模块落过的盘全回出厂：配置列表、命令库、
  *     界面状态（见 `resetModule`）。
  *
  *  ⋮ **本身永远可点**：「默认界面」那一项必须始终够得着
@@ -80,20 +74,29 @@ import kotlinx.coroutines.withContext
  *  注意：中途试过「整颗 ⋮ 一起禁用」，被用户否掉 —— 那会把上面那两条命脉一起锁掉。
  *  也别把 `enabled` 加到那颗 `IconButton` 上：库里 `startAction` / `actions` 槽位是**原样渲染**的，
  *  它只给它自己画的东西按 `enabled` 上色，图标不会跟着灰（真机量过：`enabled = false` 时
- *  ⋮ 与返回箭头同为 `(24,24,24)`）—— 真要禁用它，得像 `SheetAction` 那样自己算 tint。
+ *  ⋮ 与返回箭头同为 `(24,24,24)`）—— 真要禁用它，得自己算 tint。
  */
 @Composable
-internal fun SettingsPage.HomeHeaderMenu() {
-    var open by remember { mutableStateOf(false) }
-    // 两层的「页面离开收起」各自登记：⋮ 菜单由 MenuPopup 管，确认弹窗由 ConfirmDialog 管（都不是本函数登记）
-    val preciseClick = rememberPreciseClickState()
+internal fun SettingsPage.HomeHeaderMenu(
+    preciseClick: PreciseClickState,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+) {
     //  主开关关着也要能点（「开回来」就在这几行里）—— 见 `linkSettled`
     val rowsEnabled = linkSettled
 
     //  两行副标题都要**现取**：宿主运行时长读 `link.hostProcStart`（宿主报活时带过来的墙钟时刻），
     //  日志缓冲要跨进程收一次（几百毫秒）。两样都在打开菜单那一刻异步算，绝不进组合期。
-    var hostUptime by remember { mutableStateOf<String?>(null) }
-    var logSummary by remember { mutableStateOf<String?>(null) }
+    var hostUptime by remember(open) { mutableStateOf<String?>(null) }
+    var logSummary by remember(open) { mutableStateOf<String?>(null) }
+    var logSummaryLoaded by remember(open) { mutableStateOf(false) }
+    val loading = I18n.get("menu_loading")
+    //  日志缓冲只取一次：跨进程收一次要几百毫秒，没必要每次宿主上报都重来。
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
+        logSummary = withContext(Dispatchers.IO) { runCatching { hooks.logBufferSummary?.invoke() }.getOrNull() }
+        logSummaryLoaded = true
+    }
     //  键里带上 `hostProcStart`：菜单可能在这一趟自检还没回来时就打开了（那时它是 0），
     //  宿主一答上就重算一遍，副标题跟着出现 —— 只盯 `open` 的话会一直空着。
     LaunchedEffect(open, link.hostProcStart) {
@@ -104,8 +107,6 @@ internal fun SettingsPage.HomeHeaderMenu() {
             //  问完那一趟会把 `hostProcStart` 填上，键跟着变、这个 effect 自己再跑一遍。
             PageWire.send(context, HostApp.PACKAGE, Intent(ModuleWire.ACTION_HOST_SERVICE_QUERY))
         }
-        //  日志缓冲只取一次：跨进程收一次要几百毫秒，没必要每秒重来。
-        logSummary = withContext(Dispatchers.IO) { runCatching { hooks.logBufferSummary?.invoke() }.getOrNull() }
         //  运行时长**每秒重算**：菜单开着的时候它得像秒表一样走（关掉菜单这一趟就被取消）。
         //  一分钟以上那两档文案不会变，重算出来的串与上一帧相同，Compose 不会重组。
         while (true) {
@@ -115,16 +116,14 @@ internal fun SettingsPage.HomeHeaderMenu() {
     }
 
     Box {
-        // 触发键同样是库的 IconButton，只是多挂 `preciseClickAnchor`：浮层弹在按下的那一点
-        HeaderMenuButton(preciseClick) { open = true }
-
         PageMenu(
+            show = open,
             entries =
                 listOf(
                     // 「默认界面」：打开未替换的宿主原版页面 —— **永远可用**（逃生口，见上面那段）。
                     //  写显式 `enabled = true`：多年后被「统一置灰」顺手改掉时，这一行会提醒改动者它不能吃那个闸。
                     MenuEntry.Row(
-                        title = I18n.get(Strings.MENU_DEFAULT_PAGE),
+                        title = I18n.get("menu_default_page"),
                         icon = PageIcons.MenuStock,
                         enabled = true,
                         //  行尾那颗右箭头（用户口径）。`submenu` 这一位读作「行尾那一格要不要画」——
@@ -132,7 +131,7 @@ internal fun SettingsPage.HomeHeaderMenu() {
                         //  `MenuEntry.Row` 的说明。字形用默认那颗（跳出去那一档）。
                         submenu = true,
                     ) {
-                        open = false
+                        onOpenChange(false)
                         openStockPage()
                     },
                     //  点了**先问一句**：这一下会杀掉本页进程再让宿主拉回来（页面闪一下重开），
@@ -142,27 +141,27 @@ internal fun SettingsPage.HomeHeaderMenu() {
                     //  闸住它就成了「提示让你重启服务、而重启服务是灰的」，只能重启手机。
                     //  与上面「默认界面」同档：这两条是逃生口，不吃任何闸。
                     MenuEntry.Row(
-                        title = I18n.get(Strings.MENU_RESTART_SERVICE),
+                        title = I18n.get("menu_restart_service"),
                         //  副标题写**宿主进程已经跑了多久**（重启服务重启的就是它）——
                         //  这一句同时是「你按重启之前，它是不是刚重启过」的证据。
-                        summary = hostUptime?.let { I18n.format(Strings.MENU_RESTART_UPTIME, it) },
+                        summary =
+                            hostUptime?.let { I18n.format("menu_restart_uptime", it) }
+                                ?: loading,
                         icon = PageIcons.ModuleRestart,
                         enabled = true,
                     ) {
-                        open = false
+                        onOpenChange(false)
                         overlays.confirmRestart = true
                     },
                     // 第三项：导出日志 —— 同样跟着 [rowsEnabled]
                     MenuEntry.Row(
-                        title = I18n.get(Strings.MENU_EXPORT_LOG),
+                        title = I18n.get("menu_export_log"),
                         //  副标题是这次会导出去多少（几个进程的缓冲合起来）
-                        summary = logSummary,
+                        summary = logSummary ?: if (logSummaryLoaded) null else loading,
                         icon = PageIcons.MenuExport,
                         enabled = rowsEnabled,
-                        //  行尾右箭头（用户口径），与上面「默认界面」同一笔（见那里的说明）。
-                        submenu = true,
                     ) {
-                        open = false
+                        onOpenChange(false)
                         hooks.onExportLog?.invoke()
                     },
                     // 「更多」那一项**已删**（「去掉菜单里的更多」）：
@@ -170,10 +169,10 @@ internal fun SettingsPage.HomeHeaderMenu() {
                     // 它现在同时承担「日常入口」与「模块坏掉时看运行状态的地方」两个角色。
                     // 「重置配置」在「更多选项 → 切换配置」那层菜单里（只重建当前那一份）；
                     // 这一行是**另一件事**：重置模块 —— 模块落过的盘全回出厂
-                    //  （配置列表 / 命令库 / 变量 / 界面状态，见 `resetModule`）。
-                    //  `dividerBefore`：它是破坏性动作，与上面三项不是一类 —— 上面一条加深带。
+                    //  （配置列表 / 命令库 / 界面状态，见 `resetModule`）。
+                    //  `dividerBefore`：它是破坏性动作，与上面三项不是一类 —— 上面一条分隔线。
                     MenuEntry.Row(
-                        title = I18n.get(Strings.MENU_RESET_MODULE),
+                        title = I18n.get("menu_reset_module"),
                         icon = PageIcons.MenuReset,
                         //  **不吃 `readOnly` 那道闸**：只读态（建页那次没读成功）下，这一项正是
                         //  「明说要丢掉重来」的正门 —— `resetModule` 自己会先把只读位放行。
@@ -182,13 +181,12 @@ internal fun SettingsPage.HomeHeaderMenu() {
                         danger = true,
                         dividerBefore = true,
                     ) {
-                        open = false
+                        onOpenChange(false)
                         overlays.confirmResetModule = true
                     },
-                ).takeIf { open }
-                    .orEmpty(),
+                ),
             preciseClick = preciseClick,
-            onDismiss = { open = false },
+            onDismiss = { onOpenChange(false) },
         )
 
         HomeHeaderConfirmDialogs()
@@ -207,10 +205,10 @@ private fun SettingsPage.HomeHeaderConfirmDialogs() {
     val scope = rememberCoroutineScope()
     ConfirmDialog(
         show = overlays.confirmRestart,
-        title = I18n.get(Strings.DIALOG_RESTART_TITLE),
+        title = I18n.get("dialog_restart_title"),
         //  **不带正文**（用户口径）：这一个是「下一步马上就好」的动作，那句「未保存的改动将丢失」
         //  反而像个警告 —— 用户点的是重启，不是要放弃什么。
-        action = I18n.get(Strings.DIALOG_RESTART_CONFIRM),
+        action = I18n.get("dialog_restart_confirm"),
         onDismiss = { overlays.confirmRestart = false },
         onConfirm = {
             overlays.confirmRestart = false
@@ -222,22 +220,22 @@ private fun SettingsPage.HomeHeaderConfirmDialogs() {
     //  （所有配置 / 命令与变量 / 界面状态），否则用户看不出两个入口为什么并存。
     ConfirmDialog(
         show = overlays.confirmResetModule,
-        title = I18n.get(Strings.DIALOG_RESET_MODULE_TITLE),
+        title = I18n.get("dialog_reset_module_title"),
         //  正文两行、对齐方式不同：第一行说明「重置了什么」（左对齐，长了会折行），
         //  第二行是代价（短，**居中**）—— 所以走 `body` 槽自己排，不用 `summary` 那一整段。
         body = {
             EmphasisText(
-                text = I18n.get(Strings.DIALOG_RESET_MODULE_MESSAGE),
+                text = I18n.get("dialog_reset_module_message"),
                 textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
             )
             EmphasisText(
-                text = I18n.get(Strings.DIALOG_RESET_MODULE_IRREVERSIBLE),
+                text = I18n.get("dialog_reset_module_irreversible"),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        action = I18n.get(Strings.COMMON_RESET),
+        action = I18n.get("common_reset"),
         onDismiss = { overlays.confirmResetModule = false },
         onConfirm = {
             overlays.confirmResetModule = false
@@ -258,9 +256,9 @@ private const val UPTIME_TICK_MS = 1_000L
 private fun uptimeText(ms: Long): String {
     val seconds = (ms / 1000).coerceAtLeast(0)
     return when {
-        seconds >= 3600 -> I18n.format(Strings.MENU_UPTIME_HOUR_MIN, seconds / 3600, (seconds % 3600) / 60)
-        seconds >= 60 -> I18n.format(Strings.MENU_UPTIME_MIN, seconds / 60)
-        else -> I18n.format(Strings.MENU_UPTIME_SEC, seconds)
+        seconds >= 3600 -> I18n.format("menu_uptime_hour_min", seconds / 3600, (seconds % 3600) / 60)
+        seconds >= 60 -> I18n.format("menu_uptime_min", seconds / 60)
+        else -> I18n.format("menu_uptime_sec", seconds)
     }
 }
 
@@ -276,26 +274,30 @@ private fun uptimeText(ms: Long): String {
  */
 @Composable
 internal fun SettingsPage.HomeDisclaimers(ui: HomeUiState) {
-    ConfirmDialog(
+    OverlayCloser(show = ui.disclaimerPending) {
+        XLog.w("免责声明：没确认，不启用（总闸保持关闭）")
+        ui.disclaimerPending = false
+    }
+    OverlaySecurityDialog(
         show = ui.disclaimerPending,
         title = DISCLAIMER_TITLE,
-        summary = DISCLAIMER_TEXT,
-        action = I18n.get(Strings.DIALOG_DISCLAIMER_ACKNOWLEDGE),
-        // 不丢用户任何东西的确认 ⇒ 走主题色，不给红：红会读成「这个操作有危险」，
-        // 而这里只是「你点的那一下要你先看一眼说明」。
-        positiveDanger = false,
-        onDismiss = {
+        statement = DISCLAIMER_TEXT,
+        confirmText = I18n.get("dialog_disclaimer_acknowledge"),
+        cancelText = I18n.get("dialog_cancel"),
+        //  确认一次就落盘，之后不再弹；不额外给「不再提醒」勾选行。
+        checkboxText = null,
+        onCancel = {
             XLog.w("免责声明：没确认，不启用（总闸保持关闭）")
             ui.disclaimerPending = false
         },
-        onConfirm = {
+        onConfirm = { _ ->
             XLog.w("免责声明：已确认，启用按键绑定")
             ui.disclaimerPending = false
             acceptDisclaimerAndEnable()
-            // 接着弹「温馨提醒」：确认免责声明的人正是最该被告知「这模块不收费」的那个人。
-            //  两个弹窗同一帧切换（上一个在退场、这一个在进场）—— 这是控件给的样子，
-            //  要等前者退净得用库里那个 `onDismissFinished`，而 [ConfirmDialog] 没往外露。
-            ui.freeNoticePending = true
+        },
+        //  等安全声明退净再弹「温馨提醒」，不让两个弹窗同帧切换。
+        onDismissFinished = {
+            if (configState.config.value.disclaimerAccepted) ui.freeNoticePending = true
         },
     )
 
@@ -306,7 +308,7 @@ internal fun SettingsPage.HomeDisclaimers(ui: HomeUiState) {
         show = ui.freeNoticePending,
         title = FREE_NOTICE_TITLE,
         summary = FREE_NOTICE_TEXT,
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         onDismiss = { ui.freeNoticePending = false },
         onConfirm = { ui.freeNoticePending = false },
@@ -314,51 +316,13 @@ internal fun SettingsPage.HomeDisclaimers(ui: HomeUiState) {
 }
 
 /**
- * 「捐赠打赏」那一行的菜单（三个去处）+ 选中之后的**居中**收款码窗口。
+ * 捐赠打赏选中之后的**居中**收款码窗口。
  *
- *  菜单里最后还多一行「捐赠列表」（它是**进下一层页面**，所以吃组间那条槽、行尾给
- *  「打开新页面」那颗字形）；收款码窗口在图还没进包时退成品牌字形（见 [DonateDialog]）。
+ *  菜单本体已经并进 `HomeDonateCard` 的受控下拉行（见 `HomeScreen`）。
+ *  收款码窗口在图还没进包时退成品牌字形（见 [DonateDialog]）。
  */
 @Composable
 internal fun SettingsPage.HomeDonateOverlays(ui: HomeUiState) {
-    PageMenu(
-        entries =
-            buildList {
-                DonateTarget.entries.forEach { target ->
-                    add(
-                        MenuEntry.Row(
-                            title = target.label,
-                            // 三行各一个品牌字形：都是「一个去处」，只有品牌图能一眼分清
-                            icon = target.icon,
-                        ) {
-                            ui.showDonateMenu = false
-                            ui.donateTarget = target
-                        },
-                    )
-                }
-                // 加深分隔：上面三行是「怎么给」，下面这一行是「谢谢谁」—— 两件事，
-                //  用组间那条**槽**分开（`dividerBefore`），不是行与行之间那种细线。
-                add(
-                    MenuEntry.Row(
-                        title = DONATE_LIST_TITLE,
-                        // 这一行是「一份带金额的清单」，与上面三行「怎么给」的品牌字形分开
-                        icon = PageIcons.DonateList,
-                        // 行尾那一格：这一行点了是**进下一层页面**
-                        submenu = true,
-                        // 行尾字形走默认那颗**右箭头**（[PageIcons.EnterArrow]）—— 「会进下一层」
-                        //  在菜单里、列表里、入口格里是同一个记号。
-                        dividerBefore = true,
-                    ) {
-                        ui.showDonateMenu = false
-                        navTo(Screen.DONATE_LIST)
-                    },
-                )
-            }.takeIf { ui.showDonateMenu }
-                .orEmpty(),
-        preciseClick = ui.donateClick,
-        onDismiss = { ui.showDonateMenu = false },
-    )
-
     // 收款码窗口（居中）：内容是那张图，图还没进包时退成品牌字形（见 [DonateDialog]）
     DonateDialog(target = ui.donateTarget, onDismiss = { ui.donateTarget = null })
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""中文界面文案标点审计.
 
-检查 `app/src/main/assets/locales/*.json` 的文案值, 规则:
+检查 `bridge-api/src/main/res/values*/strings.xml` 的文案值, 规则:
 
 1. 不使用中文直角括号, 书名号, 方头括号, 圆角/全角括号与其他全角标点.
 2. 中文句子里逗号, 句号, 冒号, 分号, 问号, 叹号统一使用半角形式.
@@ -12,17 +12,17 @@ r"""中文界面文案标点审计.
 用法:
 
     python3 tools/check-copy-punctuation.py
-    python3 tools/check-copy-punctuation.py path/to/copy.json
+    python3 tools/check-copy-punctuation.py path/to/strings.xml
 
 退出码: 0 = 通过, 1 = 有命中.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 import unicodedata
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 for _stream in (sys.stdout, sys.stderr):
@@ -32,7 +32,8 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-LOCALE_DIR = REPO / "app/src/main/assets/locales"
+RES_DIR = REPO / "bridge-api/src/main/res"
+DEFAULT_FILES = [RES_DIR / "values/strings.xml", RES_DIR / "values-en/strings.xml"]
 
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 FORBIDDEN_BRACKETS = set("「」『』｢｣《》〈〉【】〔〕")
@@ -74,15 +75,33 @@ def is_ascii_token(text: str, index: int) -> bool:
     return not CJK.search(token) and any(ch.isascii() and ch.isalnum() for ch in token)
 
 
+def unescape(value: str) -> str:
+    """把原生资源正文还原成界面上真正显示的文本."""
+    out: list[str] = []
+    index = 0
+    while index < len(value):
+        ch = value[index]
+        if ch == "\\" and index + 1 < len(value):
+            nxt = value[index + 1]
+            if nxt == "n":
+                out.append("\n")
+            elif nxt == "t":
+                out.append("\t")
+            else:
+                out.append(nxt)
+            index += 2
+            continue
+        out.append(ch)
+        index += 1
+    return "".join(out)
+
+
 def key_lines(raw: str) -> dict[str, int]:
     lines: dict[str, int] = {}
     for number, line in enumerate(raw.splitlines(), 1):
-        match = re.match(r'\s*"((?:[^"\\]|\\.)*)"\s*:', line)
+        match = re.match(r'\s*<string\s+name="([^"]+)"', line)
         if match:
-            try:
-                lines[json.loads(f'"{match.group(1)}"')] = number
-            except json.JSONDecodeError:
-                pass
+            lines[match.group(1)] = number
     return lines
 
 
@@ -126,21 +145,16 @@ def check_value(key: str, value: str, line: int) -> list[str]:
 
 def check_file(path: Path) -> tuple[int, list[str]]:
     raw = path.read_text(encoding="utf-8")
-    data = json.loads(raw)
-    if not isinstance(data, dict):
-        raise ValueError("顶层必须是 JSON 对象")
-
+    data = {node.attrib["name"]: unescape(node.text or "") for node in ET.fromstring(raw).findall("string")}
     lines = key_lines(raw)
     problems: list[str] = []
     for key, value in data.items():
-        if not isinstance(value, str):
-            continue
-        problems.extend(check_value(str(key), value, lines.get(str(key), 1)))
+        problems.extend(check_value(key, value, lines.get(key, 1)))
     return len(data), problems
 
 
 def main() -> int:
-    paths = [Path(arg) for arg in sys.argv[1:]] or sorted(LOCALE_DIR.glob("*.json"))
+    paths = [Path(arg) for arg in sys.argv[1:]] or DEFAULT_FILES
     problems: list[str] = []
     checked = 0
 
@@ -149,7 +163,7 @@ def main() -> int:
             sys.exit(f"文案标点审计: 文件不存在: {path}")
         try:
             count, found = check_file(path)
-        except (OSError, ValueError, json.JSONDecodeError) as error:
+        except (OSError, ValueError, ET.ParseError, KeyError) as error:
             sys.exit(f"文案标点审计: 读取失败: {path}: {error}")
         checked += count
         for item in found:

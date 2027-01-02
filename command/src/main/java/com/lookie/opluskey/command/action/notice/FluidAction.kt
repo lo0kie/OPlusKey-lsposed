@@ -15,7 +15,6 @@ import com.lookie.opluskey.command.CommandFailure
 import com.lookie.opluskey.command.platform.AppCloneCatalog
 import com.lookie.opluskey.command.platform.cloneLabel
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
@@ -389,7 +388,7 @@ fun actionNoticeReading(
                 //  结束**前台**应用：配置里没有包名可念，念动作名本身 ——
                 //  落到 `else` 的话卡片名会是 `proc:stop:foreground` 这串原始写法
                 is Action.ProcessForeground -> {
-                    I18n.get(Strings.TOOL_STOP_FOREGROUND_APP)
+                    I18n.get("tool_stop_foreground_app")
                 }
 
                 else -> {

@@ -30,6 +30,9 @@ internal object CommonCommandsEditState {
      */
     var confirmLeaveEdit by mutableStateOf(false)
 
+    /** 批量删除确认窗的开关 —— 编辑工具栏挂在页面外那一层，确认窗仍画在常用命令页里。 */
+    var confirmDeletePicked by mutableStateOf(false)
+
     /** 一共勾了几条 —— 那两颗 FAB 与确认窗都只看它。 */
     val count: Int get() = picked.size
 
@@ -52,7 +55,10 @@ internal object CommonCommandsEditState {
     /** 顶栏那颗按钮：编辑 ⇄ 完成。退出编辑时选中一起清掉。 */
     fun toggleEditing() {
         editing = !editing
-        if (!editing) clearPicked()
+        if (!editing) {
+            clearPicked()
+            confirmDeletePicked = false
+        }
     }
 
     /** 只清选中，不动编辑态（批量操作落盘之后退出编辑那一趟用）。 */
@@ -71,5 +77,6 @@ internal object CommonCommandsEditState {
         editing = false
         picked = emptySet()
         confirmLeaveEdit = false
+        confirmDeletePicked = false
     }
 }

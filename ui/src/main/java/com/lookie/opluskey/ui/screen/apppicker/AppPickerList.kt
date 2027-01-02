@@ -1,7 +1,9 @@
 package com.lookie.opluskey.ui.screen.apppicker
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,17 +21,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.BranchCondition
@@ -37,37 +43,43 @@ import com.lookie.opluskey.core.model.appKeyOf
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.collapseHeader
-import com.lookie.opluskey.ui.chrome.collapsedHeaderHeight
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
 import com.lookie.opluskey.ui.chrome.headerStatusBarPadding
-import com.lookie.opluskey.ui.feedback.Feedback
-import com.lookie.opluskey.ui.feedback.hint
+import com.lookie.opluskey.ui.feedback.EmptyStateGlyph
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.APP_KIND_TAG_GAP
 import com.lookie.opluskey.ui.model.page.APP_LIST_HEADER_ITEMS
 import com.lookie.opluskey.ui.model.page.APP_ROW_HEIGHT
-import com.lookie.opluskey.ui.model.page.GRID_GAP
 import com.lookie.opluskey.ui.model.page.PAGE_BOTTOM_PADDING
 import com.lookie.opluskey.ui.model.page.PAGE_TOP_PADDING
-import com.lookie.opluskey.ui.model.page.ROW_END_ICON_SIZE
 import com.lookie.opluskey.ui.model.target.LaunchableApp
 import com.lookie.opluskey.ui.row.AppScrollBar
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
-import com.lookie.opluskey.ui.row.RowEndIcon
-import com.lookie.opluskey.ui.row.spacedItems
 import com.lookie.opluskey.ui.state.picker.AppPickerState
 import com.lookie.opluskey.ui.state.picker.AppPickerUiState
 import com.lookie.opluskey.ui.state.picker.PickedDetail
 import com.lookie.opluskey.ui.style.CenteredInInsets
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.PullToRefresh
+import io.github.suqi8.coui.kmp.basic.RadioButton
+import io.github.suqi8.coui.kmp.basic.ScrollBarAdapter
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.basic.rememberPullToRefreshState
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.basic.ArrowRight
+import io.github.suqi8.coui.kmp.interfaces.ExperimentalScrollBarApi
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import io.github.suqi8.coui.kmp.utils.overScrollVertical
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // 「选择应用」页的列表 —— 下拉刷新、行、以及进场的「滚到已选中那一行」。
 //
@@ -104,7 +116,28 @@ internal fun SettingsPage.AppPickerList(
     //  **进页时**把已选中的排到最前（顺序 = 上次保存的先后）；页里点选不重排 ——
     //  排序读的是 `visitOrder` 那份快照，不是实时的选中集合。
     val shown = remember(ui.shown, row) { row.ordered(ui.shown) }
-    LocateSelected(ui, shown, scrollBehavior, listState, searchBandDp)
+    // OEnhance `BuildSections`：按「已选中 + 首字母」分组，分组卡内保持原顺序与原有下标账
+    val effectiveLang = I18n.effectiveLanguage
+    val sections =
+        remember(shown, row, picker.forBranch, picker.stopApp, effectiveLang) {
+            buildAppSections(
+                apps = shown,
+                //  「结束应用」点一行就改 `pending`：若把选中项抽到首组，点谁谁跳到第一张卡。
+                //  这一趟不置顶，选中态由行的 `selected`（内框 + 标题主题色）表示。
+                selectedKeys = if (picker.stopApp) emptySet() else row.sectionKeys,
+                selectedTitle = I18n.get("app_picker_selected_group"),
+            )
+        }
+    val scrollBlocks =
+        remember(sections) {
+            buildList {
+                sections.forEach { section ->
+                    add(PickerScrollBlock.Header)
+                    add(PickerScrollBlock.Card(section.toIndex - section.fromIndex))
+                }
+            }
+        }
+    LocateSelected(ui, shown, sections, scrollBehavior, listState, searchBandDp)
 
     Box(Modifier.fillMaxSize()) {
         PullToRefresh(
@@ -166,14 +199,20 @@ internal fun SettingsPage.AppPickerList(
                         // 「查得到但没有匹配项」那句提示不在这里：它一进来就会占掉一个下标，
                         // 而按下标滚到当前绑定应用的偏移 [APP_LIST_HEADER_ITEMS] 只算了顶上那个占位项
                         // —— 多一项就错一行。
-                        spacedItems(shown, gap = GRID_GAP, key = { it.target }) { app ->
-                            // **不给 `Modifier.animateItem()`** —— 理由写在 [AppRow] 的 KDoc 里：
-                            // 它把「过滤之后下标变了」当成「这一行换位了」。
-                            AppRow(
-                                app = app,
-                                row = row,
-                                onClick = { pickRow(app, ui, onOpenActivities) },
-                            )
+                        sections.forEach { section ->
+                            item(key = "section:${section.key}") {
+                                PreferenceCategory(title = section.title)
+                            }
+                            // OEnhance `AppPickerSectionCard`：一节一张卡，卡内 `CardListGroup` 统一细线与圆角
+                            item(key = "card:${section.key}") {
+                                AppPickerSectionCard(
+                                    apps = shown,
+                                    fromIndex = section.fromIndex,
+                                    toIndex = section.toIndex,
+                                    row = row,
+                                    onRowClick = { app -> pickRow(app, ui, onOpenActivities) },
+                                )
+                            }
                         }
                     }
                 }
@@ -183,8 +222,10 @@ internal fun SettingsPage.AppPickerList(
         //  库自带淡出 —— 不滚动时它会自己收起来，不用我们管显隐。
         PickerScrollBar(
             listState = listState,
+            blocks = scrollBlocks,
             scrollBehavior = scrollBehavior,
             searchBandDp = searchBandDp,
+            headerTopPadding = PAGE_TOP_PADDING,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
     }
@@ -231,16 +272,12 @@ private fun LazyItemScope.PickerEmptyItem(
         topInset = topInset,
         bottomInset = PAGE_BOTTOM_PADDING,
     ) {
-        Feedback(
-            glyph = { tint ->
-                Icon(
-                    imageVector = if (ui.apps.isEmpty()) PageIcons.EmptyApps else PageIcons.NoMatch,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    tint = tint,
-                )
+        EmptyState(
+            title = text,
+            illustration = {
+                EmptyStateGlyph(if (ui.apps.isEmpty()) PageIcons.EmptyApps else PageIcons.NoMatch)
             },
-            text = text,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -285,7 +322,6 @@ private fun SettingsPage.pickRow(
             //  一条条件最多 [BranchCondition.MAX_APP_PACKAGES] 个包名 —— 到顶了只提示、不选中，
             //  `pending` 也一动不动（那颗 FAB 仍指向上一次选中的那个）。
             if (now.size >= BranchCondition.MAX_APP_PACKAGES) {
-                hint(I18n.format(Strings.APP_PICKER_BRANCH_PICK_LIMIT, BranchCondition.MAX_APP_PACKAGES))
                 return
             }
             picker.pickedApps.value = now + pkg
@@ -301,13 +337,177 @@ private fun SettingsPage.pickRow(
 }
 
 /**
+ * 列表里一项对滚动条的几何描述 —— 只管 `header-space` 之后那些项。
+ *
+ *  分组卡改造后 LazyColumn 的一项可能是一整节几十行（[Card]），不再是一行一个应用；
+ *  COUI 默认的 `rememberScrollBarAdapter(listState)` 按「可见项平均高度 × 项数」估算总高，
+ *  一屏里大小标题与整卡混在一起时每一帧都在变，滚动条会持续抽动且位置失真。这一份把
+ *  「每节标题 + 每节卡片行数」显式交给 [PickerScrollBarAdapter] 自己算几何。
+ */
+internal sealed interface PickerScrollBlock {
+    /** 小节标题（`PreferenceCategory` / `SectionTitle`）。 */
+    data object Header : PickerScrollBlock
+
+    /** 一整张分组卡，[rows] 是卡内行数。 */
+    data class Card(
+        val rows: Int,
+    ) : PickerScrollBlock
+}
+
+/** 小节标题还没被量到时的兜底高度。 */
+private val PICKER_SCROLL_HEADER_FALLBACK = 40.dp
+
+/**
+ * 分组列表专用滚动条适配器 —— 按真实项几何算总高 / 偏移 / 拖拽落点。
+ *
+ *  · **总高与偏移只由结构算**：`header-space` 的虚拟高度固定（展开态那档，不随顶栏折叠抖），
+ *    其余每项按「标题实测高度」或「卡片行数 × 行高 + 卡间距」累加；不再依赖当前屏内可见项的
+ *    平均高度，所以滚动时总高不变、thumb 不抽动。
+ *  · **实测校准一次**：卡片第一次进屏后按 `(卡高 - 卡间距) / 行数` 更新行高；标题同理。
+ *  · **拖拽落点**：按上述几何把目标像素折算到「第几项 + 项内偏移」再 `scrollToItem`；小距离
+ *    仍走 `scrollBy`，与 COUI 自己那份的行为一致。
+ */
+@OptIn(ExperimentalScrollBarApi::class)
+private class PickerScrollBarAdapter(
+    private val listState: LazyListState,
+    private val blocks: List<PickerScrollBlock>,
+    private val topInsetPx: Double,
+    private val fallbackRowPx: Double,
+    private val fallbackHeaderPx: Double,
+    private val cardMarginPx: Double,
+) : ScrollBarAdapter {
+    private var rowPx = fallbackRowPx
+    private var headerPx = fallbackHeaderPx
+
+    private fun syncMeasurements() {
+        listState.layoutInfo.visibleItemsInfo.forEach { item ->
+            val pos = item.index - 1
+            if (pos !in blocks.indices) return@forEach
+            when (val block = blocks[pos]) {
+                PickerScrollBlock.Header -> {
+                    if (item.size > 0) headerPx = item.size.toDouble()
+                }
+
+                is PickerScrollBlock.Card -> {
+                    if (block.rows > 0 && item.size > cardMarginPx) {
+                        rowPx = (item.size - cardMarginPx) / block.rows.toDouble()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun itemHeight(pos: Int): Double =
+        when (val block = blocks[pos]) {
+            PickerScrollBlock.Header -> headerPx
+            is PickerScrollBlock.Card -> block.rows * rowPx + cardMarginPx
+        }
+
+    private fun contentHeight(): Double {
+        var total = topInsetPx
+        for (pos in blocks.indices) total += itemHeight(pos)
+        return total
+    }
+
+    private fun viewportHeight(): Double = (listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset).toDouble()
+
+    override val viewportSize: Double get() = viewportHeight()
+
+    override val contentSize: Double
+        get() {
+            if (blocks.isEmpty()) return 0.0
+            syncMeasurements()
+            return contentHeight()
+        }
+
+    private fun currentScrollOffset(): Double {
+        val info = listState.layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: return 0.0
+        val max = (contentHeight() - viewportHeight()).coerceAtLeast(0.0)
+        val virtual =
+            if (first.index <= 0) {
+                val fraction = if (first.size > 0) (-first.offset.toDouble() / first.size).coerceIn(0.0, 1.0) else 0.0
+                topInsetPx * fraction
+            } else {
+                val pos = first.index - 1
+                if (pos !in blocks.indices) return 0.0
+                var before = topInsetPx
+                for (i in 0 until pos) before += itemHeight(i)
+                val height = itemHeight(pos)
+                val fraction = if (first.size > 0) (-first.offset.toDouble() / first.size).coerceIn(0.0, 1.0) else 0.0
+                before + fraction * height
+            }
+        return virtual.coerceIn(0.0, max)
+    }
+
+    override val scrollOffset: Double
+        get() {
+            if (blocks.isEmpty()) return 0.0
+            syncMeasurements()
+            return currentScrollOffset()
+        }
+
+    override suspend fun scrollTo(scrollOffset: Double) {
+        if (blocks.isEmpty()) return
+        syncMeasurements()
+        val viewport = viewportHeight()
+        val max = (contentHeight() - viewport).coerceAtLeast(0.0)
+        if (max <= 0.0) return
+        val target = scrollOffset.coerceIn(0.0, max)
+        val distance = target - currentScrollOffset()
+        if (abs(distance) <= viewport) {
+            listState.scrollBy(distance.toFloat())
+            return
+        }
+        if (target <= topInsetPx) {
+            listState.scrollToItem(0, target.roundToInt())
+            return
+        }
+        var start = topInsetPx
+        for ((pos, _) in blocks.withIndex()) {
+            val height = itemHeight(pos)
+            val end = start + height
+            if (target <= end || pos == blocks.lastIndex) {
+                val local = (target - start).coerceAtLeast(0.0)
+                listState.scrollToItem(pos + 1, local.roundToInt())
+                return
+            }
+            start = end
+        }
+    }
+}
+
+@OptIn(ExperimentalScrollBarApi::class)
+@Composable
+private fun rememberPickerScrollBarAdapter(
+    listState: LazyListState,
+    blocks: List<PickerScrollBlock>,
+    topInsetPx: Int,
+): ScrollBarAdapter {
+    val density = LocalDensity.current
+    val fallbackRowPx = with(density) { APP_ROW_HEIGHT.toPx().toDouble() }
+    val fallbackHeaderPx = with(density) { PICKER_SCROLL_HEADER_FALLBACK.toPx().toDouble() }
+    val cardMarginPx = with(density) { COUILayoutGrid.CardMarginHorizontal.roundToPx().toDouble() }
+    return remember(listState, blocks, topInsetPx, fallbackRowPx, fallbackHeaderPx, cardMarginPx) {
+        PickerScrollBarAdapter(
+            listState = listState,
+            blocks = blocks,
+            topInsetPx = topInsetPx.toDouble(),
+            fallbackRowPx = fallbackRowPx,
+            fallbackHeaderPx = fallbackHeaderPx,
+            cardMarginPx = cardMarginPx,
+        )
+    }
+}
+
+/**
  * 列表右边那条滚动条 —— 「选择应用」与「应用组件」两页共用这一支。
  *
  *  起在「**此刻的**顶栏 + 搜索带」下面：那两截是**叠在列表之上的固定浮层**，滚动条从窗口顶边
  *  画起的话上面一截会被它们盖住，看着像「凭空从中间冒出来」。
  *
- *  这里取 [currentHeaderHeight]（当前实际高度）而不是 [collapsedHeaderHeight] 是有过教训的：
- *  后者是**折叠到底**时的高度，而进页那一刻顶栏是展开的 —— 展开比折叠高出一整截，滚动条顶部
+ *  这里取 [currentHeaderHeight]（当前实际高度）而不是写死折叠后的高度是有过教训的：
+ *  折叠到底时的高度比进页那一刻矮一截，滚动条顶部
  *  那一段正好落在顶栏背后（用户口径「滚动条被 header 挡住了」）。搜索带那笔是页面级状态、
  *  首帧后就不再变。
  *
@@ -321,23 +521,42 @@ private fun SettingsPage.pickRow(
  *  样式与振动全在 `ui/row/AppScrollBar`：按住**滑块**那一下走通用振动通道（判据是那个 DOWN
  *  有没有被滚动条 consume），按在轨道空白处不振。
  *
+ * @param blocks 与 [LazyColumn] 的 `header-space` 之后逐项对应 —— 交给
+ *   [PickerScrollBarAdapter] 算稳定几何，而不是走库那份按可见项平均高度估算的默认适配器
+ * @param headerTopPadding 列表 `header-space` 在「顶栏 + 搜索带」之外额外补的那一档
+ *  （「选择应用」是 [PAGE_TOP_PADDING]，「选择界面」没有）
  * @param modifier 只用来传 `align`（调用点在 `Box` 里右对齐）
  */
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 internal fun SettingsPage.PickerScrollBar(
     listState: LazyListState,
+    blocks: List<PickerScrollBlock>,
     scrollBehavior: ScrollBehavior,
     searchBandDp: Dp,
     modifier: Modifier = Modifier,
+    headerTopPadding: Dp = 0.dp,
 ) {
     //  样式与行为全在 `ui/row/AppScrollBar`（常亮、按住滑块走通用振动、轨道两端留白）；
     //  这一层只管几何：贴右边、从「顶栏 + 搜索带」下沿开始画。
+    //  起点只在搜索展开态切换时采样一次：滚动时顶栏折叠会让搜索带高度逐帧变化，
+    //  若直接跟着它走，滚动条就会上下一直跳。
+    val top = currentHeaderHeight(scrollBehavior) + searchBandDp
+    var stableTop by remember { mutableStateOf(0.dp) }
+    LaunchedEffect(picker.searchExpanded.value) {
+        stableTop = top
+    }
+    val topInsetPx =
+        with(LocalDensity.current) {
+            (TopAppBarDefaults.ExpandedHeight + headerStatusBarPadding() + searchBandDp + headerTopPadding).roundToPx()
+        }
+    val adapter = rememberPickerScrollBarAdapter(listState, blocks, topInsetPx)
     AppScrollBar(
-        listState = listState,
+        adapter = adapter,
         modifier =
             modifier
                 .fillMaxHeight()
-                .padding(top = currentHeaderHeight(scrollBehavior) + searchBandDp),
+                .padding(top = if (stableTop > 0.dp) stableTop else top),
     )
 }
 
@@ -364,7 +583,7 @@ private fun SettingsPage.rememberRowState(
 }
 
 /**
- * 一行要用的那一个值 —— 打包递进去，省得 [AppRow] 多一个参数。
+ * 一行要用的那一个值 —— 打包递进去，省得 [appRowItem] 多一个参数。
  */
 private class RowState(
     /** **当前选中**的那一条（进页时等于已绑定的那一档；二级页确认后是刚挑的那一条）。 */
@@ -383,13 +602,21 @@ private class RowState(
     /** 进页那一刻的选中顺序 —— 只用于 [ordered] 的排序，页里点选不会改它。 */
     private val visitOrder: List<String>,
 ) {
+    /** 分组卡片用的选中目标集合（含用户维度，与 [pickedBy] 同一口径）。 */
+    val selectedKeys: Set<String> =
+        if (multi) pickedPkgs else pending?.target?.let { setOf(appKeyOf(it)) }.orEmpty()
+
+    /** 分组首组用的选中集合 —— 取进页快照，多选点选不把行抽到顶上（同 [ordered]）。 */
+    val sectionKeys: Set<String> =
+        if (multi) visitOrder.toSet() else selectedKeys
+
     /**
      * 这一行（[target] 是应用那一级的 `包名` / `999@包名`）是不是当前选中的那个应用。
      *
      *  给**条件**挑的那一趟看集合（可以选中好几个）；其余入口看 [pending] 那一个目标。
      *
      *  这一位管三样：内框（[selectedRowRing]）、标题上色、以及行尾那一格换成序号 / 实心圆勾
-     *  （见 [AppRow] 里那一段说明）。
+     *  （见 [appRowItem] 里那一段说明）。
      */
     fun pickedBy(target: String): Boolean =
         if (multi) {
@@ -429,17 +656,59 @@ private class RowState(
 }
 
 /**
- * 一行应用 —— 走**通用的一行卡**（[CardRow.Item] + [CardList]），不再自己拼
- * `Card + BasicComponent`：整页的行距、行高、按压与振动、行首 / 行尾的槽位都由那一份定义。
+ * OEnhance `AppPickerSectionCard`：一节一张 COUI 卡片，行与细线由 `CardListGroup` 统一排布。
  *
- *  内容仍是原来的四段：行首那颗应用图标（[AppIcon]，不是 `ImageVector` ⇒ 走 `startIcon`）、
- *  名字 + 「分身 / 模块 / 系统 / 用户 / 不可打开」小标签（`titleExtra`）、包名（副标题）、
- *  行尾那支右箭头（`trailing`）。
+ *  卡片左右外边距、圆角与底色取 COUI 默认；每行是组里的一个 `item`，行位置与细线由组自己算。
+ *  每行若各自再包一层卡，行卡会嵌在分区卡里、左右再让一档
+ *  [COUILayoutGrid.CardMarginHorizontal] —— 整页看起来就是两层分边距。
+ *
+ *  传下标区间而不复制子列表 —— 200+ 应用的热路径上不复制应用对象，只按区间现造这一节的行。
+ */
+@Composable
+private fun SettingsPage.AppPickerSectionCard(
+    apps: List<LaunchableApp>,
+    fromIndex: Int,
+    toIndex: Int,
+    row: RowState,
+    onRowClick: (LaunchableApp) -> Unit,
+) {
+    val withSystem = picker.showSystemApps.value
+    Card(
+        modifier =
+            Modifier
+                .padding(bottom = COUILayoutGrid.CardMarginHorizontal)
+                .fillMaxWidth()
+                .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CardDefaults.CornerRadius,
+        colors = CardDefaults.defaultColors(),
+    ) {
+        CardListGroup {
+            for (offset in 0 until (toIndex - fromIndex)) {
+                val app = apps[fromIndex + offset]
+                item(key = appKeyOf(app.target)) {
+                    appRowItem(
+                        app = app,
+                        row = row,
+                        withSystem = withSystem,
+                        onClick = { onRowClick(app) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 一行应用 —— 直接画成 COUI `BasicComponent`（自由内容重载），由所在分区那张 `Card` 统一铺进卡里：
+ * 整页的行高、按压、行首 / 行尾的槽位都由库那一份定义。
+ *
+ *  内容仍是原来的四段：行首那颗应用图标（[AppIcon]，不是 `ImageVector` ⇒ 走 `startAction`）、
+ *  名字 + 「分身 / 模块 / 系统 / 用户 / 不可打开」小标签（标题右边那一行）、包名（副标题）、
+ *  行尾那支右箭头（`endActions`）。
  *
  *  **点一行即进下一级**（挑这个应用里的具体界面 / 快捷方式），所以行尾画箭头；
- *  **选中那一行**换成实心圆勾（[PageIcons.TileChecked]，与按键列表的选中态同一颗）。
- *  类型不再由行尾说（顶栏那行字已经写了，见 `PickerHeaderText`）—— 原来「勾 / 一块屏 /
- *  表格 + 箭头」那三档区分类型，撤了之后行尾只回答「是不是它」。
+ *  **单选选中那一行**由标题主题色 + 名字旁边实心「已选」标签表示，行尾不再画勾选框；
+ *  多选里选中的那几行由标题主题色 + 行尾序号表示，不挂「已选」标签。
  *
  * ## 为什么这一行**不给** `Modifier.animateItem()`
  *
@@ -448,93 +717,115 @@ private class RowState(
  *  「末行（企业微信）从屏幕**底部**滑进来」，清空搜索时又从底部滑出去。滚动同理：顶栏逐步折叠时
  *  每一项的 placement 每帧都在变，行会一直追着手指跑。
  *
- *  「选择界面」那一页（`ActivityRow`）更早就撤掉了同一件，那边量过滚动帧耗时是干净的
+ *  「选择界面」那一页（`activityRowItem`）更早就撤掉了同一件，那边量过滚动帧耗时是干净的
  *  （UI 线程 traversals 中位 0.02ms、RenderThread 1.85ms）—— 说明这不是掉帧，是位移被动画化的滞后。
  *
  *  代价：过滤时行是瞬切，不再淡入淡出。滚动是高频动作、过滤是低频动作，取舍往滚动这边偏。
  */
 @Composable
-private fun SettingsPage.AppRow(
+private fun SettingsPage.appRowItem(
     app: LaunchableApp,
     row: RowState,
+    /** 这一趟是否列系统应用（`showSystemApps` 的当前值，由分区读一次传进来）。 */
+    withSystem: Boolean,
     /** 点这一行：进二级页挑具体界面（拉不起来的应用由调用点拦下）。 */
     onClick: () -> Unit,
 ) {
-    val withSystem = picker.showSystemApps.value
-    // 这一行是不是当前选中的那个应用 —— 行尾那支箭头的颜色据此走（选中那行给主题色）
+    // 这一行是不是当前选中的那个应用 —— 标题与行尾那格据此换色 / 换勾选。
     val picked = row.pickedBy(app.target)
+    //  结束应用是单选列表，行尾用 RadioButton 表示当前这一条；不把 `selected` 传给
+    //  BasicComponent —— 它的选中态是「按压底常亮」，点一下会留下整行高亮背景。
+    val stopApp = picker.stopApp
     //  「只认应用本身」的那几趟（结束应用、场景 / 条件里的多选）**不画行尾箭头**：
     //  它们点一行就是选中 / 切换，**没有下级页**，而箭头读作「点进去挑界面」——
     //  画上去等于告诉用户一个不存在的去处。判据与 `pickRow` 用的是同一个 `appOnly`。
     val noRowArrow = picker.appOnly
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = app.label,
-                    //  标题与包名各**只给一行**、超出省略：这一行定高 [APP_ROW_HEIGHT]，
-                    //  行高是按「一行标题 + 一行副标题」算的自然高度（图标要整高）。
-                    //  不写明的话，长的折到第二行再被父级高度裁掉 —— 那是靠高度偶然裁出来的版式，
-                    //  系统字号一调大，裁的位置就变（见 `CardRow.Item.titleMaxLines`）。
-                    titleMaxLines = 1,
-                    summary = app.packageName,
-                    summaryMaxLines = 1,
-                    startIcon = { AppIcon(app) },
-                    titleExtra = { AppRowTags(app, withSystem) },
-                    //  行高定死 ⇒ 行首那枚图标才能整高（见 [APP_ROW_HEIGHT]）。
-                    //  行自己不带外边距：行距由 [spacedItems] 给（首行不加、末行不加）。
-                    //  选中的话行自己画那一圈**内边框**（见 [CardRow.Item.selected]）：行尾那格
-                    //  已经不再顺带说「选中了」（见下），这一圈就是「我挑的是这一个」的主要凭据。
-                    modifier = Modifier.height(APP_ROW_HEIGHT),
-                    selected = picked,
-                    //  标题也跟着上色：内框管「这一行是当前这个」，标题管「读哪个名字」——
-                    //  三百行里一眼扫下去，先落到的应该是字，不是那圈线。
-                    titleTint = if (picked) COUITheme.colorScheme.primary else null,
-                    trailing = {
-                        //  行尾那一格**只在真画东西时占位**（与按键绑定网格的格子同一处理）：
-                        //  · 多选里选中的那些 → **序号**（第几个选的）：既能看出「选了几个」，
-                        //    也能对上下一条条件里 `包1||包2` 的先后；
-                        //  · 多选里没选中的、以及单选里没选中的 → **什么都不画，那一格也不留**：
-                        //    这一页的行点一下就是选中，每行挂一个空心圈等于把整页变成待办清单；
-                        //  · 选中那一行（单选）→ **实心圆勾**（`TileChecked`，与按键列表的选中态同一颗）；
-                        //  · 其余行 → 右箭头（点下去还进下一级：挑这个应用里的具体界面 / 快捷方式）。
-                        //  以前空着时还垫一个同宽 `Spacer` 撑住那一格（为了勾一出现时不重新折行）；
-                        //  代价是整页标题都少掉 24dp 可用宽度 —— 而这一档的字已经只给一行
-                        //  （`titleMaxLines = 1`），留白只换来更早的省略号（用户口径「行尾没有图标时
-                        //  不占位」）。勾出现时标题列会窄一点，长名字跟着重排一次。
-                        val order = if (picked) row.orderOf(app.target) else null
-                        when {
-                            order != null -> {
-                                PickOrderBadge(order)
-                            }
+    //  COUI `BasicComponent` 的 `title` / `summary` 重载只收字符串，应用图标（[AppIcon]）与
+    //  「名字 + 小标签」那一行插不进去 ⇒ 走它的自由内容重载；两行字的样式与取色照库默认
+    //  （`headlineXS` / `bodyS`，可用 `labelPrimary` / `labelSecondary`）。
+    BasicComponent(
+        //  行高交给 COUI 自然算：单行卡与多行卡每一行高度、上下内边距完全一致。
+        startAction = { AppIcon(app) },
+        endActions = {
+            //  行尾那一格**只在真画东西时占位**（与按键绑定网格的格子同一处理）：
+            //  · 结束应用：单选列表，恒画 RadioButton（与 `RadioButtonPreference` 行尾那颗一致）；
+            //  · 多选里选中的那些 → **序号**（第几个选的）：既能看出「选了几个」，
+            //    也能对上下一条条件里 `包1||包2` 的先后；
+            //  · 多选里没选中的、以及单选里没选中的（`noRowArrow`）：什么都不发 ——
+            //  **不要补 `Spacer`**，补了就是又把那一格占回去。
+            //    选中的那一行由 `selected`（内框 + 标题主题色）表示，行尾不再画勾选框；
+            //  · 其余行 → 右箭头（点下去还进下一级：挑这个应用里的具体界面 / 快捷方式）。
+            //  以前空着时还垫一个同宽 `Spacer` 撑住那一格（为了勾一出现时不重新折行）；
+            //  代价是整页标题都少掉 24dp 可用宽度 —— 而这一档的字已经只给一行，
+            //  留白只换来更早的省略号（用户口径「行尾没有图标时不占位」）。
+            //  勾出现时标题列会窄一点，长名字跟着重排一次。
+            val order = if (picked) row.orderOf(app.target) else null
+            when {
+                stopApp -> {
+                    RadioButton(selected = picked, onClick = null)
+                }
 
-                            picked -> {
-                                RowEndIcon(PageIcons.TileChecked, tint = COUITheme.colorScheme.primary)
-                            }
+                order != null -> {
+                    PickOrderBadge(order)
+                }
 
-                            //  多选里没选中的、以及单选里没选中的（`noRowArrow`）：什么都不发 ——
-                            //  **不要补 `Spacer`**，补了就是又把那一格占回去。
-                            row.multi || noRowArrow -> {
-                                //  空着：这一支要的是「不占位」，不是「画一个透明的东西」
-                            }
+                //  多选里没选中的、以及单选里没选中的（`noRowArrow`）：什么都不发 ——
+                //  **不要补 `Spacer`**，补了就是又把那一格占回去。
+                row.multi || noRowArrow -> {
+                    //  空着：这一支要的是「不占位」，不是「画一个透明的东西」
+                }
 
-                            else -> {
-                                //  不传 tint：默认那一档 + 禁用时由行压暗（`LocalRowEnabled`），
-                                //  写死 `onSurfaceVariantActions` 等于把行状态绕过去了
-                                RowEndIcon()
-                            }
-                        }
-                    },
-                    onClick = onClick,
-                ),
-            ),
-    )
+                else -> {
+                    //  默认那一档指示色（`labelTertiary`）；这一行恒可点，没有禁用态要压暗。
+                    Icon(
+                        COUIIcons.Basic.ArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(width = 12.dp, height = 24.dp),
+                        tint = COUITheme.colorScheme.labelTertiary,
+                    )
+                }
+            }
+        },
+        //  不传 `selected`：COUI `CardListGroup` 对 `selected` 的行会连同它上方、下方的分隔线
+        //  一起隐藏；选中态改由标题色（结束应用另加行尾单选钮）表示。
+        role = if (stopApp) Role.RadioButton else null,
+        onClick = onClick,
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                //  标题与包名各**只给一行**、超出省略：自然行高由 COUI 给，
+                //  不靠定高裁掉第二行。
+                Text(
+                    text = app.label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = COUITheme.textStyles.headlineXS,
+                    //  标题跟着上色：这一行是不是当前项只看字色；结束应用的选中态另外交给行尾单选钮，
+                    //  标题保持正文色。
+                    color = if (picked && !stopApp) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                //  名字与第一枚标签之间那一档（与标签彼此之间同一值）。
+                Spacer(Modifier.width(APP_KIND_TAG_GAP))
+                //  多选里选中的应用：标题已转主题色、行尾有序号，不再挂「已选」标签
+                //  （否则长名字更早省略，选中信息也和序号重复）。
+                AppRowTags(app, withSystem, selected = picked && !stopApp && !row.multi)
+            }
+            Text(
+                text = app.packageName,
+                style = COUITheme.textStyles.bodyS,
+                color = COUITheme.colorScheme.labelSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**
  * 多选行尾那枚**序号** —— 主题色实心圆 + 亮色数字。
  *
- *  **外面仍占满 [ROW_END_ICON_SIZE] 那一格，圆只画 [PICK_ORDER_BADGE_SIZE]**：槽位宽度必须与
+ *  **外面仍占满 24dp 那一格，圆只画 [PICK_ORDER_BADGE_SIZE]**：槽位宽度必须与
  *  别的行尾字形一致，否则库会按新的宽度重算中间那列（长包名折行 / 标题上移）；而实心圆铺满
  *  那一格会比旁边的线性字形重出一截。一格一圆，两件事各归各的。
  *
@@ -544,7 +835,7 @@ private fun SettingsPage.AppRow(
 private fun PickOrderBadge(number: Int) {
     val scheme = COUITheme.colorScheme
     Box(
-        modifier = Modifier.size(ROW_END_ICON_SIZE),
+        modifier = Modifier.size(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -557,7 +848,7 @@ private fun PickOrderBadge(number: Int) {
         ) {
             Text(
                 text = number.toString(),
-                style = COUITheme.textStyles.footnote2,
+                style = COUITheme.textStyles.bodyXS,
                 fontWeight = FontWeight.Medium,
                 color = scheme.onPrimary,
                 maxLines = 1,
@@ -574,7 +865,7 @@ private fun PickOrderBadge(number: Int) {
  *  取 18（等于半径那一档、漏掉了描边的外扩）会明显小一圈（真机口径「比图标小了」）。
  *  **那颗空心圆本身已经不画了**（未选中不占位），这个数按同一副画布定，所以仍然成立。
  *
- *  **仍不并进 [ROW_END_ICON_SIZE]**：那一档是槽位宽度（24dp），几个字形共用它才不会让
+ *  **仍不并进行尾图标那一档（24dp）**：那一档是槽位宽度，几个字形共用它才不会让
  *  中间那列左右跳；这一档只决定圆本身多大。
  */
 private val PICK_ORDER_BADGE_SIZE = 20.dp
@@ -582,22 +873,21 @@ private val PICK_ORDER_BADGE_SIZE = 20.dp
 /**
  * 进场把列表滚到「当前绑定的那个应用」（**只做一次**）。
  *
- *  只在没在过滤、且不在第一项时才滚（第一项本就在眼前，滚了反而多一次位移）。
- *  下标要加 [APP_LIST_HEADER_ITEMS]（列表头是「顶栏让位 + 搜索带」那一项）。
- *  还必须带一段负偏移：`scrollToItem` 把目标顶到视窗顶部，而顶部被固定搜索带盖着，不加偏移
- *  目标行正好藏在带子底下，表现就是「滚了却看不见」。带子高度首帧还没量到时先不滚。
+ *  分组卡改造后每个应用不再是独立的 Lazy item，而是「小节标题 + 整张分组卡」里的第几行：
+ *  Lazy item 下标按 `header-space + 每节标题 + 每节卡片` 算，卡内行号按 [AppPickerSection]
+ *  的区间算；滚动先定位整张卡，再按实测卡高/行数补卡内偏移（见 [scrollToCardRow]）。
  *
  *  key 里不放 `listTopInsetPx`：它跟着顶栏折叠走（用户一滚就变），放进去等于每滚一下都被拽回。
  *
- *  `shown` 那一项留着（定位要读它算下标），但它同时是**重查完成**的信号：后台那遍查完
- *  `loaded` 一换、`shown` 跟着换新实例，effect 就会重跑。定位是「进场那一次」的事，
- *  所以用一个一次性闸 `located` 兜住 —— 否则用户自己滚到别处、清单查完又被猛拽回已选行。
+ *  `sections` 随 `shown` / 选中变化：清单没到或目标被过滤掉时先不定位，等它出现再走这一次；
+ *  一次性闸 `located` 兜住，避免用户自己滚到别处、清单刷新后又把列表猛拽回已选行。
  */
 @Composable
 private fun SettingsPage.LocateSelected(
     ui: AppPickerUiState,
     /** **排好序**的那一份（进页时已选中的在最前）—— 下标必须按它算，否则滚到的是别人。 */
     shown: List<LaunchableApp>,
+    sections: List<AppPickerSection>,
     scrollBehavior: ScrollBehavior,
     listState: LazyListState,
     searchBandDp: Dp,
@@ -611,21 +901,23 @@ private fun SettingsPage.LocateSelected(
     //  · [listTopInsetPx]（折叠态 + 一档 [PAGE_TOP_PADDING]）：`scrollToItem` 之前会先把顶栏折到底，
     //    目标行按它落位。
     //
-    //  为什么不再读 `currentHeaderHeight`：它是「顶栏盒子 − 固定带」的**实测**值，而折叠会改变
-    //  盒子的实测高度（库把外壳一起缩了：展开 684 → 折叠 491）。上报时机不同就读到不同的数 ——
-    //  真机同一条路径上出现过 491 与 684 两个「遮挡」值，按它算的落点就会多让一整段折叠量
-    //  （用户口径「滚动距离偏多」，目标行被塞到上一行下面）。两个常量是库自己的槽位高度，稳定；
-    //  常量与实际差的那几 dp 由 `settleRowBelow` 那次实测校准收掉。
-    //
     //  `scrollToItem` 收的是 px，而 `LocalDensity.current` 只能在组合期读，不能挪进 `LaunchedEffect`。
-    val (expandedPx, listTopInsetPx) =
-        with(LocalDensity.current) {
+    //  [cardMarginPx] / [fallbackRowPx] 给 [scrollToCardRow] 量卡高与兜底行高用。
+    val density = LocalDensity.current
+    val expandedPx =
+        with(density) {
             val head = headerStatusBarPadding()
-            val expanded = (TopAppBarDefaults.ExpandedHeight + head + searchBandDp).roundToPx()
-            val collapsed = (TopAppBarDefaults.CollapsedHeight + head + searchBandDp).roundToPx()
-            expanded to (collapsed + PAGE_TOP_PADDING.roundToPx())
+            (TopAppBarDefaults.ExpandedHeight + head + searchBandDp).roundToPx()
         }
-    LaunchedEffect(selected, shown, searchBandDp) {
+    val listTopInsetPx =
+        with(density) {
+            val head = headerStatusBarPadding()
+            val collapsed = (TopAppBarDefaults.CollapsedHeight + head + searchBandDp).roundToPx()
+            collapsed + PAGE_TOP_PADDING.roundToPx()
+        }
+    val cardMarginPx = with(density) { COUILayoutGrid.CardMarginHorizontal.roundToPx() }
+    val fallbackRowPx = with(density) { APP_ROW_HEIGHT.roundToPx() }
+    LaunchedEffect(selected, sections, searchBandDp) {
         if (ui.located) return@LaunchedEffect
         if (selected == null || filter.isNotBlank()) return@LaunchedEffect
         if (searchBandDp <= 0.dp) return@LaunchedEffect
@@ -634,57 +926,49 @@ private fun SettingsPage.LocateSelected(
         withFrameNanos { }
         val index = shown.indexOfFirst { AppTarget.sameApp(it.target, selected) }
         // **找不到就不算定位过**：清单还没到（`shown` 空）、或这一份里根本没有它（`显示系统应用`
-        //  关着、目标被过滤掉）时下标是 -1。拿 -1 去撞下面那个 `index <= 0` 会把一次性闸
-        //  `located` 置真，清单到齐 / 开关拨开之后就再也不会定位 —— 表现是「进页停在第一行」。
-        //  等它出现，这一次 effect 只当没发生过。
+        //  关着、目标被过滤掉）时下标是 -1。等它出现，这一次 effect 只当没发生过。
         if (index < 0) return@LaunchedEffect
-        // **已经完整可见就一动不动**（连顶栏都不折）—— 目标挤在头两三行时，硬按「落到挡板
+        val sectionIndex = sections.indexOfFirst { index in it.fromIndex until it.toIndex }
+        if (sectionIndex < 0) return@LaunchedEffect
+        val section = sections[sectionIndex]
+        val rowInCard = index - section.fromIndex
+        val rowCount = section.toIndex - section.fromIndex
+        val cardItemIndex = APP_LIST_HEADER_ITEMS + sectionIndex * 2 + 1
+        // **已经完整可见就一动不动**（连顶栏都不折）—— 目标挤在头几行时，硬按「落到挡板
         //  下面」去滚只会把它顶上去半截：先折顶栏（列表整体上移一截）再按展开时的高度补偿，
         //  两边对不上，表现出来就是「选中第二、第三行时那一行被 header 压掉一半多」。
-        //  二级页（`LocateActivitySelected`）一直是这么判的，一级页这边原先漏了。
-        if (index == 0 || listState.rowFullyVisible(index + APP_LIST_HEADER_ITEMS, expandedPx)) {
+        if (listState.cardRowFullyVisible(cardItemIndex, rowInCard, rowCount, expandedPx, cardMarginPx)) {
             ui.located = true
             return@LaunchedEffect
         }
         // `scrollToItem` 是程序性跳转，不走嵌套滚动那条路 ⇒ 顶栏不会自己折叠，这里直接把
         //  折叠量拉满（标题跟着收成小字，固定带随外壳一起上移 —— 落点按折叠后的遮挡算）。
         collapseHeader(scrollBehavior)
-        listState.scrollToItem(index + APP_LIST_HEADER_ITEMS, scrollOffset = -listTopInsetPx)
-        //  落点按**实测**校一次：常量与实际差多少、滚动有没有被顶栏吃掉，都由布局结果说话
-        val landed = listState.settleRowBelow(index + APP_LIST_HEADER_ITEMS, listTopInsetPx)
+        val landed =
+            listState.scrollToCardRow(
+                cardItemIndex = cardItemIndex,
+                rowInCard = rowInCard,
+                rowCount = rowCount,
+                targetPx = listTopInsetPx,
+                cardBottomMarginPx = cardMarginPx,
+                fallbackRowHeightPx = fallbackRowPx.toFloat(),
+            )
         XLog.w(
-            "定位到已选：index=$index 展开=$expandedPx 目标=$listTopInsetPx 落点=$landed" +
-                " 顶栏 offset=${scrollBehavior.state.heightOffset}/limit=${scrollBehavior.state.heightOffsetLimit}",
+            "定位到已选：app=$index card=$cardItemIndex row=$rowInCard/$rowCount " +
+                "展开=$expandedPx 目标=$listTopInsetPx 落点=$landed " +
+                "顶栏 offset=${scrollBehavior.state.heightOffset}/limit=${scrollBehavior.state.heightOffsetLimit}",
         )
         ui.located = true
     }
 }
 
 /**
- * [index] 那一行此刻是不是**已经完整落在挡板下面** —— 是的话进页就不用滚（也不折顶栏）。
- *
- *  「挡板」= 顶栏 + 固定搜索带（`coveredPx`）：它们叠在列表之上，落进这一段的行看着像被切掉半截。
- *  `offset` 是行顶到视窗顶的距离（`LazyListState` 的口径），所以上下两个边界都得比。
- *
- *  放在这一页是因为**两级共用**：一级的 [LocateSelected] 与二级的 `LocateActivitySelected`
- *  都要判「目标行是不是已经看得见」。二级那页自己的函数数已经贴上限，所以落在这一边。
- */
-internal fun LazyListState.rowFullyVisible(
-    index: Int,
-    coveredPx: Int,
-): Boolean {
-    val info = layoutInfo
-    val row = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
-    return row.offset >= coveredPx && row.offset + row.size <= info.viewportEndOffset
-}
-
-/**
  * 行标题右边那几枚小标签： 「分身」+「模块 / 系统」+「不可打开」。
  *
- *  名字本身走 `CardRow.Item.title`（通用行的那一档字体），这一块只补名字后面那串标记 ——
- *  排在同一个 `Row` 里，名字长了先缩名字（见 `CardRow` 的 `titleExtra`）。
+ *  名字本身走 `BasicComponent` 内容里那一行 `headlineXS` 标题，这一块只补名字后面那串标记 ——
+ *  排在同一个 `Row` 里，名字长了先缩名字（名字带 `weight(1f, fill = false)`）。
  *
- *  名字与**第一枚**标签之间的间隙由 `CardRow` 的 `titleExtra` 那一档给（[ROW_TITLE_EXTRA_GAP]），
+ *  名字与**第一枚**标签之间的间隙由行那一侧给（与 [APP_KIND_TAG_GAP] 同一值，6dp），
  *  这里只管**标签之间**的间隙：只有第二枚起才在前面补 [APP_KIND_TAG_GAP]。
  *  每个标签前都加的话，名字到第一枚之间会是两档叠加（6 + 6 = 12dp），读着「标签离名字远了」
  *  （真机口径）。
@@ -698,16 +982,25 @@ internal fun LazyListState.rowFullyVisible(
 private fun SettingsPage.AppRowTags(
     app: LaunchableApp,
     withSystem: Boolean,
+    selected: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        var hasTag = false
+        // 单选选中的行：名字后面先挂一枚实心「已选」标签，一眼区分当前项（多选不挂，见调用点）。
+        if (selected) {
+            AppSelectedTag(text = I18n.get("app_picker_selected_tag"))
+            hasTag = true
+        }
         // 分身：一枚固定色的「分身」标签，**紧贴名字** —— 它回答的是「这一行是不是多开的那一份」，
         //  比「模块 / 系统」更该靠近名字（那两枚排在它后面）。
         //  第几个不看标签：名字里已经写着（`微信 1`），标签再用五种颜色区分只会让整屏更花。
         if (app.clone) {
+            if (hasTag) Spacer(Modifier.width(APP_KIND_TAG_GAP))
             AppKindTag(
-                text = I18n.get(Strings.APP_PICKER_CLONE_TAG),
+                text = I18n.get("app_picker_clone_tag"),
                 tint = cloneTagTint(),
             )
+            hasTag = true
         }
         // 「模块 / 系统」两枚，**用户级不标**（用户口径：默认就是用户级，不需要特别指出）——
         //  没有标签 = 用户应用。
@@ -721,11 +1014,11 @@ private fun SettingsPage.AppRowTags(
         val kindTag =
             when {
                 app.xposed -> {
-                    I18n.get(Strings.APP_PICKER_TAB_XPOSED) to appKindTagTint(true, app.system)
+                    I18n.get("app_picker_tab_xposed") to appKindTagTint(true, app.system)
                 }
 
                 app.system && (withSystem || picker.stopApp) -> {
-                    I18n.get(Strings.APP_PICKER_TAB_SYSTEM) to appKindTagTint(false, true)
+                    I18n.get("app_picker_tab_system") to appKindTagTint(false, true)
                 }
 
                 else -> {
@@ -733,18 +1026,19 @@ private fun SettingsPage.AppRowTags(
                 }
             }
         if (kindTag != null) {
-            //  前面已经画过一枚（分身）才补间隙；它是第一枚时由 `CardRow` 的 titleExtra 那档负责
-            if (app.clone) Spacer(Modifier.width(APP_KIND_TAG_GAP))
+            //  前面已经画过任意一枚才补间隙；它是第一枚时由行那一侧「名字与标签之间」的间距负责
+            if (hasTag) Spacer(Modifier.width(APP_KIND_TAG_GAP))
             AppKindTag(text = kindTag.first, tint = kindTag.second)
+            hasTag = true
         }
         // 「不可打开」：**只在「打开应用」那一趟标**（那一趟可能把这类应用藏起来，看得见的时候得
         //  知道点下去会失败）。「结束应用」那一趟不标 —— 停掉一个没有启动图标的应用正是它的用处，
         //  挂个红标签反而像在劝退。
         if (!picker.stopApp && !app.launchable) {
-            //  前面画过任意一枚（分身 / 模块·系统）才补间隙
-            if (app.clone || kindTag != null) Spacer(Modifier.width(APP_KIND_TAG_GAP))
+            //  前面画过任意一枚（已选 / 分身 / 模块·系统）才补间隙
+            if (hasTag) Spacer(Modifier.width(APP_KIND_TAG_GAP))
             AppKindTag(
-                text = I18n.get(Strings.APP_PICKER_TAG_UNOPENABLE),
+                text = I18n.get("app_picker_tag_unopenable"),
                 tint = COUITheme.colorScheme.error,
             )
         }

@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.ui.feedback.LocalTick
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
@@ -213,9 +212,9 @@ internal fun MoreButton(
     val dotsTint by animateColorAsState(
         targetValue =
             if (enabled) {
-                COUITheme.colorScheme.onSurfaceVariantSummary
+                COUITheme.colorScheme.labelSecondaryVariant
             } else {
-                COUITheme.colorScheme.disabledOnSecondaryVariant
+                COUITheme.colorScheme.disabledNeutral
             },
         animationSpec = COLOR_TRANSITION_SPEC,
         label = "MoreButtonTint",
@@ -239,7 +238,7 @@ internal fun MoreButton(
         ) {
             Icon(
                 TablerIcons.Outline.Dots,
-                contentDescription = I18n.get(Strings.COMMON_MORE),
+                contentDescription = I18n.get("common_more"),
                 //  置灰取库那一档（与行首图标、菜单行同一个禁用色），不做第三种灰
                 tint = dotsTint,
                 modifier = Modifier.size(MORE_BUTTON_HEIGHT),
@@ -422,7 +421,7 @@ private fun ClickableTitleRow(
 @Composable
 private fun TitleArrow(click: SectionTitleClick) {
     val box = Modifier.padding(start = SECTION_TITLE_ARROW_GAP).size(SECTION_TITLE_ARROW_SIZE)
-    val tint = COUITheme.colorScheme.onBackgroundVariant
+    val tint = COUITheme.colorScheme.labelSecondary
     //  不开合的那两档（跳页 / 原地撑开）画**同一颗右箭头**：它读作「点了还有内容」，
     //  不承诺是换页还是弹一层；两档的区别只在语义与点击行为上。
     if (click !is SectionTitleClick.Menu) {
@@ -443,7 +442,7 @@ private fun TitleArrow(click: SectionTitleClick) {
  *  右下角」那一档的字号，而这一格现在的邻居是小标题 —— 差 2sp，加上左边是 Medium、这边是
  *  常规体，看起来比「小两号」还弱，像一截掉队的灰字。
  *
- *  字号跟着邻居走、**字重与颜色仍降一档**（常规体 + `onSurfaceContainerHigh`）：主次靠这两样分，
+ *  字号跟着邻居走、**字重与颜色仍降一档**（常规体 + `labelTertiary`）：主次靠这两样分，
  *  不靠把字号再缩小一号。
  */
 private val COUNTER_FONT_SIZE = 12.sp
@@ -504,7 +503,7 @@ internal fun TitleSmallText(text: String) {
     Text(
         text = text,
         fontSize = COUNTER_FONT_SIZE,
-        color = COUITheme.colorScheme.onSurfaceContainerHigh,
+        color = COUITheme.colorScheme.labelTertiary,
     )
 }
 

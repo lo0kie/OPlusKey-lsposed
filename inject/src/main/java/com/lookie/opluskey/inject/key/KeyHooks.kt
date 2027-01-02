@@ -19,6 +19,7 @@ import com.lookie.opluskey.core.DEBUG_PROBE
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.ProcClock
 import com.lookie.opluskey.core.TimedCache
+import com.lookie.opluskey.core.intercept.keepRomConsumed
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.GestureTrigger
@@ -53,6 +54,10 @@ object KeyHooks {
     /** 输入层先于游戏音量条接管音量键的判据口 —— 同样迟到绑定到 [SideKeyInterceptor]。 */
     @Volatile
     private var inputLayerClaimSink: ((KeyEvent) -> Boolean)? = null
+
+    /** 当前成立的组合覆盖哪些键码 —— 迟到绑定到 [SideKeyInterceptor]，给 [ChordGuard] 一处判据。 */
+    @Volatile
+    private var comboCoversSink: ((IntArray) -> Boolean)? = null
 
     /**
      * 上一把唤醒锁顶到的时刻（`uptimeMillis` 截止点）。
@@ -219,6 +224,13 @@ object KeyHooks {
             )
         inputLayerClaimSink = interceptor::claimInputLayerChordMember
         inputLayerKeySink = interceptor::onInputLayerKey
+        comboCoversSink = { codes ->
+            val cfg = ConfigChannel.config
+            codes.any { code ->
+                val key = cfg.keyForRawCode(code) ?: return@any false
+                interceptor.comboCovers(key.id)
+            }
+        }
         // 主开关翻到「不接管」时撤销已排下的手势（长按枪 / 双击窗 / 连发任务）。
         //  撤销只能由「收到配置广播」触发，不能挂在拦截点那条 early return 上（按住不放时
         //  没有新事件进来）—— 回调在 AMS 广播 hook 内跑，其内部已包 catch（见 ConfigChannel.read）。
@@ -271,6 +283,9 @@ object KeyHooks {
         // 输入层的组合键（电源 + 音量）：与侧键那条**分开装** —— 它只吞掉 ROM 已经判好的组合，
         //  不根据候选键表合成成员。装不上时侧键照常工作，各记一行 w。
         XLog.guard("挂组合键接管点") { installChordHooks(hookApi, loader) }
+        //  ROM 组合键的「已消费」位：模块没有真正接管这一对时改回未消费 —— 否则
+        //  isKeyGestureTriggered 一置，音量键的原生音量处理整条被跳过。
+        XLog.guard("挂组合键消费判定口") { installComboConsumedHooks(hookApi, loader) }
         //  **只要有接管点就算装过**，不能用 `ok > 0`：接管点 0 个时安装照样已经把广播入口、
         //  组合键 Hook、KeyWatch 挂上了，再进来一次会各挂第二份（同一条广播处理两遍）。
         installed = true
@@ -294,7 +309,7 @@ object KeyHooks {
         for (p in points) {
             if (
                 hookApi.hookGuarded(p.method) { chain ->
-                    ChordGuard.handle(chain)
+                    ChordGuard.handle(chain) { codes -> comboCoversSink?.invoke(codes) == true }
                 } != null
             ) {
                 ok++
@@ -303,6 +318,37 @@ object KeyHooks {
         }
         XLog.w("组合键 Hook 安装完成：$ok/${points.size} 个接管点")
         return ok
+    }
+
+    /** 挂 ROM 组合键的「已消费」判定口（见 `Framework.findComboConsumedPoints`）。 */
+    private fun installComboConsumedHooks(
+        hookApi: PackageParam,
+        loader: ClassLoader,
+    ): Int {
+        val points = Framework.findComboConsumedPoints(loader)
+        if (points.isEmpty()) return 0
+        var ok = 0
+        for (p in points) {
+            if (hookApi.hookGuarded(p.method) { chain -> comboConsumed(chain) } != null) {
+                ok++
+                XLog.w("已 Hook 组合键消费判定口：$p")
+            }
+        }
+        return ok
+    }
+
+    /**
+     * 原判定为「已消费」时，只有当前成立的组合覆盖这颗键才维持；
+     * 否则恢复未消费 —— 音量键按系统原生的音量减处理。
+     */
+    private fun comboConsumed(chain: HookChain): Any? {
+        val original = chain.proceed()
+        if (original != true) return original
+        val event = chain.args.getOrNull(0) as? KeyEvent ?: return original
+        val code = event.keyCode
+        val isVolume = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+        val covered = comboCoversSink?.invoke(intArrayOf(code)) == true
+        return keepRomConsumed(original = true, isVolumeKey = isVolume, comboFormed = covered)
     }
 
     /**
@@ -985,7 +1031,7 @@ internal object KeyObserverHooks {
         val points = Framework.findObserverPoints(loader)
         var hooked = 0
         for (method in points) {
-            if (hookApi.hookGuarded(method) { chain -> handle(chain) } != null) {
+            if (hookApi.hookGuarded(method) { chain -> handle(chain, claim) } != null) {
                 hooked++
                 XLog.w("已 Hook 按键观察者派发：${method.declaringClass.name}#${method.name}")
             }
@@ -1006,9 +1052,20 @@ internal object KeyObserverHooks {
         return hooked
     }
 
-    private fun handle(chain: HookChain): Any? {
+    private fun handle(
+        chain: HookChain,
+        claim: ((KeyEvent) -> Boolean)?,
+    ): Any? {
         val event = chain.args.getOrNull(0) as? KeyEvent ?: return chain.proceed()
-        if (!claimedByModule(event)) return chain.proceed()
+        //  只认「模块真的接管了这一下」（与拦截器同一份 `claim`）：没成立组合就原样交给系统。
+        val claimed =
+            try {
+                claim?.invoke(event) == true
+            } catch (e: Throwable) {
+                XLog.w("按键观察者归属判定失败（放行给观察者）：${e.javaClass.simpleName}", e)
+                false
+            }
+        if (!claimed) return chain.proceed()
         if (event.action == KeyEvent.ACTION_DOWN) {
             XLog.w("按键观察者旁路：音量键归模块管（keyCode=${event.keyCode}）⇒ 不派发给观察者")
         }

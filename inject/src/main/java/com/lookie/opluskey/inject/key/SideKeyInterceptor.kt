@@ -598,6 +598,9 @@ internal class SideKeyInterceptor(
         return true
     }
 
+    /** 当前成立的组合是否覆盖这颗键 —— 给输入层组合手势口判「模块有没有接管这一下」。 */
+    internal fun comboCovers(id: KeyId): Boolean = combo.comboCovers(keyRefOf(id))
+
     /**
      * 策略类路径：喂给判定器，不直接转发。
      *

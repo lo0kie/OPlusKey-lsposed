@@ -254,21 +254,6 @@ object DeviceSupport {
             ?: "$m（不在适配清单里）"
     }
 
-    /**
-     * 清单里那台机器的**给人看的名字**（自带代号，如「OnePlus 15（PLK110）」）——
-     * 「适配清单」里「本机」那一行的主标题要摆它出来，用户一眼能对上清单上是哪一行。
-     *
-     *  与 [describe] 分开：那个是**日志**用的，会带上「（不在适配清单里）」这个尾巴；
-     *  界面上「在不在清单」由那一行的结论（[Support]）去说，主标题再说一遍就是两句同义话。
-     *
-     * 不在清单里 / 读不出来一律给空串，调用点拿代号顶上。
-     */
-    fun adaptedNameOf(model: String?): String {
-        val m = model?.trim().orEmpty()
-        if (m.isEmpty()) return ""
-        return ADAPTED.firstOrNull { it.model.equals(m, ignoreCase = true) }?.name.orEmpty()
-    }
-
     /** 日志用：把系统版本拼成一句；哪一半读不出来就省哪一半。 */
     fun systemOf(
         android: String?,

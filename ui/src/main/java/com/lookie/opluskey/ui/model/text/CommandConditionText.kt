@@ -2,7 +2,6 @@ package com.lookie.opluskey.ui.model.text
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.BatteryComparison
 import com.lookie.opluskey.core.model.BranchCondition
@@ -51,11 +50,11 @@ internal fun conditionRowTitle(
     condition: BranchCondition,
     appName: (String) -> String,
 ): String {
-    val kind = condition.kind ?: return I18n.get(Strings.COMMAND_BRANCH_ANY)
+    val kind = condition.kind ?: return I18n.get("command_branch_any")
     val value = conditionValueText(kind, condition, appName)
     // 取值还没选（只选了种类就会存不下来，但草稿里有这一瞬间）：整句退回「未选择」，
     //  写成「屏幕状态 - 」比不写更让人以为配好了。
-    if (value.isBlank()) return I18n.get(Strings.COMMAND_BRANCH_ANY)
+    if (value.isBlank()) return I18n.get("command_branch_any")
     return "${conditionKindLabel(kind)} - $value"
 }
 
@@ -145,7 +144,7 @@ internal fun conditionMenuSummary(
 ): String? =
     if (kind.isAppFamily) {
         val count = condition.appPackages.count { it.isNotBlank() }
-        if (count == 0) null else I18n.format(Strings.COMMAND_BRANCH_APP_COUNT, count)
+        if (count == 0) null else I18n.format("command_branch_app_count", count)
     } else {
         conditionValueText(kind, condition, appName).ifBlank { null }
     }
@@ -161,50 +160,50 @@ internal fun conditionMenuSummary(
  */
 internal fun conditionKindLabel(kind: ConditionKind): String =
     when (kind) {
-        ConditionKind.APP -> I18n.get(Strings.COMMAND_COND_APP)
+        ConditionKind.APP -> I18n.get("command_cond_app")
 
         //  与上一档同一族的反面：读作「前台应用以外 - 微信」，即「前台不是微信」。
-        ConditionKind.APP_NOT -> I18n.get(Strings.COMMAND_COND_APP_NOT)
+        ConditionKind.APP_NOT -> I18n.get("command_cond_app_not")
 
-        ConditionKind.RINGER -> I18n.get(Strings.COMMAND_COND_RINGER_NAME)
+        ConditionKind.RINGER -> I18n.get("command_cond_ringer_name")
 
-        ConditionKind.CALL -> I18n.get(Strings.COMMAND_COND_CALL_NAME)
+        ConditionKind.CALL -> I18n.get("command_cond_call_name")
 
-        ConditionKind.NETWORK -> I18n.get(Strings.COMMAND_COND_NETWORK_NAME)
+        ConditionKind.NETWORK -> I18n.get("command_cond_network_name")
 
-        ConditionKind.BATTERY -> I18n.get(Strings.COMMAND_COND_BATTERY_NAME)
+        ConditionKind.BATTERY -> I18n.get("command_cond_battery_name")
 
-        ConditionKind.DND -> I18n.get(Strings.SYS_SETTING_DND)
+        ConditionKind.DND -> I18n.get("system_setting_dnd")
 
-        ConditionKind.POWERSAVE -> I18n.get(Strings.SYS_SETTING_POWERSAVE)
+        ConditionKind.POWERSAVE -> I18n.get("system_setting_powersave")
 
-        ConditionKind.LOCATION -> I18n.get(Strings.SYS_SETTING_LOCATION)
+        ConditionKind.LOCATION -> I18n.get("system_setting_location")
 
-        ConditionKind.ORIENTATION -> I18n.get(Strings.COMMAND_COND_ORIENTATION_NAME)
+        ConditionKind.ORIENTATION -> I18n.get("command_cond_orientation_name")
 
         // 这两档的名字与「格子里那句话」不是一回事：格子里要带取值（WIFI 开 / 媒体 播放中），
         //  菜单里只是「种类叫什么」。
-        ConditionKind.WIFI -> I18n.get(Strings.COMMAND_COND_WIFI_NAME)
+        ConditionKind.WIFI -> I18n.get("command_cond_wifi_name")
 
-        ConditionKind.MEDIA -> I18n.get(Strings.COMMAND_COND_MEDIA_NAME)
+        ConditionKind.MEDIA -> I18n.get("command_cond_media_name")
 
-        ConditionKind.SCREEN -> I18n.get(Strings.COMMAND_COND_SCREEN_NAME)
+        ConditionKind.SCREEN -> I18n.get("command_cond_screen_name")
 
-        ConditionKind.CHARGING -> I18n.get(Strings.COMMAND_COND_CHARGING_NAME)
+        ConditionKind.CHARGING -> I18n.get("command_cond_charging_name")
 
         // 耳机这一档在格子里要带取值（「已连接耳机」），菜单里只写「耳机」。
-        ConditionKind.HEADSET -> I18n.get(Strings.COMMAND_COND_HEADSET_NAME)
+        ConditionKind.HEADSET -> I18n.get("command_cond_headset_name")
 
         // 时间区间是唯一「自由取值」又没有下一级菜单的那一档：菜单里点它弹时间选择器。
-        ConditionKind.TIME -> I18n.get(Strings.COMMAND_COND_TIME_NAME)
+        ConditionKind.TIME -> I18n.get("command_cond_time_name")
 
-        ConditionKind.BLUETOOTH -> I18n.get(Strings.COMMAND_COND_BLUETOOTH_NAME)
+        ConditionKind.BLUETOOTH -> I18n.get("command_cond_bluetooth_name")
 
-        ConditionKind.CELLULAR -> I18n.get(Strings.COMMAND_COND_CELLULAR_NAME)
+        ConditionKind.CELLULAR -> I18n.get("command_cond_cellular_name")
 
-        ConditionKind.AIRPLANE -> I18n.get(Strings.COMMAND_COND_AIRPLANE_NAME)
+        ConditionKind.AIRPLANE -> I18n.get("command_cond_airplane_name")
 
-        ConditionKind.FLASHLIGHT -> I18n.get(Strings.COMMAND_COND_FLASHLIGHT_NAME)
+        ConditionKind.FLASHLIGHT -> I18n.get("command_cond_flashlight_name")
     }
 
 /** 有取值的条件，那一档取值在菜单里叫什么。 */
@@ -232,9 +231,9 @@ internal fun conditionChoiceLabel(
         //  二级菜单里只选方向（低于 / 高于 / 等于）；数值在下一层的滑杆里
         ConditionKind.BATTERY -> {
             when (BatteryComparison.fromId(value)) {
-                BatteryComparison.BELOW -> I18n.get(Strings.COMMAND_COND_BATTERY_BELOW)
-                BatteryComparison.ABOVE -> I18n.get(Strings.COMMAND_COND_BATTERY_ABOVE)
-                BatteryComparison.EQUAL -> I18n.get(Strings.COMMAND_COND_BATTERY_EQUAL)
+                BatteryComparison.BELOW -> I18n.get("command_cond_battery_below")
+                BatteryComparison.ABOVE -> I18n.get("command_cond_battery_above")
+                BatteryComparison.EQUAL -> I18n.get("command_cond_battery_equal")
                 null -> value
             }
         }
@@ -356,7 +355,7 @@ internal fun tileSubtitle(
         //  这一格就写**动作名本身** —— 否则它既没有小字、行首字形又与「结束应用」同一颗，
         //  隔着网格看不出绑的是哪一档。
         ActionCatalog.isAppFamilyTile(spec) && current is Action.ProcessForeground -> {
-            I18n.get(Strings.TOOL_STOP_FOREGROUND_APP)
+            I18n.get("tool_stop_foreground_app")
         }
 
         // 「应用控制」那一格（网格里那格 / 抽屉里那一行）：小字**只写应用名**（`微信`）。
@@ -423,14 +422,12 @@ private fun belongsToThisTile(
  *  以后加规则只改这一处，从结构上不会再走形。清单本身的差异（抽屉把 `appctl:` 换成
  *  `app:`「选择应用」）仍由 `ActionCatalog.STEP_GROUPS` 负责，那是**内容**不是**展示**。
  *
- * @property trailing 行尾箭头。**网格的格子没有行尾**，只有抽屉那个槽用它。
  */
 internal data class ActionRowView(
     val title: String,
     val icon: ImageVector,
     val subtitle: String?,
     val selected: Boolean,
-    val trailing: ImageVector?,
 )
 
 /**
@@ -456,7 +453,6 @@ internal fun actionRowView(
                 ?: tileIcon(spec),
         subtitle = current?.let { tileSubtitle(spec, it, boundMode, appLabel) },
         selected = selected,
-        trailing = rowTrailingIcon(spec),
     )
 }
 
@@ -497,32 +493,6 @@ private fun boundAppIcon(
         }
     }
 }
-
-/**
- * 行尾那颗箭头（只有抽屉用）：点了去**另一张页面**的给右箭头，点开还有**一层菜单**的给选择器，
- * 点一下就落成一步的不给。
- *
- *  判据只有 `ActionCatalog.clickKind` —— 那是「这一行点下去会发生什么」的唯一答案。
- *  以前这里自己按 token 与「有没有菜单」判，与网格 `BindingTile` 那份判出了两个结果：
- *  「应用控制」在网格里是选择器（它弹原地菜单，对的），在抽屉里是右箭头（说它跳页，错的）。
- *  同一个格子两种指示，用户只能猜哪个是真的。
- */
-private fun rowTrailingIcon(spec: ActionCatalog.Spec): ImageVector? =
-    when (ActionCatalog.clickKind(spec)) {
-        ActionCatalog.ClickKind.PAGE_APP,
-        ActionCatalog.ClickKind.PAGE_VARS,
-        -> {
-            PageIcons.EnterArrow
-        }
-
-        ActionCatalog.ClickKind.MENU -> {
-            PageIcons.Selector
-        }
-
-        else -> {
-            null
-        }
-    }
 
 // 命令文本的显示层：把一条命令 / 一个步骤压成界面上要显示的那几行字。
 // 与 Compose、与页面状态无关 —— 输入是 `Command` / 字符串，输出是字符串 / 图标。
@@ -725,7 +695,7 @@ internal fun actionCellIcon(
  *（`1050 → 1.05 秒`）。
  */
 internal fun durationText(ms: Int): String {
-    if (ms < 1000) return I18n.format(Strings.COMMON_TIME_MS, ms)
+    if (ms < 1000) return I18n.format("common_time_ms", ms)
     val seconds = ms / 1000
     val rest = ms % 1000
     val secStr =
@@ -735,5 +705,5 @@ internal fun durationText(ms: Int): String {
             // 余数按三位补零、再去掉末尾的零：1500 → "1.5"、1050 → "1.05"、1005 → "1.005"
             "$seconds.${rest.toString().padStart(3, '0').trimEnd('0')}"
         }
-    return I18n.format(Strings.COMMON_TIME_SEC, secStr)
+    return I18n.format("common_time_sec", secStr)
 }

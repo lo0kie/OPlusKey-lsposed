@@ -1,6 +1,5 @@
 package com.lookie.opluskey.core.present
 
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.AppIdentity
 import org.junit.Assert.assertEquals
@@ -86,7 +85,7 @@ class ActionTokenTest {
         //  而不是判中文那四个字。
         assertEquals(
             "「跟随默认」必须念得出名字，不能退回 token",
-            Strings.COMMAND_BRANCH_ACTION_FOLLOW,
+            "command_branch_action_follow",
             ActionCatalog.label(Action.Follow),
         )
         assertNotEquals("follow", ActionCatalog.label(Action.Follow))
@@ -159,11 +158,11 @@ class ActionTokenTest {
 
     @Test
     fun appControlRowsUseDistinctGlyphs() {
-        //  随机图标配色按 `ImageVector.name` 取色：三行共用一颗字形就会永远同色。
-        //  这里锁住「三行各有各的图标身份」，同色问题不会从清单层再漏回来。
+        //  随机图标配色按 `ImageVector.name` 取色：两行共用一颗字形就会永远同色。
+        //  这里锁住「每一行各有各的图标身份」，同色问题不会从清单层再漏回来。
         assertEquals(
-            "应用控制三行的图标身份必须互不相同",
-            3,
+            "应用控制每一行的图标身份必须互不相同",
+            ActionCatalog.APP_CONTROL_MODES.size,
             ActionCatalog.APP_CONTROL_MODES
                 .map { it.glyph }
                 .toSet()
@@ -210,7 +209,7 @@ class ActionTokenTest {
     fun emptyPayloadNeverBecomesRunnable() {
         // 只有前缀、载荷为空：要么解析成 `None`，要么解析成一个「空壳」动作（`isBarePrefix`）。
         //  两种都不可执行，也都不该让保存按钮亮起来 —— 判据是「不许变成一条能跑的东西」。
-        val bare = listOf("cmd:", "app:", "window:", "shell:", "intent:", "setvar:", "nosuchprefix:")
+        val bare = listOf("cmd:", "app:", "window:", "shell:", "intent:", "nosuchprefix:")
         val runnable =
             bare.filter { token ->
                 val action = Action.parse(token)

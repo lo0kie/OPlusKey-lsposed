@@ -159,29 +159,6 @@ internal data class LegacyConfigDto(
             //  只走落盘这一列 —— 与 `appNames` / `combos` 同一条。
             .copy(profileId = profileId, profileName = profileName, profileOrder = profileOrder)
     }
-
-    companion object {
-        /** 领域模型 → 线格式。 */
-        fun from(
-            config: Config,
-            version: Int,
-            md5: String,
-        ): LegacyConfigDto =
-            LegacyConfigDto(
-                version = version,
-                keys = config.allKeys.associate { it.id to LegacyKeyDto.from(config.key(it)) },
-                customKeys = config.customKeys.map { CustomKeyDto(it.id, it.label, it.keyCode) },
-                global = GlobalDto.from(config.global),
-                disclaimerAccepted = config.disclaimerAccepted,
-                commandDisclaimerAccepted = config.commandDisclaimerAccepted,
-                appNames = config.appNames,
-                combos = config.combos.map { LegacyComboDto.of(it) },
-                profileId = config.profileId,
-                profileName = config.profileName,
-                profileOrder = config.profileOrder,
-                md5 = md5,
-            )
-    }
 }
 
 /** 一颗键的绑定。 */
@@ -501,69 +478,6 @@ internal data class LegacyKeyDto(
                 //  （含「单击后长按」的动作与它的松手）一律走 `toValues` / `ofFields` 那一对 ——
                 //  在这里再抄一遍动作等于给同一条规则第二份实现，漏抄就是「广播里有、文件里没有」。
             )
-
-    companion object {
-        fun from(key: KeyConfig): LegacyKeyDto =
-            LegacyKeyDto(
-                enabled = key.enabled,
-                single = key.single.token,
-                double = key.double.token,
-                long = key.long.token,
-                longPressMs = key.longPressMs,
-                longRepeat = key.longRepeat,
-                longRepeatIntervalMs = key.longRepeatIntervalMs,
-                longRepeatVibrate = key.longRepeatVibrate,
-                longRelease = JsonPrimitive(key.longRelease.token),
-                longReleaseOn = key.longReleaseOn,
-                longFireOnRelease = key.longFireOnRelease,
-                doubleClickMs = key.doubleClickMs,
-                comboOnly = key.comboOnly,
-                doubleClickOn = key.doubleClickOn,
-                waitMultiWindow = key.waitMultiWindow,
-                multiWaitMs = key.multiWaitMs,
-                useOwnSettings = key.useOwnSettings,
-                colorOsApi = key.colorOsApi,
-                vibrate = key.vibrate,
-                vibrateStrength = key.vibrateStrength,
-                vibrateOnNone = key.vibrateOnNone,
-                toastOnRun = key.toastOnRun,
-                toastFluid = key.toastFluid,
-                toastNotify = key.toastNotify,
-                toastTemplate = key.toastTemplate,
-                stepNotice = key.stepNotice,
-                scenes = key.scenes.map { SceneRuleDto.of(it) },
-                extraClicks = key.extraClicks.mapKeys { it.key.toString() }.mapValues { it.value.token },
-                //  写侧一律给具体值：给 `null` 的话下次读回来会走「按表倒推」那条老路
-                extraClicksOn = JsonArray(key.extraClicksOn.sorted().map { JsonPrimitive(it) }),
-                clickThenLongOn = key.clickThenLongOn,
-                clickThenLong = key.clickThenLong.token,
-                doubleThenLongOn = key.doubleThenLongOn,
-                doubleThenLong = key.doubleThenLong.token,
-                tripleThenLongOn = key.tripleThenLongOn,
-                tripleThenLong = key.tripleThenLong.token,
-                doubleThenLongRepeat = key.doubleThenLongRepeat,
-                doubleThenLongRepeatIntervalMs = key.doubleThenLongRepeatIntervalMs,
-                doubleThenLongRepeatVibrate = key.doubleThenLongRepeatVibrate,
-                doubleThenLongReleaseOn = key.doubleThenLongReleaseOn,
-                doubleThenLongRelease = key.doubleThenLongRelease.token,
-                doubleThenLongFireOnRelease = key.doubleThenLongFireOnRelease,
-                doubleThenLongIsSerial = key.doubleThenLongIsSerial,
-                tripleThenLongRepeat = key.tripleThenLongRepeat,
-                tripleThenLongRepeatIntervalMs = key.tripleThenLongRepeatIntervalMs,
-                tripleThenLongRepeatVibrate = key.tripleThenLongRepeatVibrate,
-                tripleThenLongReleaseOn = key.tripleThenLongReleaseOn,
-                tripleThenLongRelease = key.tripleThenLongRelease.token,
-                tripleThenLongFireOnRelease = key.tripleThenLongFireOnRelease,
-                tripleThenLongIsSerial = key.tripleThenLongIsSerial,
-                clickThenLongPressMs = key.clickThenLongPressMs,
-                clickThenLongRepeat = key.clickThenLongRepeat,
-                clickThenLongRepeatIntervalMs = key.clickThenLongRepeatIntervalMs,
-                clickThenLongRepeatVibrate = key.clickThenLongRepeatVibrate,
-                clickThenLongReleaseOn = key.clickThenLongReleaseOn,
-                clickThenLongRelease = key.clickThenLongRelease.token,
-                clickThenLongFireOnRelease = key.clickThenLongFireOnRelease,
-            )
-    }
 }
 
 /**
@@ -923,76 +837,5 @@ internal data class LegacyComboDto(
             scenes = mergeScenes(scenes, rules),
             useOwnSettings = useOwnSettings ?: false,
         )
-    }
-
-    companion object {
-        fun of(combo: ComboKey): LegacyComboDto =
-            LegacyComboDto(
-                id = combo.id,
-                keys = combo.keys,
-                enabled = combo.enabled,
-                single = combo.single.token,
-                long = combo.long.token,
-                longPressMs = combo.longPressMs,
-                longRepeat = combo.longRepeat,
-                longRepeatIntervalMs = combo.longRepeatIntervalMs,
-                longRepeatVibrate = combo.longRepeatVibrate,
-                longFireOnRelease = combo.longFireOnRelease,
-                longReleaseOn = combo.longReleaseOn,
-                longRelease = combo.longRelease.token,
-                memberDouble = combo.memberDouble.token,
-                memberDoubleOn = combo.memberDoubleOn,
-                memberClicks = combo.memberClicks.mapValues { it.value.token },
-                memberClicksOn = combo.memberClicksOn.sorted(),
-                memberClickThenLong = combo.memberClickThenLong.token,
-                memberClickThenLongOn = combo.memberClickThenLongOn,
-                memberDoubleThenLong = combo.memberDoubleThenLong.token,
-                memberDoubleThenLongOn = combo.memberDoubleThenLongOn,
-                memberTripleThenLong = combo.memberTripleThenLong.token,
-                memberTripleThenLongOn = combo.memberTripleThenLongOn,
-                memberDoubleThenLongRepeat = combo.memberDoubleThenLongRepeat,
-                memberDoubleThenLongRepeatIntervalMs = combo.memberDoubleThenLongRepeatIntervalMs,
-                memberDoubleThenLongRepeatVibrate = combo.memberDoubleThenLongRepeatVibrate,
-                memberDoubleThenLongReleaseOn = combo.memberDoubleThenLongReleaseOn,
-                memberDoubleThenLongRelease = combo.memberDoubleThenLongRelease.token,
-                memberDoubleThenLongFireOnRelease = combo.memberDoubleThenLongFireOnRelease,
-                memberDoubleThenLongIsSerial = combo.memberDoubleThenLongIsSerial,
-                memberTripleThenLongRepeat = combo.memberTripleThenLongRepeat,
-                memberTripleThenLongRepeatIntervalMs = combo.memberTripleThenLongRepeatIntervalMs,
-                memberTripleThenLongRepeatVibrate = combo.memberTripleThenLongRepeatVibrate,
-                memberTripleThenLongReleaseOn = combo.memberTripleThenLongReleaseOn,
-                memberTripleThenLongRelease = combo.memberTripleThenLongRelease.token,
-                memberTripleThenLongFireOnRelease = combo.memberTripleThenLongFireOnRelease,
-                memberTripleThenLongIsSerial = combo.memberTripleThenLongIsSerial,
-                memberClickThenLongPressMs = combo.memberClickThenLongPressMs,
-                memberClickThenLongFireOnRelease = combo.memberClickThenLongFireOnRelease,
-                memberClickThenLongRepeat = combo.memberClickThenLongRepeat,
-                memberClickThenLongRepeatIntervalMs = combo.memberClickThenLongRepeatIntervalMs,
-                memberClickThenLongRepeatVibrate = combo.memberClickThenLongRepeatVibrate,
-                memberClickThenLongReleaseOn = combo.memberClickThenLongReleaseOn,
-                memberClickThenLongRelease = combo.memberClickThenLongRelease.token,
-                sceneOnStarter = combo.sceneOnStarter,
-                starterKeepLong = combo.starterKeepLong,
-                ordered = combo.ordered,
-                fixedWindowStart = combo.fixedWindowStart,
-                holdFixedWindowStart = combo.holdFixedWindowStart,
-                scenes = combo.scenes.map { SceneRuleDto.of(it) },
-                useOwnSettings = combo.useOwnSettings,
-                colorOsApi = combo.colorOsApi,
-                vibrate = combo.vibrate,
-                vibrateStrength = combo.vibrateStrength,
-                vibrateOnNone = combo.vibrateOnNone,
-                toastOnRun = combo.toastOnRun,
-                toastFluid = combo.toastFluid,
-                toastNotify = combo.toastNotify,
-                toastTemplate = combo.toastTemplate,
-                stepNotice = combo.stepNotice,
-                waitWindowMs = combo.waitWindowMs,
-                waitPairMs = combo.waitPairMs,
-                holdWindowMs = combo.holdWindowMs,
-                holdFollowerMs = combo.holdFollowerMs,
-                mode = combo.mode,
-                holdMinMs = combo.holdMinMs,
-            )
     }
 }

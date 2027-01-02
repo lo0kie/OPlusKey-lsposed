@@ -2,19 +2,13 @@ package com.lookie.opluskey.ui.screen.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,32 +24,23 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.update.ReleaseInfo
-import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.appVersionLabel
 import com.lookie.opluskey.ui.feedback.LocalTick
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.CARD_CORNER
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.text.CHECKING_HINT
 import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT
 import com.lookie.opluskey.ui.model.theme.isDarkScheme
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.screen.linkSettled
-import com.lookie.opluskey.ui.state.host.UpdateState
-import com.lookie.opluskey.ui.style.AppDivider
 import com.lookie.opluskey.ui.style.LocalMonetColors
 import com.lookie.opluskey.ui.style.SOFT_SHADOW
 import com.lookie.opluskey.ui.wire.blockedReason
 import com.lookie.opluskey.ui.wire.linkFacts
 import com.lookie.opluskey.ui.wire.linkReady
-import com.lookie.opluskey.ui.wire.statusTipText
 import com.lookie.opluskey.ui.write.setModuleEnabled
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
@@ -63,14 +48,13 @@ import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.Colors
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import io.github.suqi8.coui.kmp.utils.PressFeedbackType
 
 // 首页最上面那一块 —— 形制照 LSPosed 管理器首页那张状态卡（Magisk 首页那张同款）：
 // 一块带底色的卡，左上是大字状态，底下跟版本与一句说明，右上角压一颗同色水印字形（被卡片边裁掉一角）。
-//
-//  这一块把首页顶上原先那四件东西收成一件：**模块状态 / 版本 / 两条提示 / 主开关**。
-//  它们本来分三四块摆，读起来像三四件事，实际都在答「这个模块现在什么情况」。
-//  主开关**不再有自己的一行**（也没有那颗开关）—— **点这一整块就是开关**，见 [SettingsPage.HomeActivationCard]。
+//  原先分散的激活状态、版本与主开关收成一块；主开关不再有自己的一行（也没有那颗开关）——
+//  点这一整块就是开关，见 [SettingsPage.HomeActivationCard]。
 
 /**
  * 「这个模块现在是什么情况」的四档 —— 判据见 [SettingsPage.HomeActivationCard]。
@@ -95,10 +79,10 @@ private enum class ActivationState {
 /** 状态那一句大字 —— 四档各一句。 */
 private fun ActivationState.label(): String =
     when (this) {
-        ActivationState.Active -> I18n.get(Strings.HOME_ACTIVATION_ACTIVE)
-        ActivationState.Disabled -> I18n.get(Strings.HOME_ACTIVATION_DISABLED)
-        ActivationState.Inactive -> I18n.get(Strings.HOME_ACTIVATION_INACTIVE)
-        ActivationState.Checking -> I18n.get(Strings.HOME_ACTIVATION_CHECKING)
+        ActivationState.Active -> I18n.get("home_activation_active")
+        ActivationState.Disabled -> I18n.get("home_activation_disabled")
+        ActivationState.Inactive -> I18n.get("home_activation_inactive")
+        ActivationState.Checking -> I18n.get("home_activation_checking")
     }
 
 /**
@@ -116,25 +100,25 @@ private fun ActivationState.label(): String =
  */
 private fun ActivationState.detail(reason: String?): String =
     when (this) {
-        ActivationState.Active -> I18n.get(Strings.HOME_SWITCH_DESC_ON)
+        ActivationState.Active -> I18n.get("home_switch_desc_on")
 
-        ActivationState.Disabled -> I18n.get(Strings.HOME_SWITCH_DESC_OFF)
+        ActivationState.Disabled -> I18n.get("home_switch_desc_off")
 
         // 未激活 = 整页总闸（`linkReady`）里的某一段不 ok，**不再只说「系统侧未接管」**：
         //  那是其中一种，而「设置没送到 / 执行侧读不懂配置 / 系统侧跑着旧包」都让它为假，
         //  拿那一句去答，用户会照着去勾作用域 —— 白翻一遍。
-        ActivationState.Inactive -> reason ?: I18n.get(Strings.HOME_ACTIVATION_INACTIVE_DESC)
+        ActivationState.Inactive -> reason ?: I18n.get("home_activation_inactive_desc")
 
         ActivationState.Checking -> CHECKING_HINT
     }
 
 /**
- * 这一块用的**整套颜色** —— 底色 / 标题 / 说明 / 水印 / 提示图标。
+ * 这一块用的**整套颜色** —— 底色 / 标题 / 说明 / 水印。
  *
  *  ## 为什么不只给一个「强调色」
  *
  *  四档里有两档（[ActivationState.Disabled] / [ActivationState.Checking]）**没有色相**。原先它们
- *  拿中性色当强调色再去混：而那两个中性色本身是半透明的（`onSurfaceVariantActions` = 26% 黑），
+ *  拿中性色当强调色再去混：而那两个中性色本身是半透明的（实测 26% 黑），
  *  `lerp` 连 alpha 一起插值，于是
  *   · 卡片底只剩 91% 不透明 ⇒ 压在页面底上几乎同色，这一块看不出是张「卡」；
  *   · 标题只剩 37% 不透明 ⇒ 大字读起来是灰的（对比度 2.5:1，连大字那档 3:1 都不到）；
@@ -146,12 +130,11 @@ private data class ActivationPalette(
     val title: Color,
     val detail: Color,
     val mark: Color,
-    val icon: Color,
 )
 
 /**
- * 某一档的配色 —— 四档只在这一处分叉（卡片、标题、说明、水印、提示图标都从这里取，
- * 不然加一档状态就得在五个地方各补一支 `when`）。
+ * 某一档的配色 —— 四档只在这一处分叉（卡片、标题、说明、水印都从这里取，
+ * 不然加一档状态就得在四个地方各补一支 `when`）。
  *
  * ## 有色相的两档（已激活 / 未激活）
  *
@@ -171,10 +154,10 @@ private data class ActivationPalette(
  *
  * ## 中性两档（已关闭 / 检查中）—— **不染色**
  *
- *  · 底色回到 [Colors.surfaceContainer]（普通卡片那一格）。原来是把半透明中性色
- *    （`onSurfaceVariantActions` = 26% 黑）当种子再 `lerp`：**alpha 也一起被插值**，算出来是 91%
+ *  · 底色回到 [Colors.cardBackground]（普通卡片那一格）。原来是把半透明中性色
+ *    （实测 26% 黑）当种子再 `lerp`：**alpha 也一起被插值**，算出来是 91%
  *    不透明的近白色，浅色下与页面底（`surface` #F0F1F2）几乎同色 —— 这一块看不出是张「卡」。
- *  · 字色就是主题那两档（`onSurfaceContainer` / `onSurfaceContainerVariant`）：与下面那些卡片行
+ *  · 字色就是主题那两档（`labelPrimary` / `labelSecondaryVariant`）：与下面那些卡片行
  *    同一套主次。同一个 alpha 插值把大字稀释成 37% 不透明，读起来发灰（2.5:1，连大字那档 3:1 都不到）。
  *  · 状态的轻重靠**字本身**与右上角那颗水印，不靠底色发光。
  */
@@ -193,11 +176,10 @@ private fun ActivationState.paletteOf(
         }
     if (accent == null) {
         return ActivationPalette(
-            container = scheme.surfaceContainer,
-            title = scheme.onSurfaceContainer,
-            detail = scheme.onSurfaceContainerVariant,
-            mark = scheme.onSurfaceContainer.copy(alpha = ACTIVATION_NEUTRAL_MARK_ALPHA),
-            icon = scheme.onSurfaceContainerVariant,
+            container = scheme.cardBackground,
+            title = scheme.labelPrimary,
+            detail = scheme.labelSecondaryVariant,
+            mark = scheme.labelPrimary.copy(alpha = ACTIVATION_NEUTRAL_MARK_ALPHA),
         )
     }
     val mix =
@@ -205,23 +187,21 @@ private fun ActivationState.paletteOf(
             monet -> if (scheme.isDarkScheme) MIX_MONET_DARK else MIX_MONET_LIGHT
             else -> if (scheme.isDarkScheme) MIX_PLAIN_DARK else MIX_PLAIN_LIGHT
         }
-    //  字色与提示图标**只在 Monet 下掺强调色**。
+    //  字色**只在 Monet 下掺强调色**。
     //  非 Monet 那套是「固定中性底 + 一支预设强调色」：底色掺一点已经够把这一块与普通卡分开，
     //  字再跟着掺色就成了「一张浅灰卡上写一行蓝字」—— 用户口径是**不要走 Monet 那套配色**。
     //  所以非 Monet 下退回主题的正文色，色相只留在底色与水印上。
     //
-    //  说明那一档**不用 `onSurfaceContainerVariant`**（40% 正文色）：浅色下它比原来那个掺色值
+    //  说明那一档**不直接用主题的次级文字色**：浅色下它比原来那个掺色值
     //  浅一大截，读起来发飘（真机口径「说明的文字太亮了」）。取主正文色压到
     //  [ACTIVATION_DETAIL_PLAIN_ALPHA]：两个模式下都落在「比标题浅一档、比次要色深一档」
-    //  的位置，而且一点色相都不带。提示行首那颗图标与它同档 —— 它是注脚，不该与正文差太远。
-    val plainDetail = scheme.onSurfaceContainer.copy(alpha = ACTIVATION_DETAIL_PLAIN_ALPHA)
+    //  的位置，而且一点色相都不带。
+    val plainDetail = scheme.labelPrimary.copy(alpha = ACTIVATION_DETAIL_PLAIN_ALPHA)
     return ActivationPalette(
-        container = lerp(scheme.surfaceContainer, accent, mix),
-        title = if (monet) lerp(accent, scheme.onSurfaceContainer, ACTIVATION_TITLE_MIX) else scheme.onSurfaceContainer,
-        detail = if (monet) lerp(accent, scheme.onSurfaceContainer, ACTIVATION_DETAIL_MIX) else plainDetail,
+        container = lerp(scheme.cardBackground, accent, mix),
+        title = if (monet) lerp(accent, scheme.labelPrimary, ACTIVATION_TITLE_MIX) else scheme.labelPrimary,
+        detail = if (monet) lerp(accent, scheme.labelPrimary, ACTIVATION_DETAIL_MIX) else plainDetail,
         mark = accent.copy(alpha = WATERMARK_ALPHA),
-        //  提示行首那颗小图标与「说明」同档：它是注脚的一部分，颜色不该比它说明的那句话更艳
-        icon = if (monet) accent.copy(alpha = ACTIVATION_TIP_ICON_ALPHA) else plainDetail,
     )
 }
 
@@ -263,47 +243,11 @@ private val ACTIVATION_CONTENT_PADDING = 20.dp
  */
 private val ACTIVATION_CONTENT_VERTICAL = 14.dp
 
-/**
- * 上面那一段**收尾**时的下内边距 —— 12dp，只在它下面还有提示段（分隔线）时用。
- *
- *  分隔线两侧各留 12dp 就够：线是块内部的划分，两侧都按外圈那 20dp 会松得像两块卡。
- *  没有提示段时这一块就是整张卡的底，下边距回到 [ACTIVATION_CONTENT_PADDING] ——
- *  那时它要与上边缘那一档对称（实测卡顶到首行墨迹 21.7dp、末行墨迹到卡底 22dp）。
- */
-private val ACTIVATION_HEAD_BOTTOM = 12.dp
-
 /** 大字与版本之间那一档 —— 版本是同一段信息的另一半，贴紧一点。 */
 private val ACTIVATION_VERSION_GAP = 2.dp
 
 /** 版本与说明之间那一档。 */
 private val ACTIVATION_LINE_GAP = 8.dp
-
-/** 说明那一段与下面「提示」那一段之间那条细线的左右内缩 —— 与文字同一档。 */
-private val ACTIVATION_DIVIDER_INSET = ACTIVATION_CONTENT_PADDING
-
-/**
- * 提示那一段的**上**内边距 —— 12dp，与上面那一段收尾时的下内边距同一档（见 [ACTIVATION_HEAD_BOTTOM]）。
- *
- *  分隔线两侧必须一样宽，否则线看着偏上 / 偏下（真机口径「分隔线上下边距不一致」）；但这一档
- *  又**不该**跟卡片外圈那 20dp 齐平 —— 线是块**内部**的划分，两侧各 20dp 会松得像两块卡
- *  （真机口径「分割线上下留白太多了」）。
- */
-private val ACTIVATION_TIPS_TOP = 12.dp
-
-/** 提示那一段的**下**内边距 —— 与上面那一档一样：这一段的最后一行也只有一行字。 */
-private val ACTIVATION_TIPS_BOTTOM = ACTIVATION_TIPS_TOP
-
-/** 提示那一段里两条之间的距离。 */
-private val ACTIVATION_TIP_GAP = 10.dp
-
-/** 提示行首那颗图标的边长 —— 比行首图标小一档：它是注脚，不是内容。 */
-private val ACTIVATION_TIP_ICON = 18.dp
-
-/** 提示图标与文字之间那一档。 */
-private val ACTIVATION_TIP_ICON_GAP = 8.dp
-
-/** 彩色底上提示行首那颗图标的透明度 —— 比正文弱一档，但仍与它同源（强调色）。中性两档不压。 */
-private const val ACTIVATION_TIP_ICON_ALPHA = 0.7f
 
 /**
  * 水印字形的边长 —— 取 112dp：比这块卡的文字区高一截，才压得住一角。
@@ -328,7 +272,7 @@ private const val ACTIVATION_NEUTRAL_MARK_ALPHA = 0.10f
 /**
  * 卡片底色里掺多少强调色 —— **Monet 与非 Monet 两套数**，因为两套色板的「底」不是一个起点。
  *
- *  · **Monet**：`surfaceContainer` 本身就带一层壁纸的色相，掺 8% 已经看得出是「有颜色的卡」；
+ *  · **Monet**：`cardBackground` 本身就带一层壁纸的色相，掺 8% 已经看得出是「有颜色的卡」；
  *    再高整块就偏深（真机口径「底色颜色太深了」）。
  *  · **非 Monet**：底是 COUI 那套中性灰白，一点色相都没有 —— 掺进去的色相要先把它「染出来」，
  *    才谈得上浓淡。一成半左右只像「灰里透一点蓝」，整张卡读起来是浮的（字与水印成了这一块
@@ -343,7 +287,7 @@ private const val MIX_PLAIN_LIGHT = 0.20f
 private const val MIX_PLAIN_DARK = 0.28f
 
 /**
- * 标题（状态大字）的字色混合比例 —— 强调色往 `onSurfaceContainer` 只拉一成半。
+ * 标题（状态大字）的字色混合比例 —— 强调色往 `labelPrimary` 只拉一成半。
  *
  *  比 [ACTIVATION_DETAIL_MIX] 浅得多：标题是这一块最重的一行，色相要认得出、深度也要够，
  *  但不该和下面那句说明只差一档。
@@ -351,7 +295,7 @@ private const val MIX_PLAIN_DARK = 0.28f
 private const val ACTIVATION_TITLE_MIX = 0.15f
 
 /**
- * 版本 / 说明那两行的字色混合比例 —— 强调色往 `onSurfaceContainer` 拉四成五。
+ * 版本 / 说明那两行的字色混合比例 —— 强调色往 `labelPrimary` 拉四成五。
  *
  *  只留强调色太艳（那是水印与大字的活），只留内容色就成了中性黑（Monet 下「没跟上主题」）。
  *  四成五落在中间：色相还是这一档的强调色，深度够压住彩色底 —— 实测浅色档落在 `#4A5A6E` 一带，
@@ -362,27 +306,21 @@ private const val ACTIVATION_DETAIL_MIX = 0.45f
 /**
  * **非 Monet** 下版本 / 说明那两行的字色 —— 主正文色压到这一档透明度（不带任何色相）。
  *
- *  为什么不是 `onSurfaceContainerVariant`（40% 正文色）：浅色下它比 [ACTIVATION_DETAIL_MIX]
+ *  为什么不是 `labelSecondaryVariant`：浅色下它比 [ACTIVATION_DETAIL_MIX]
  *  算出来的那个掺色值浅一大截，整行读起来发飘（真机口径「说明的文字太亮了」）。
  *  七成半落在「比标题浅一档、比次要色深一档」：浅色下约等于原来那个 `#4A5A6E` 的深度，
  *  深色下也仍低于标题一档 —— 主次不变，只是不再带色相。
  */
 private const val ACTIVATION_DETAIL_PLAIN_ALPHA = 0.75f
 
-/** 行尾那颗动作的点击区形状 —— 与卡片行、小标题同一档圆角（只用来收住涟漪）。 */
-private val ACTIVATION_ACTION_SHAPE = RoundedCornerShape(8.dp)
-
-/** 动作点击区在字形四周留多少 —— 四边一样，涟漪才与字同心。 */
-private val ACTIVATION_ACTION_TAP = 6.dp
-
 /**
  * 首页顶上那一块「模块状态」—— 形制照 LSPosed 管理器 / Magisk 首页那张状态卡。
  *
- * ## 一块顶四块
+ * ## 一块顶几块
  *
- *  页面上其余信号都散着：主开关原先单独一张卡、「运行状态」在「更多选项」里（要先进去才看得到）、
- *  顶上还挂着两条提示条。它们答的其实是同一个问题 —— 「这个模块现在什么情况」。
- *  现在这一块从上到下就是：状态大字 → 版本 → 一句说明 → 两条提示（有才出现）。
+ *  页面上其余信号都散着：主开关原先单独一张卡、「运行状态」在「更多选项」里（要先进去才看得到）。
+ *  它们答的其实是同一个问题 —— 「这个模块现在什么情况」。
+ *  现在这一块从上到下就是：状态大字 → 版本 → 一句说明。
  *
  * ## 点这一块 = 拨主开关
  *
@@ -393,8 +331,8 @@ private val ACTIVATION_ACTION_TAP = 6.dp
  *
  *  ## 判据
  *
- *  「已激活」= **整页总闸为真**（`LinkFacts.ready`：宿主报活 + 注入侧回了包且接管点挂上 +
- *  设置送到且指纹对得上 + 执行侧那份配置读得懂）。
+ *  「已激活」= **整页总闸为真**（`LinkFacts.ready`：YukiHook 判模块激活 + 宿主报活 +
+ *  注入侧回了包且接管点挂上 + 设置送到且指纹对得上 + 执行侧那份配置读得懂）。
  *
  *  「已关闭」只在链路已就绪、总闸确实关着时出现。首装默认配置的总闸也是关的，但那时链路可能还没
  *  齐；把这种状态判成「用户自己关的」会让故障只留在「运行状态」里，首页却看不到原因。
@@ -438,15 +376,8 @@ internal fun SettingsPage.HomeActivationCard(ui: HomeUiState) {
     val reason = if (state == ActivationState.Inactive) blockedReason() else null
     //  版本只读一次：这串要读包信息，每帧重读没有意义（与它原先在顶栏里那份同一个口径）
     val version = remember { appVersionLabel() }
-    //  下半段那两条提示（有新版本 / 有一件事要处理）—— 一次读全：既回答「有没有下半段」
-    //  （上面那一块的内边距要看它），也直接递给 [ActivationTips]，不必让它再读一遍同一组状态。
-    val release = UpdateState.pending
-    //  上面那句已经说过的**不在下面重说**：未激活时 detail 就是原因，同一条原因在同一块卡里
-    //  出现两次，读起来像两个不同的问题。
-    val status = statusTipText()?.takeIf { it != reason }
     // 配色按「档」算一次，再让几个角色各自过渡：状态换档那一刻不该硬切。
-    //  底色 / 标题 / 说明 / 水印都带过渡 —— 水印是一颗 112dp 的大字形，硬换色比字还显眼；
-    //  提示行首那颗 18dp 的小图标不带（它只在有提示时才出现，本来就没有「上一档」可比）。
+    //  底色 / 标题 / 说明 / 水印都带过渡 —— 水印是一颗 112dp 的大字形，硬换色比字还显眼。
     //  **按「用不用 Monet 配色」这一位判**（`LocalMonetColors`），与深浅那三档无关：
     //  深色 + Monet、浅色 + Monet 同样吃 Monet 那套配色；拿深浅去猜会把它们错当成非 Monet
     //  （那一套的掺色比例高一倍多，整块会明显发暗）。
@@ -467,7 +398,11 @@ internal fun SettingsPage.HomeActivationCard(ui: HomeUiState) {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = PAGE_MARGIN, top = ACTIVATION_TOP_GAP, end = PAGE_MARGIN)
+                .padding(
+                    start = COUILayoutGrid.CardMarginHorizontal,
+                    top = ACTIVATION_TOP_GAP,
+                    end = COUILayoutGrid.CardMarginHorizontal,
+                )
                 //  与顶栏圆键同一档淡阴影（[SOFT_SHADOW]）：这一块压在页面底色上，比圆键更该有一点
                 //  浮起感 —— 但只有「一层」，不抢卡里那几行字。
                 .dropShadow(shape = shadowShape, shadow = SOFT_SHADOW),
@@ -494,7 +429,7 @@ internal fun SettingsPage.HomeActivationCard(ui: HomeUiState) {
                 null
             },
     ) {
-        ActivationBody(state, version, shown, ActivationExtras(reason, release, status))
+        ActivationBody(state, version, shown, reason)
     }
 }
 
@@ -507,40 +442,26 @@ internal fun SettingsPage.HomeActivationCard(ui: HomeUiState) {
  *  `!configReadOnly` 这一条是被真机逼出来的：只读态下刚进页时链路还没报到 ⇒ 这一块是死的；
  *  等注入侧回包一到、`linkReady` 变 true，它就自己活过来，用户当场点了三下（每次都被 `write` 拒掉）。
  *  **「点了没反应」比「一开始就灰着」更难读**。
+ *
+ *  **自检跑完前不给拨**（`injectChecked`）：自检期间回包先到、`linkReady` 已经为真，但那一趟
+ *  还没收尾、卡片仍是「检查中」—— 这时点卡片不该把总闸拨掉。
  */
 private val SettingsPage.activationToggleable: Boolean
-    get() = linkSettled
+    get() = linkFacts.injectChecked && linkSettled
 
 /**
- * 这一块除了「状态大字 + 版本」还要说的三件事 —— 合成一个类型是为了让
- * [ActivationBody] / [ActivationHead] 的参数表停在一只手数得过来。
- *
- *  这三项本来就是同一件事（「除了状态，这块还有话要说吗」），一起给比散成三个形参更好读。
- *
- *  @param reason 未激活时的**具体原因**（见 [ActivationState.detail]）
- *  @param release 有新版本时那条（`null` = 没有）
- *  @param status 下半段那句「能用但没落到新代码上」（`null` = 没有）
- */
-private class ActivationExtras(
-    val reason: String?,
-    val release: ReleaseInfo?,
-    val status: String?,
-) {
-    /** 这一块下面还有没有提示段（决定上半段的下内边距，见 [ACTIVATION_HEAD_BOTTOM]）。 */
-    val hasTips: Boolean get() = release != null || status != null
-}
-
-/**
- * 卡的里子：水印 + 上半段 + 下半段。
+ * 卡的里子：水印 + 状态大字 / 版本 / 一句说明。
  *
  *  抽出来（那一支里已经塞了状态判定、两个颜色过渡和库那串卡片参数）。
+ *
+ *  @param reason 未激活时的**具体原因**（见 [ActivationState.detail]）
  */
 @Composable
 private fun SettingsPage.ActivationBody(
     state: ActivationState,
     version: String,
     palette: ActivationPalette,
-    extras: ActivationExtras,
+    reason: String?,
 ) {
     Box(
         // 水印要能被卡片圆角裁掉一角 —— 库的卡不裁子级，这里自己收一次边
@@ -550,7 +471,7 @@ private fun SettingsPage.ActivationBody(
         //  比这一块的内容还高，直接当兄弟摆会把卡片撑高 —— 表现出来就是「下面多出一截空」，
         //  而且那一截跟内边距无关，怎么调都调不动。
         //
-        //  压在**右上角**（不是右下）：右下留给下面那几行提示，压在字底下就成了脏点。
+        //  压在**右上角**：压在字底下就成了脏点。
         Box(Modifier.matchParentSize()) {
             Icon(
                 state.watermark,
@@ -563,10 +484,7 @@ private fun SettingsPage.ActivationBody(
                         .size(WATERMARK_SIZE),
             )
         }
-        Column {
-            ActivationHead(state, version, palette, extras)
-            ActivationTips(extras.release, extras.status, palette)
-        }
+        ActivationHead(state, version, palette, reason)
     }
 }
 
@@ -587,22 +505,19 @@ private fun SettingsPage.toggleMaster(ui: HomeUiState) {
 }
 
 /**
- * 卡的上半段：大字状态 / 版本 / 一句说明。
+ * 卡的内容：大字状态 / 版本 / 一句说明。
  *
- * @param extras 未激活时的具体原因，以及「下面还有没有提示段」（决定下内边距：
- *   有提示段时它是「分隔线上面那一段」，收到 [ACTIVATION_HEAD_BOTTOM]；
- *   没有的话它就是整张卡的底，上下对称）。
- *
+ * @param reason 未激活时的具体原因（见 [ActivationState.detail]）
  */
 @Composable
 private fun SettingsPage.ActivationHead(
     state: ActivationState,
     version: String,
     palette: ActivationPalette,
-    extras: ActivationExtras,
+    reason: String?,
 ) {
-    val titleStyle = COUITheme.textStyles.title4
-    val lineStyle = COUITheme.textStyles.body2
+    val titleStyle = COUITheme.textStyles.headlineS
+    val lineStyle = COUITheme.textStyles.bodyM
     //  字色一律取这一档配色里给好的那两档（见 [ActivationPalette]）：
     //  · Monet 下有色相的两档：标题 = 强调色往内容色拉一成半（够深、但仍带色相）；
     //  · 非 Monet 下同样两档：直接用主题那两档正文色 —— 那一套是「固定中性底 + 预设强调色」，
@@ -613,7 +528,7 @@ private fun SettingsPage.ActivationHead(
             start = ACTIVATION_CONTENT_PADDING,
             top = ACTIVATION_CONTENT_VERTICAL,
             end = ACTIVATION_CONTENT_PADDING,
-            bottom = if (extras.hasTips) ACTIVATION_HEAD_BOTTOM else ACTIVATION_CONTENT_VERTICAL,
+            bottom = ACTIVATION_CONTENT_VERTICAL,
         ),
     ) {
         Text(
@@ -627,11 +542,10 @@ private fun SettingsPage.ActivationHead(
         //  「这个包是什么状态」正是这一块，两处各写一次版本迟早一处忘了改。
         //
         //  下面两行的行盒贴着墨迹（见 `AppTextStyles` 的行高样式），几何居中即视觉居中 ——
-        //  与右上角那颗水印、与下面那几行提示落在同一条中线上。
+        //  与右上角那颗水印落在同一条中线上。
         //
-        //  彩色底上的说明**不直接用卡片行那两档**：`onSurfaceVariantSummary` /
-        //  `onSurfaceContainerVariant` 在 COUI 里是同一个值（40% 黑，实测压在这块彩色底上只剩
-        //  `#7E7F7F`，读起来「太亮」），`onSurfaceContainer` 又和标题一样黑、分不出主次 ——
+        //  彩色底上的说明**不直接用卡片行那两档**：`labelSecondaryVariant` 实测压在这块彩色底上只剩
+        //  `#7E7F7F`，读起来「太亮」，`labelPrimary` 又和标题一样黑、分不出主次 ——
         //  所以那两档的说明取「强调色往内容色拉一档」（色相跟着状态走、深度靠比例给），
         //  中性两档照旧用主题那支次要色（见 [neutralPalette]）。
         Text(
@@ -643,7 +557,7 @@ private fun SettingsPage.ActivationHead(
                     .padding(top = ACTIVATION_VERSION_GAP),
         )
         Text(
-            text = state.detail(extras.reason),
+            text = state.detail(reason),
             style = lineStyle,
             color = palette.detail,
             modifier =
@@ -670,14 +584,13 @@ private fun SettingsPage.ActivationHead(
 /**
  * 「点按卡片即可开启」—— 只在**关着且点得动**时出现的那一行。
  *
- *  颜色取主色、字重加半档：它是这一块里唯一一句「可以操作」的话，与下面提示段里那颗
- *  「查看」同一族的观感（其余几行都是陈述）。位置跟在说明后面 —— 先说「现在是关着的、
- *  意味着什么」，再说「怎么开回来」。
+ *  颜色取主色、字重加半档：它是这一块里唯一一句「可以操作」的话（其余几行都是陈述）。
+ *  位置跟在说明后面 —— 先说「现在是关着的、意味着什么」，再说「怎么开回来」。
  */
 @Composable
 private fun TapToEnableHint(lineStyle: TextStyle) {
     Text(
-        text = I18n.get(Strings.HOME_ACTIVATION_TAP_TO_ENABLE),
+        text = I18n.get("home_activation_tap_to_enable"),
         style = lineStyle,
         fontWeight = FontWeight.Medium,
         color = COUITheme.colorScheme.primary,
@@ -686,193 +599,3 @@ private fun TapToEnableHint(lineStyle: TextStyle) {
                 .padding(top = ACTIVATION_LINE_GAP),
     )
 }
-
-/**
- * 卡的下半段：原先首页顶上那两条提示条 —— **有内容才出现**（一条都没有时整段连同细线一起消失）。
- *
- *  顺序与原来那两条一致：「有新版本」（有东西可取）在前，「有一件事要处理」在后。
- *  后者的文案由 [statusTipText] 给，判据与「运行状态」同源（`linkFacts` + `linkChecks`）。
- *
- *  字色与卡片行同一套（标题常规色 / 说明次要色），细线也回到库那一档 —— 这一块与下面的卡片
- *  是同一种东西，配色不该只有它一套。
- *
- *  行首那颗图标取**这一档配色里给的那支**：Monet 的彩色底上是强调色压到七成，
- *  非 Monet 与中性底上都是主题那次要色 —— 它是注脚，不该比它说明的那句话更艳。
- */
-@Composable
-private fun SettingsPage.ActivationTips(
-    release: ReleaseInfo?,
-    status: String?,
-    palette: ActivationPalette,
-) {
-    val hasTips = release != null || status != null
-    //  **起手就取当前这一档**（与网格格子那行小字同一套写法）：写死 `false` 的话，
-    //  「首帧 = 收起」每次**重新组合**都成立 —— 翻 tab、从子页回来都会把这一段从 0 高度
-    //  展开一遍，卡片高度跟着跳一下。取当前值之后，只有提示**真的出现 / 消失**时才播。
-    val shown = remember { MutableTransitionState(hasTips) }
-    shown.targetState = hasTips
-    //  出现 / 消失走**统一那一档显隐**（淡入 + 纵向展开，[VISIBILITY_ENTER] / [VISIBILITY_EXIT]）：
-    //  这一段的高度是会变的（有新版本 / 有一件事要处理，两条都来或都不来），硬切会让整张卡跳一下。
-    AnimatedVisibility(
-        visibleState = shown,
-        enter = VISIBILITY_ENTER,
-        exit = VISIBILITY_EXIT,
-    ) {
-        Column {
-            AppDivider(Modifier.padding(horizontal = ACTIVATION_DIVIDER_INSET))
-            Column(
-                modifier =
-                    Modifier.padding(
-                        start = ACTIVATION_CONTENT_PADDING,
-                        top = ACTIVATION_TIPS_TOP,
-                        end = ACTIVATION_CONTENT_PADDING,
-                        bottom = ACTIVATION_TIPS_BOTTOM,
-                    ),
-            ) {
-                if (release != null) {
-                    ActivationTipRow(
-                        icon = PageIcons.Download,
-                        text = I18n.format(Strings.UPDATE_TIP, release.displayVersion),
-                        palette = palette,
-                        action = I18n.get(Strings.UPDATE_VIEW),
-                        // 与「发现新版本」那个弹窗走同一个入口（`UpdateState.reopen`）：点了不把这一行收掉，
-                        //  收不收由 `UpdateState.pending` 管（窗里点「去下载」或勾「不再提示」才清）。
-                        onAction = UpdateState::reopen,
-                    )
-                }
-                if (release != null && status != null) Spacer(Modifier.height(ACTIVATION_TIP_GAP))
-                if (status != null) {
-                    //  **没有动作按钮**：这一条能做的只有重启手机 / 重启服务 / 照着「运行状态」去修，
-                    //  都不是点一下 UI 就能完成的事 —— 给一颗假的「查看」只会让人以为点进去就修好了。
-                    ActivationTipRow(icon = PageIcons.HomeStatusAlert, text = status, palette = palette)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 提示那一段里的一行：图标 + 一句 + （可选）行尾那颗动作。
- *
- * @param palette 这一档的配色 —— 行首那颗图标取它给的那支
- * @param action 行尾动作的字；`null` = 没有动作，正文独占整行
- * @param onAction 点击动作；与 [action] 必须同时给
- */
-@Composable
-private fun ActivationTipRow(
-    icon: ImageVector,
-    text: String,
-    palette: ActivationPalette,
-    action: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    //  振动走页面那条通用通道（[LocalTick]）—— 与卡片行、行尾动作同一份判据
-    val tick = LocalTick.current
-    val style = COUITheme.textStyles.body2
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = palette.icon,
-            modifier = Modifier.size(ACTIVATION_TIP_ICON),
-        )
-        Spacer(Modifier.width(ACTIVATION_TIP_ICON_GAP))
-        //  文字与旁边那颗图标共用同一条中线：行盒贴着墨迹（见 `AppTextStyles` 的行高样式）。
-        Text(
-            text = text,
-            style = style,
-            color = COUITheme.colorScheme.onSurfaceContainer,
-            modifier = Modifier.weight(1f),
-        )
-        if (action != null && onAction != null) {
-            Spacer(Modifier.width(ACTIVATION_TIP_ICON_GAP))
-            //  **高度钉在图标那一档、只留横向内边距**：给纵向 padding 会把这一行撑高（那一行本来
-            //  只有一行字），整段的下边距就跟着变多（真机口径「只有新版本说明时下边距又偏多了」）。
-            //  点击区窄一点不要紧：整块卡本身也是可点的。
-            Box(
-                modifier =
-                    Modifier
-                        .clip(ACTIVATION_ACTION_SHAPE)
-                        .clickable {
-                            tick()
-                            onAction()
-                        }.height(ACTIVATION_TIP_ICON)
-                        .padding(horizontal = ACTIVATION_ACTION_TAP),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = action,
-                    style = style,
-                    fontWeight = FontWeight.Medium,
-                    color = COUITheme.colorScheme.primary,
-                )
-            }
-        }
-    }
-}
-
-// 首页的「按键操作」卡 —— 两行：进「按键功能」页 / 进「公共设置」页。
-//
-//  清单本身（有哪几颗键 / 配了哪几组）与「添加按键」都在「按键功能」页里，见 `KeysScreen`；
-//  公共那几项（接口选择 / 振动 / 组合按键）在「公共设置」页里，见 `GeneralScreen`；
-//  每颗键自己的参数在「按键设置」页，从「按键绑定」页顶栏那颗设置键进（见 `KeySettingsScreen`）。
-//  这一卡只留两个入口，回答的是「跟按键有关的东西去哪配」。
-
-/**
- * 「按键操作」卡 —— 两行：「按键功能」与「公共设置」。
- *
- *  · 「按键功能」不再叫「组合按键」、也不再按「有没有自定义键」置灰（用户口径）：
- *    它指向的是**整页按键功能**，不只是组合那一列 —— 一颗自定义键都没收时那一页照样有用
- *    （侧键在里面，添加按键也在里面），灰掉等于把入口关了。
- *  · 「公共设置」（原「模块设置」）**从「其他」卡挪进这一卡**（用户口径）：那一页改的都是
- *    「按键怎么工作」—— 走哪套接口、执行时振不振动、组合键怎么判，与这张卡是同一件事；
- *    摆在「其他」卡里反倒像「模块自己的设置」。整页总闸照旧吃（[pageEnabled]）。
- */
-@Composable
-internal fun SettingsPage.HomeKeyOpsCard(pageEnabled: Boolean) {
-    CardList(rows = listOf(keysEntryRow(pageEnabled), settingsEntryRow(pageEnabled)))
-}
-
-/**
- * 「按键列表」那一行。
- *
- *  **不画副标题**（用户口径）：原来那句是「这一页里有什么」，而进页之后顶栏自己就写着
- *  同一句（`PageTopBar` 用的也是这条文案）；再早还分过一档「已添加 N 组」，那是**统计**
- *  而不是入口的说明，同样去掉 —— 配了几组进去就看得见，不必在首页报数。
- */
-private fun SettingsPage.keysEntryRow(pageEnabled: Boolean): CardRow.Item =
-    CardRow.Item(
-        title = I18n.get(Strings.KEYS_ENTRY),
-        icon = PageIcons.MenuKeyList,
-        enabled = pageEnabled,
-        arrow = true,
-        onClick = {
-            XLog.w("首页：进「按键列表」页")
-            navTo(Screen.KEYS)
-        },
-    )
-
-/**
- * 「公共设置」那一行 —— 进 [Screen.GENERAL]（接口选择 / 按键行为 / 组合按键设置三节）。
- *
- *  **进的是公共项，不是某颗键的设置**：那颗在「按键绑定」页顶栏（`Screen.KEY_SETTINGS`）。
- *
- *  标题与那一页顶栏**同名**（共用 `Strings.GENERAL_TITLE`）：点的那一行与进去之后看到的标题
- *  是同一句话。这一行会改配置，所以与「按键功能」同一档闸（[pageEnabled]，含主开关自己）。
- *
- *  **这一行是公共设置的唯一入口**（「按键功能」页顶栏原先进这里的那颗齿轮已经拿掉了）。
- *  「按键绑定」/「组合键编辑」两页顶栏那颗设置键通向的是**另一页**（`Screen.KEY_SETTINGS`，
- *  这一颗键 / 这一组组合自己的覆盖），不是这里。
- */
-private fun SettingsPage.settingsEntryRow(pageEnabled: Boolean): CardRow.Item =
-    CardRow.Item(
-        title = I18n.get(Strings.GENERAL_TITLE),
-        summary = I18n.get(Strings.HOME_GENERAL_DESC),
-        icon = PageIcons.SettingsCog,
-        enabled = pageEnabled,
-        arrow = true,
-        onClick = {
-            XLog.w("首页：进「公共设置」页")
-            navTo(Screen.GENERAL)
-        },
-    )

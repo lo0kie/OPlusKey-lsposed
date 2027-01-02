@@ -108,8 +108,8 @@ android {
         // 没走模块仓库；`0.2.0` 没发过）。`versionCode` 仍取 3 而不是 1：1 / 2 都被历史包用掉了
         // （手动发的 0.1.0 与本地出的 0.2.0），而管理器判「有没有新版本」是**严格大于**
         // （`RepoLoader.upgradable`），安装器也不接受比已装版本小的包 —— 只增不减。
-        versionCode = 21
-        versionName = "1.7.2"
+        versionCode = 22
+        versionName = "2.0.0"
 
         // `build_id`（出包时刻，界面版本行展示）**不在这里**声明：
         //  它是 [GenerateBuildId] 这个任务的产物，由 `androidComponents.onVariants` 挂进各变体的
@@ -139,7 +139,7 @@ android {
     //
     //  这**不是**本模块自己的文案：界面字典是 `assets/locales/*.json`（走 `core/i18n`，
     //  与 Android 资源无关），所以这一刀动不了模块的一个字。它砍的是**依赖**带进来的字符串 ——
-    //  androidx（Compose 文本选择工具条那几颗「复制 / 粘贴 / 全选」）、COUI、Haze 这些 AAR
+    //  androidx（Compose 文本选择工具条那几颗「复制 / 粘贴 / 全选」）、COUI 这些 AAR
     //  各自带了一整套本地化，实测合并后 **89 种语言配置**全进了 `resources.arsc`。
     //
     //  为什么留 `zh` 与 `zh-rCN` 两条：`zh` 是简体/繁体/港台的公共回退档，`zh-rCN` 是部分库
@@ -369,30 +369,15 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
-    // 界面：COUI（ColorOS 16 设计语言的 Compose 实现，自带色板与组件，不依赖宿主主题）
-    //
-    //  `strictly` 不能去：Gradle 版本序里纯 `1.1.0` 比 `1.1.0-title2r16` 更高（带限定符算更低），
-    //  而 coui-preference / coui-nav 传递依赖 `coui-ui-android:1.1.0`，不受约束时会解析回 `1.1.0`。
-    implementation("io.github.suqi8.coui.kmp:coui-ui-android:1.1.0-title2r16") {
-        version { strictly("1.1.0-title2r16") }
-    }
+    // 界面：COUI（ColorOS 设计语言的 Compose 实现，自带色板与组件，不依赖宿主主题）
+    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.3.0")
     // Preference 整行组件（Switch/Arrow/SliderPreference），不在 coui-ui 传递依赖里
-    implementation("io.github.suqi8.coui.kmp:coui-preference-android:1.1.0")
-    // 磨砂（顶栏 / 浮层菜单 / 底部工具栏 / FAB）—— Haze。
-    //
-    //  为什么不用 coui 自带的 `coui-blur`：它把取样层坐标在 `onGloballyPositioned` 里**存一次**，
-    //  而页面转场（`coui-nav` 的连续深度转场）给「被盖页」施加的 `translationX = -0.25 × 宽 = -318px`
-    //  是**绘制期**改的、不触发布局 ⇒ 那个快照再也不更新（实测：真机日志里 `live == cached == -318`，
-    //  连「读实时值」都救不了）。于是浮层磨砂整块横向错 318px、右边缘露底。
-    //
-    //  Haze 的做法不一样：`hazeSource` 记下 `positionInRoot` 与 `positionOnScreen` **两套**坐标，
-    //  并在每帧 `OnPreDrawListener` 里重算；源与效果不在同一个 window 时（浮层菜单就在宿主
-    //  `COUIPopupHost` 里）由 `HazePositionStrategy.Auto` 自动升级成屏幕坐标。
-    implementation("dev.chrisbanes.haze:haze:2.2.0")
-    implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
+    implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.3.0")
+    // COUI 的录制式模糊：顶栏「凝光」、弹层材质与底部抽屉共用一套。
+    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.3.0")
     // 页面栈：NavDisplay + 连续深度转场，与 coui-ui 同版本，零依赖 androidx.navigation。
     // 栈用 navBackStackOf（纯内存、不要求 @Serializable）—— 页面进程死了本来也不该恢复栈。
-    implementation("io.github.suqi8.coui.kmp:coui-nav-android:1.1.0")
+    implementation("io.github.suqi8.coui.kmp:coui-nav-android:2.3.0")
     // Tabler 图标（lyxnx 分支，版本号跟 Tabler 本体；R8 裁掉未引用字形）。
     // 当前 3.52.0；3.50.0 是下限：`opacity` 到 3.50 才进 Tabler（「原版动画」那一行的行首用它）；
     // 3.49 那一档的下限是 `circle-play` / `circle-pause` / `circle-stop`，之前拿 `player-play` 顶过 ——

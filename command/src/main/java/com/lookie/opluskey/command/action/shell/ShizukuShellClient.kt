@@ -17,7 +17,6 @@ import com.lookie.opluskey.core.log.XLog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -60,68 +59,38 @@ internal object ShizukuShellClient {
         ctx: Context,
         command: String,
         onLine: ((String) -> Unit)? = null,
-    ): Int {
-        val code = AtomicInteger(CONNECT_FAIL)
-        val latch = CountDownLatch(1)
-        val reply =
-            Messenger(
-                object : Handler(Looper.getMainLooper()) {
-                    override fun handleMessage(msg: Message) {
-                        if (msg.what != ShizukuShellService.MSG_RESULT) return
-                        val data = msg.data
-                        code.set(
-                            if (data?.getBoolean(ShizukuShellService.KEY_NO_SHIZUKU) == true) {
-                                NO_SHIZUKU
-                            } else {
-                                data?.getInt(ShizukuShellService.KEY_CODE) ?: CONNECT_FAIL
-                            },
-                        )
-                        //  标准输出跟回执一起回来（模块进程那边跑完才发），整段交给调用方
-                        data
-                            ?.getString(ShizukuShellService.KEY_OUTPUT)
-                            ?.takeIf { it.isNotEmpty() }
-                            ?.let { text -> runCatching { onLine?.invoke(text) } }
-                        latch.countDown()
-                    }
-                },
-            )
-        val connection =
-            object : ServiceConnection {
-                override fun onServiceConnected(
-                    name: ComponentName?,
-                    service: IBinder?,
-                ) {
-                    runCatching {
-                        val payload =
-                            Bundle().apply { putString(ShizukuShellService.KEY_COMMAND, command) }
-                        Messenger(service).send(
-                            Message.obtain(null, ShizukuShellService.MSG_EXEC).apply {
-                                data = payload
-                                replyTo = reply
-                            },
-                        )
-                    }.onFailure {
-                        XLog.w("Shizuku 通道：请求发不出去", it)
-                        code.set(CONNECT_FAIL)
-                        latch.countDown()
+    ): Int =
+        exchange(
+            ctx = ctx,
+            what = "执行",
+            timeoutMs = TimeUnit.SECONDS.toMillis(TIMEOUT_SEC),
+            connectFail = CONNECT_FAIL,
+            timeoutValue = { TIMEOUT },
+            request = { reply ->
+                Message.obtain(null, ShizukuShellService.MSG_EXEC).apply {
+                    data = Bundle().apply { putString(ShizukuShellService.KEY_COMMAND, command) }
+                    replyTo = reply
+                }
+            },
+            onReply = { msg ->
+                if (msg.what != ShizukuShellService.MSG_RESULT) {
+                    null
+                } else {
+                    val data = msg.data
+                    //  标准输出跟回执一起回来（模块进程那边跑完才发），整段交给调用方
+                    data
+                        ?.getString(ShizukuShellService.KEY_OUTPUT)
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { text -> runCatching { onLine?.invoke(text) } }
+                    if (data?.getBoolean(ShizukuShellService.KEY_NO_SHIZUKU) == true) {
+                        NO_SHIZUKU
+                    } else {
+                        data?.getInt(ShizukuShellService.KEY_CODE) ?: CONNECT_FAIL
                     }
                 }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    //  连接断了不一定说明这条命令没跑完（模块进程可能自己重启），等回执超时兜底
-                    XLog.w("Shizuku 通道：连接断开（等回执或超时兜底）")
-                }
-            }
-        if (!bind(ctx, connection, "执行")) return CONNECT_FAIL
-        val done =
-            runCatching { latch.await(TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrDefault(false)
-        runCatching { ctx.unbindService(connection) }
-        if (!done) {
-            XLog.w("Shizuku 通道：等回执超时（${TIMEOUT_SEC}s）")
-            return TIMEOUT
-        }
-        return code.get()
-    }
+            },
+            onDisconnected = { XLog.w("Shizuku 通道：连接断开（等回执或超时兜底）") },
+        )
 
     /** 执行异常 / 连不上 —— 与「没有可用 Shizuku」分开报，用户才知道该装 Shizuku 还是看日志。 */
     const val CONNECT_FAIL = -1004
@@ -136,75 +105,41 @@ internal object ShizukuShellClient {
      *  宿主在自己的进程里查到的永远是「拒绝」，于是「模块已授权、宿主以为没有」这种误判
      *  只会出在这一侧 —— 判据必须问**真正要执行的那个进程**（见 [ShizukuShellService.onQueryGrant]）。
      *
-     *  消费方是 `ShizukuHost.readGranted`（申请授权前那次预检）：**只读状态、不弹框**，
+     *  消费方是 `ShizukuHost.probe`（申请授权前那次预检）：**只读状态、不弹框**，
      *  所以能直接拿来判「已经有了，就别再弹一次框」。
      *
      *  「没有可用 Shizuku」与「有但没有授权」在这里**合流成 `false`**：预检那一侧两种都只是
      *  「接下来得去申请」，分开只在日志里留一行。
      */
     fun probe(ctx: Context): GrantState {
-        val state = AtomicReference(GrantState.UNKNOWN)
-        val latch = CountDownLatch(1)
-        val reply =
-            Messenger(
-                object : Handler(Looper.getMainLooper()) {
-                    override fun handleMessage(msg: Message) {
-                        if (msg.what != ShizukuShellService.MSG_GRANT_STATE) return
-                        val data = msg.data
-                        state.set(
-                            when {
-                                //  模块进程那边**没有 binder** ⇒ 这台机器上 Shizuku 根本没在跑。
-                                //  这一档要与「有 Shizuku 但没授权」分开：前者再走一遍请求授权只会
-                                //  白等一轮（真机口径：就是这半轮让提示条多停了三秒多）。
-                                data?.getBoolean(ShizukuShellService.KEY_NO_SHIZUKU) == true -> {
-                                    GrantState.NO_SHIZUKU
-                                }
-
-                                data?.getBoolean(ShizukuShellService.KEY_GRANTED) == true -> {
-                                    GrantState.GRANTED
-                                }
-
-                                else -> {
-                                    GrantState.NOT_GRANTED
-                                }
-                            },
-                        )
-                        latch.countDown()
-                    }
-                },
-            )
-        val connection =
-            object : ServiceConnection {
-                override fun onServiceConnected(
-                    name: ComponentName?,
-                    service: IBinder?,
-                ) {
-                    runCatching {
-                        Messenger(service).send(
-                            Message.obtain(null, ShizukuShellService.MSG_QUERY_GRANT).apply {
-                                replyTo = reply
-                            },
-                        )
-                    }.onFailure {
-                        XLog.w("Shizuku 通道：查询请求发不出去", it)
-                        latch.countDown()
-                    }
-                }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    XLog.w("Shizuku 通道：查询期间连接断开")
-                }
-            }
         //  连不上模块进程（后台通道没常驻）—— 与「没有可用 Shizuku」分开报：该做的事不一样
-        if (!bind(ctx, connection, "授权查询")) return GrantState.CHANNEL_DOWN
-        val done =
-            runCatching { latch.await(QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrDefault(false)
-        runCatching { ctx.unbindService(connection) }
-        if (!done) {
-            XLog.w("Shizuku 通道：查授权等回执超时（${QUERY_TIMEOUT_MS}ms）")
-            return GrantState.UNKNOWN
-        }
-        return state.get()
+        return exchange(
+            ctx = ctx,
+            what = "授权查询",
+            timeoutMs = QUERY_TIMEOUT_MS,
+            connectFail = GrantState.CHANNEL_DOWN,
+            sendFail = GrantState.UNKNOWN,
+            timeoutValue = { GrantState.UNKNOWN },
+            request = { reply ->
+                Message.obtain(null, ShizukuShellService.MSG_QUERY_GRANT).apply { replyTo = reply }
+            },
+            onReply = { msg ->
+                if (msg.what != ShizukuShellService.MSG_GRANT_STATE) {
+                    null
+                } else {
+                    val data = msg.data
+                    when {
+                        //  模块进程那边**没有 binder** ⇒ 这台机器上 Shizuku 根本没在跑。
+                        data?.getBoolean(ShizukuShellService.KEY_NO_SHIZUKU) == true -> GrantState.NO_SHIZUKU
+
+                        data?.getBoolean(ShizukuShellService.KEY_GRANTED) == true -> GrantState.GRANTED
+
+                        else -> GrantState.NOT_GRANTED
+                    }
+                }
+            },
+            onDisconnected = { XLog.w("Shizuku 通道：查询期间连接断开") },
+        )
     }
 
     /** [probe] 的四种结果（见 [ShizukuHost.requestGrant] 的分岔）。 */
@@ -242,28 +177,20 @@ internal object ShizukuShellClient {
      */
     fun retire(ctx: Context): Boolean {
         val sent = AtomicBoolean(false)
-        val down = CountDownLatch(1)
-        val connection =
-            object : ServiceConnection {
-                override fun onServiceConnected(
-                    name: ComponentName?,
-                    service: IBinder?,
-                ) {
-                    runCatching {
-                        Messenger(service).send(Message.obtain(null, ShizukuShellService.MSG_RETIRE))
-                        sent.set(true)
-                    }.onFailure { XLog.w("Shizuku 通道：退场请求发不出去", it) }
-                }
-
-                override fun onServiceDisconnected(name: ComponentName?) {
-                    down.countDown()
-                }
-            }
-        if (!bind(ctx, connection, "退场")) return false
-        runCatching { down.await(RETIRE_WAIT_MS, TimeUnit.MILLISECONDS) }
-        runCatching { ctx.unbindService(connection) }
-        XLog.w("Shizuku 通道：退场请求 ${if (sent.get()) "已送出" else "没送到"}")
-        return sent.get()
+        val done =
+            exchange(
+                ctx = ctx,
+                what = "退场",
+                timeoutMs = RETIRE_WAIT_MS,
+                connectFail = false,
+                timeoutValue = { sent.get() },
+                request = { _ -> Message.obtain(null, ShizukuShellService.MSG_RETIRE) },
+                onReply = { null },
+                waitForDisconnected = true,
+                onSent = { sent.set(true) },
+            )
+        XLog.w("Shizuku 通道：退场请求 ${if (done) "已送出" else "没送到"}")
+        return done
     }
 
     /**
@@ -338,14 +265,11 @@ internal object ShizukuShellClient {
                     name: ComponentName?,
                     service: IBinder?,
                 ) {
-                    runCatching {
-                        Messenger(service).send(
-                            Message.obtain(null, ShizukuShellService.MSG_REQUEST_GRANT).apply {
-                                replyTo = reply
-                            },
-                        )
-                    }.onFailure {
-                        XLog.w("Shizuku 通道：授权请求发不出去", it)
+                    val message =
+                        Message.obtain(null, ShizukuShellService.MSG_REQUEST_GRANT).apply {
+                            replyTo = reply
+                        }
+                    if (!sendRequest(service, message, "授权")) {
                         settle(ShizukuExec.GrantResult.FAILED)
                     }
                 }
@@ -360,6 +284,80 @@ internal object ShizukuShellClient {
         }
         main.postDelayed({ settle(ShizukuExec.GrantResult.FAILED) }, GRANT_TIMEOUT_MS)
     }
+
+    /**
+     * 绑定模块进程，发送一条请求，等回执（或退场时的断开）后再解绑。
+     *
+     *  [onReply] 返回非空即视为这一条请求的最终结果；`null` 表示不是自己要的回执。
+     *  等待中止时统一解绑，超时结果由 [timeoutValue] 现算（退场那条要保留“已送出”的副作用）。
+     */
+    private fun <T> exchange(
+        ctx: Context,
+        what: String,
+        timeoutMs: Long,
+        connectFail: T,
+        sendFail: T = connectFail,
+        timeoutValue: () -> T,
+        request: (Messenger) -> Message,
+        onReply: (Message) -> T?,
+        waitForDisconnected: Boolean = false,
+        onSent: () -> Unit = {},
+        onDisconnected: () -> Unit = {},
+    ): T {
+        val result = AtomicReference(connectFail)
+        val latch = CountDownLatch(1)
+        val reply =
+            Messenger(
+                object : Handler(Looper.getMainLooper()) {
+                    override fun handleMessage(msg: Message) {
+                        val value = onReply(msg) ?: return
+                        result.set(value)
+                        latch.countDown()
+                    }
+                },
+            )
+        val connection =
+            object : ServiceConnection {
+                override fun onServiceConnected(
+                    name: ComponentName?,
+                    service: IBinder?,
+                ) {
+                    if (sendRequest(service, request(reply), what)) {
+                        onSent()
+                    } else {
+                        result.set(sendFail)
+                        latch.countDown()
+                    }
+                }
+
+                override fun onServiceDisconnected(name: ComponentName?) {
+                    onDisconnected()
+                    if (waitForDisconnected) latch.countDown()
+                }
+            }
+        if (!bind(ctx, connection, what)) return connectFail
+        val done =
+            runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        runCatching { ctx.unbindService(connection) }
+        if (!done) {
+            XLog.w("Shizuku 通道：$what 等回执超时（${timeoutMs}ms）")
+            return timeoutValue()
+        }
+        return if (waitForDisconnected) timeoutValue() else result.get()
+    }
+
+    private fun sendRequest(
+        service: IBinder?,
+        message: Message,
+        what: String,
+    ): Boolean =
+        try {
+            Messenger(service).send(message)
+            true
+        } catch (e: Throwable) {
+            XLog.w("Shizuku 通道：${what}请求发不出去", e)
+            false
+        }
 
     /**
      * 绑定模块进程那个 Service。

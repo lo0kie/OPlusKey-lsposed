@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
@@ -21,11 +20,7 @@ import com.lookie.opluskey.core.present.keyName
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.HeaderIconButton
-import com.lookie.opluskey.ui.chrome.HeaderMenuButton
-import com.lookie.opluskey.ui.feedback.DisabledHint
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_BINDING
 import com.lookie.opluskey.ui.feedback.HintText
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.NameDialog
@@ -34,7 +29,6 @@ import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.text.BRANCHES_TITLE
 import com.lookie.opluskey.ui.screen.combo.ComboNameLines
 import com.lookie.opluskey.ui.screen.combo.KeysAskDialog
-import com.lookie.opluskey.ui.screen.combo.keyRowIcon
 import com.lookie.opluskey.ui.screen.command.scenarioMenuSummary
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.command.CommandsSave
@@ -43,16 +37,19 @@ import com.lookie.opluskey.ui.state.page.SettingsTargetState
 import com.lookie.opluskey.ui.style.EmphasisText
 import com.lookie.opluskey.ui.write.write
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
- * 「按键绑定」页顶栏右侧的菜单按钮 + 浮层菜单 —— 对**当前这一颗键**动手的地方。
+ * 「按键绑定」页的**浮层菜单** —— 对**当前这一颗键**动手的地方。
+ *
+ *  触发按钮已经不在这份文件里：它是底栏右侧那颗附件（与首页底栏的 ⋮ 同一个摆法，
+ *  见 [BindingPagerScreen] 的 `bindingBottomBar`），这里只接「开着没有 + 锚点」并摆菜单与弹窗。
  *
  * ## 菜单里有什么
  *
  *  0. 「系统场景」—— 进那一页（`Screen.BRANCHES`）。它不是对这颗键的操作，所以与下一行
- *     同属「进下一页」那一组，下面用一条**加深分隔**（三行里第一行的 `dividerBefore`）分开；
+ *     同属「进下一页」那一组，下面用一条分隔线（三行里第一行的 `dividerBefore`）分开；
  *     这一行**跟着这颗键的启停走**：停用了就灰掉（用户口径：按键 / 组合键禁用时，场景入口
  *     也禁用），灰着点一下说同一句停用原因；
  *  1. 「独立设置」—— 进那一页（`Screen.KEY_SETTINGS`）。与顶栏那颗设置键
@@ -90,19 +87,20 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
  *  这一行的子标题报的是这颗键全部场景的条数（见 `scenarioMenuSummary`）。
  */
 @Composable
-internal fun SettingsPage.BindingKeyMenu() {
-    var open by remember { mutableStateOf(false) }
+internal fun SettingsPage.BindingKeyMenu(
+    preciseClick: PreciseClickState,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+) {
     // 菜单只负责「点了哪一项」，具体哪一个弹窗开着由这一位记 —— 一个变量就够：
     //  同一时刻只可能有一个弹窗，而且点任何一项都会先把菜单收掉。
     var dialog by remember { mutableStateOf<KeyMenuDialog?>(null) }
-    val preciseClick = rememberPreciseClickState()
     // 当前在编辑哪一颗 —— 下半那几行「对谁动手」、「停用还是启用」都读这一份。
     val editing = KeyWatchState.editing(configState.config.value)
 
     Box {
-        HeaderMenuButton(preciseClick) { open = true }
-
         PageMenu(
+            show = open,
             // 只有四行，不再需要最大高度（键清单搬走之后这一层不会长）。
             //  行尾一律不给箭头 / 选择器：库的 `submenu` 是「行尾那一格画不画」的唯一开关，
             //  连 `trailingIcon` 一起省掉，读起来才是「一行操作」而不是「进下一层」。
@@ -115,26 +113,26 @@ internal fun SettingsPage.BindingKeyMenu() {
                         KeyMenuActions(
                             //  与顶栏那颗设置键同一个落点（同一条 `openKeySettings`）
                             onOpenSettings = {
-                                open = false
+                                onOpenChange(false)
                                 openKeySettings(SettingsTarget.Key(editing))
                             },
                             onOpenBranches = {
-                                open = false
+                                onOpenChange(false)
                                 openBranchesPage()
                             },
                             onRename = {
-                                open = false
+                                onOpenChange(false)
                                 dialog = KeyMenuDialog.RENAME
                             },
                             //  启停都直接交给 `setKeyEnabledFromMenu`：连带关系（含这颗键的组合要不要
                             //  一起停 / 一起开）由共用的 `KeysAsk` 那一问负责 —— 与按键列表那颗开关
                             //  **完全同一套检查与提示**（用户口径），这里不再另开一道自己的确认窗。
                             onSetEnabled = { on ->
-                                open = false
+                                onOpenChange(false)
                                 setKeyEnabledFromMenu(editing, on)
                             },
                             onDelete = {
-                                open = false
+                                onOpenChange(false)
                                 //  **先反查组合**：还在组合里的键不能直接删 —— 删了那一档组合会指向
                                 //  一颗不存在的键（执行侧认不出，组合静默失效）。先拦下来点名，
                                 //  让用户自己去组合页删那几档。
@@ -147,14 +145,13 @@ internal fun SettingsPage.BindingKeyMenu() {
                                     }
                             },
                         ),
-                ).takeIf { open }
-                    .orEmpty(),
+                ),
             preciseClick = preciseClick,
-            onDismiss = { open = false },
+            onDismiss = { onOpenChange(false) },
         )
-    }
 
-    KeyMenuDialogHost(dialog, onDismiss = { dialog = null })
+        KeyMenuDialogHost(dialog, onDismiss = { dialog = null })
+    }
 }
 
 /**
@@ -175,13 +172,12 @@ internal fun SettingsPage.BindingKeyMenu() {
 internal fun SettingsPage.HeaderSettingsButton(target: SettingsTarget) {
     //  配置每次重组都是最新那份（热加载、改完立刻生效），所以这里读到的一定是当下这一次。
     val blocked = target.disabledReason(configState.config.value)
-    DisabledHint(blocked) {
-        HeaderIconButton(
-            onClick = { openKeySettings(target) },
-            enabled = blocked == null,
-        ) {
-            Icon(PageIcons.SettingsCog, contentDescription = I18n.get(Strings.KEY_SETTINGS_TITLE))
-        }
+
+    HeaderIconButton(
+        onClick = { openKeySettings(target) },
+        enabled = blocked == null,
+    ) {
+        Icon(PageIcons.SettingsCog, contentDescription = I18n.get("key_settings_title"))
     }
 }
 
@@ -194,7 +190,7 @@ internal fun SettingsPage.HeaderSettingsButton(target: SettingsTarget) {
  */
 internal fun SettingsPage.openKeySettings(target: SettingsTarget) {
     SettingsTargetState.current = target
-    XLog.w("进「${I18n.get(Strings.KEY_SETTINGS_TITLE)}」页：$target")
+    XLog.w("进「${I18n.get("key_settings_title")}」页：$target")
     navTo(Screen.KEY_SETTINGS)
 }
 
@@ -270,7 +266,7 @@ private fun keyMenuEntries(
         //  「这一档停用了没有」只算一次：下面「独立设置」那一行读它（判据与提示语都出自
         //  `SettingsTarget.disabledReason`，顶栏那颗设置键读同一份）。
         val blocked = SettingsTarget.Key(selected).disabledReason(cfg)
-        //  「只参与非首键的按住组合」**只拦「系统场景」那一行**，与页面顶部那条入口、右下角那颗命令 FAB、
+        //  「只参与非首键的按住组合」**只拦「系统场景」那一行**，与页面顶部那条入口、
         //  「自定义命令」小标题共用 `bindingTargetStopped` 那一份判据 —— 那颗键不判单键手势，
         //  场景表进去也配不出效果。
         //
@@ -280,14 +276,14 @@ private fun keyMenuEntries(
             blocked
                 ?: if (cfg.key(selected).comboOnly) {
                     HintText(
-                        I18n.get(Strings.BINDING_COMBO_ONLY_BLOCKED),
+                        I18n.get("binding_combo_only_blocked"),
                         listOf(keyName(selected)),
                     )
                 } else {
                     null
                 }
         // 「系统场景」与「独立设置」都是**进下一页**，所以同在一组、都压在顶上；
-        //  下面那三行才是「对这颗键动手」，由它们第一行那条加深带隔开。
+        //  下面那三行才是「对这颗键动手」，由它们第一行那条分隔线隔开。
         //  顺序（用户口径）：**系统场景在前、独立设置其次** —— 场景是这一档「怎么分流」，
         //  优先级高于「这一档的显示 / 触发怎么调」。
         //  这一行受 [SHOW_BRANCHES_ENTRY] 控制（收起来时不删这一支，随时能开回来）。
@@ -315,7 +311,7 @@ private fun keyMenuEntries(
         //  上一行「系统场景」不跟：停用期间先把场景表配好、再回去启用，是常见顺序。
         add(
             MenuEntry.Row(
-                title = I18n.get(Strings.KEY_SETTINGS_TITLE),
+                title = I18n.get("key_settings_title"),
                 icon = PageIcons.SettingsCog,
                 submenu = true,
                 enabled = blocked == null,
@@ -330,8 +326,8 @@ private fun keyMenuEntries(
 /**
  * 菜单下半那**三行动作** —— 停用启用 / 重命名 / 删除，全部作用于*当前选中的那一颗*。
  *
- *  单独一支同样是为了让 [keyMenuEntries] 留在 `LongMethod` 之内；行之间一律**细线**，
- *  与上面那条加深带（进页 vs 操作）是两回事。
+ *  单独一支同样是为了让 [keyMenuEntries] 留在 `LongMethod` 之内；这三行之间默认不画线，
+ *  只有第一行与上面那条分隔线（进页 vs 操作）把它们隔开。
  *
  *  顺序（用户口径）：停用 / 启用在前、重命名其次、删除压最下面 —— 删除最狠，
  *  越靠下越不容易误点。
@@ -351,34 +347,34 @@ private fun keyActionEntries(
             MenuEntry.Row(
                 title =
                     if (enabled) {
-                        I18n.get(Strings.BINDING_DISABLE_KEY)
+                        I18n.get("binding_disable_key")
                     } else {
-                        I18n.get(Strings.BINDING_ENABLE_KEY)
+                        I18n.get("binding_enable_key")
                     },
                 //  停用 / 启用各一颗（锁 / 开锁）：这一行本来就是随状态换文案的，图标跟着换才一致
                 icon = if (enabled) PageIcons.KeyLocked else PageIcons.KeyUnlocked,
-                // 上面那一行是「进下一页」，这三行是「对这颗键动手」—— 一条加深带分开
+                // 上面那一行是「进下一页」，这三行是「对这颗键动手」—— 一条分隔线分开
                 dividerBefore = true,
                 onPick = { actions.onSetEnabled(!enabled) },
             ),
         )
         add(
             MenuEntry.Row(
-                title = I18n.get(Strings.COMMON_COMMANDS_RENAME),
+                title = I18n.get("common_commands_rename"),
                 icon = PageIcons.MenuRename,
                 // 侧键的名字不归用户改
                 enabled = selected.isCustom,
-                disabledHint = I18n.get(Strings.BINDING_SIDE_KEY_NO_RENAME),
+                disabledHint = I18n.get("binding_side_key_no_rename"),
                 onPick = actions.onRename,
             ),
         )
         add(
             MenuEntry.Row(
-                title = I18n.get(Strings.BINDING_DELETE_KEY),
+                title = I18n.get("binding_delete_key"),
                 icon = PageIcons.CommandDelete,
                 // 侧键不给删（它不是用户收集来的东西）
                 enabled = selected.isCustom,
-                disabledHint = I18n.get(Strings.BINDING_SIDE_KEY_NO_DELETE),
+                disabledHint = I18n.get("binding_side_key_no_delete"),
                 danger = true,
                 onPick = actions.onDelete,
             ),
@@ -405,10 +401,8 @@ private fun SettingsPage.KeyMenuDialogHost(
     //  所以这一格是用户自己的命名，不是一条字典文案。
     NameDialog(
         show = dialog == KeyMenuDialog.RENAME,
-        title = I18n.get(Strings.COMMON_COMMANDS_RENAME),
-        label = I18n.get(Strings.BINDING_KEY_NAME),
-        //  行首取**触发这一行的键**在列表里那颗（见 `keyRowIcon`）：弹窗与它来处的那一行同一个记号
-        icon = keyRowIcon(selected),
+        title = I18n.get("common_commands_rename"),
+        label = I18n.get("binding_key_name"),
         initial = selected.label,
         onDismiss = onDismiss,
         onConfirm = { name ->
@@ -422,8 +416,8 @@ private fun SettingsPage.KeyMenuDialogHost(
     val inCombos = if (dialog == KeyMenuDialog.DELETE_BLOCKED) combosUsing(config, selected) else emptyList()
     ConfirmDialog(
         show = dialog == KeyMenuDialog.DELETE_BLOCKED,
-        title = I18n.get(Strings.BINDING_DELETE_KEY_BLOCKED_TITLE),
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        title = I18n.get("binding_delete_key_blocked_title"),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = onDismiss,
@@ -431,7 +425,7 @@ private fun SettingsPage.KeyMenuDialogHost(
         body = {
             EmphasisText(
                 //  正文只说不许删的理由，条数不写：挡路的那几档组合就在下面逐行列着（见 `ComboNameLines`）
-                text = I18n.get(Strings.BINDING_DELETE_KEY_BLOCKED_BODY),
+                text = I18n.get("binding_delete_key_blocked_body"),
                 textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -441,8 +435,8 @@ private fun SettingsPage.KeyMenuDialogHost(
             ComboNameLines(
                 cfg = config,
                 combos = inCombos,
-                style = COUITheme.textStyles.body2,
-                color = COUITheme.colorScheme.onBackgroundVariant,
+                style = COUITheme.textStyles.bodyM,
+                color = COUITheme.colorScheme.labelSecondary,
             )
         },
     )
@@ -452,8 +446,8 @@ private fun SettingsPage.KeyMenuDialogHost(
     KeysAskDialog()
     ConfirmDialog(
         show = dialog == KeyMenuDialog.DELETE,
-        title = I18n.get(Strings.BINDING_DELETE_KEY),
-        action = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("binding_delete_key"),
+        action = I18n.get("common_delete"),
         onDismiss = onDismiss,
         onConfirm = {
             // 清单与绑定两处一起摘（见 `Config.withoutKey`）；选中态收回侧键。
@@ -468,17 +462,12 @@ private fun SettingsPage.KeyMenuDialogHost(
                     if (deleted == CommandsSave.Ok) {
                         // 名字得在 forget 之后取，否则 `selected` 已经指向不存在的键
                         //  （键名按颗归位：与列表行、选择器同一套排法）
-                        hint(
-                            I18n.get(Strings.TOAST_KEY_DELETED),
-                            slot = HINT_SLOT_BINDING,
-                            chips = listOf(selected.label),
-                        )
                     }
                     // 删掉的正是这一页**正在编辑的那一颗** —— 留在这里已经没有对象了（选中态会
-                    //  落回侧键，页面内容跟着换成侧键的绑定，看着像「删错了」）。直接回首页：
+                    //  落回侧键，页面内容跟着换成侧键的绑定，看着像「删错了」）。直接回按键列表：
                     //  清单在那一页，删完就能看见它少了一行、也能立刻接着挑别的键。
                     //  写盘失败**不退**：那颗键其实还在配置里，退走会让人以为删成功了。
-                    navTo(Screen.SHORTCUTS)
+                    navTo(Screen.KEYS)
                 }
             }
             onDismiss()
@@ -507,11 +496,6 @@ private fun SettingsPage.confirmRenameKey(
     val now = configState.config.value
     // 只在完全成功时报（见下一条同一笔账）
     if (write(now.withKeyName(selected.id, name), "custom_key_rename=${selected.id}") != CommandsSave.Ok) return
-    hint(
-        I18n.get(Strings.TOAST_KEY_RENAMED),
-        slot = HINT_SLOT_BINDING,
-        chips = listOf(name),
-    )
 }
 
 /**

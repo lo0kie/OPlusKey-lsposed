@@ -81,8 +81,7 @@ internal class ComboBinding(
      *  而扫描窗口里可能还兜着这组开始之前按过的键。按开头比时，前面多一颗（比如先点了一下音量键）
      *  就会把整条有序组合判成「顺序不对」，用户看到的是这一组没生效、只落下两颗键各自的单击。
      *
-     *  判据本体在 `core/judge` 的 `matchesOrderedTail` —— 业务侧 `ComboKey.matchesOrdered` 调的是
-     *  同一份，两边不会走岔。
+     *  判据本体在 `core/judge` 的 `matchesOrderedTail`，单测覆盖的就是这一份。
      */
     fun matchesOrdered(sequence: List<KeyRef>): Boolean = !ordered || matchesOrderedTail(members, sequence)
 }

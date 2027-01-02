@@ -192,12 +192,6 @@ internal class ComboDetector(
         PASS,
     }
 
-    /** 这颗键是否已经记在组合判定的按下表里。 */
-    fun isDown(id: KeyRef): Boolean = down.containsKey(id)
-
-    /** 这颗键是否属于当前已经凑成的组合。 */
-    fun isInActiveCombo(id: KeyRef): Boolean = combo?.keys?.contains(id) == true
-
     /**
      * 丢掉一颗只留在组合账上的旧按下，不碰单键判定器。
      *
@@ -1634,7 +1628,6 @@ internal sealed interface ComboGather {
     data class Pending(
         val plan: ComboPlan,
         val missing: Int,
-        val lastAtMs: Long,
     ) : ComboGather
 
     /** 一条路都不成立。 */
@@ -1719,7 +1712,7 @@ internal object ComboSequence {
         return if (hits.size >= plan.size) {
             ComboGather.Gathered(plan, last)
         } else {
-            ComboGather.Pending(plan, plan.size - hits.size, last)
+            ComboGather.Pending(plan, plan.size - hits.size)
         }
     }
 

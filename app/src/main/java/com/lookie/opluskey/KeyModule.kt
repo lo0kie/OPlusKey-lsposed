@@ -38,7 +38,11 @@ object KeyModule : YukiHookXposedModule {
                 withProcess(mainProcessName) { installHostApp(this) }
             }
             if (DEBUG_PROBE) {
-                loadApp(LAUNCHER_PACKAGE) { installLauncherDebug(this) }
+                loadApp(LAUNCHER_PACKAGE) {
+                    if (ActivityThreadCompat.currentProcessName() == LAUNCHER_PACKAGE) {
+                        installLauncherDebug(this)
+                    }
+                }
             }
         }
 

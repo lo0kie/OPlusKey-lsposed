@@ -18,9 +18,7 @@ import com.lookie.opluskey.command.action.shell.ShellRunner
 import com.lookie.opluskey.command.platform.FlashlightController
 import com.lookie.opluskey.command.platform.RingerController
 import com.lookie.opluskey.core.config.ConfigStore
-import com.lookie.opluskey.core.config.VariableStore
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
@@ -36,6 +34,7 @@ import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.NoticeSpec
 import com.lookie.opluskey.core.model.StepNoticeSpec
 import com.lookie.opluskey.core.model.ToastNotice
+import com.lookie.opluskey.core.model.expandSystemVars
 import com.lookie.opluskey.core.model.expandedWith
 import com.lookie.opluskey.core.present.CommandBehaviorCatalog
 import com.lookie.opluskey.core.rom.RomKeyFamilies
@@ -221,18 +220,6 @@ class ActionRunner(
     }
 
     /**
-     * 一个 `setvar:` 动作：改一个变量并立刻落盘（变量那一套见 `VariableStore`）。
-     *
-     *  失败（变量不存在 / 类型不符 / 值归一不了）报一句失败提示，与「命令不存在」同一档 ——
-     *  按下去确实什么都没发生，不该静默。原因由 `VariableStore.apply` 写进日志。
-     */
-    private fun runVarSet(action: Action.VarSet) {
-        if (VariableStore.apply(action)) return
-        XLog.w("变量没写进去（已忽略）：${action.token}")
-        notifyFailure(CommandFailure.UNKNOWN)
-    }
-
-    /**
      * 执行一个手势对应的动作。
      *
      *  @param gestureLabel 形如 `侧键 - 长按`（**键名 - 手势名**）—— 由 `host/GestureReceiver`
@@ -334,7 +321,7 @@ class ActionRunner(
                     channel = channel,
                     noOutput =
                         if (cmd.showOutput) {
-                            I18n.get(Strings.COMMAND_OUTPUT_DONE)
+                            I18n.get("command_output_done")
                         } else {
                             cmd.name
                         },
@@ -376,11 +363,10 @@ class ActionRunner(
         stepNotice: StepNoticeSpec? = null,
     ) {
         try {
-            //  `${变量}` 在这里展开一次（解析发生在存配置时，值要到这一刻才知道，见 `expandedWith`）。
+            //  `${sys.xxx}` 在这里展开一次（解析发生在存配置时，值要到这一刻才知道，见 `expandedWith`）。
             //  放在 `when` 之前而不是每个分支里：漏一个分支就是「那一种动作里写变量不生效」，
             //  而这种事在界面上完全看不出来。
-            //  第二参是**系统状态变量**（`${sys.ringer}` 那几颗）的取值出口 —— 用户表里查不到才会被问到。
-            when (val act = action.expandedWith(VariableStore.cached(), ::systemVar)) {
+            when (val act = action.expandedWith(::systemVar)) {
                 //  「无操作」与「跟随默认」都不执行：后者只该出现在场景块里，判定侧见到它就跳过
                 //  那一档 —— 真跑到执行侧说明有人把它当成了普通动作绑在别处，同样什么都不做。
                 is Action.None, is Action.Follow -> {
@@ -434,6 +420,10 @@ class ActionRunner(
                     launcher.putForegroundInMiniWindow(act.collapsed)
                 }
 
+                is Action.CloseMiniWindows -> {
+                    launcher.closeAllMiniWindows()
+                }
+
                 is Action.Shortcut -> {
                     launcher.runShortcut(act.shortcutId)
                 }
@@ -481,10 +471,6 @@ class ActionRunner(
 
                 is Action.Setting -> {
                     SettingSwitch.toggleOrFlashlight(context, act, flashlight, platform, ::notifyFailure)
-                }
-
-                is Action.VarSet -> {
-                    runVarSet(act)
                 }
 
                 // 结束应用（`proc:stop:…`）：转给 system_server（uid 1000）去停，不等结果
@@ -615,12 +601,7 @@ class ActionRunner(
         platform.sendSystemCommand(cmd)
     }
 
-    /**
-     * `${sys.xxx}` 此刻的值 —— [Action.expandedWith] 与 [runShell] 共用的那一个出口。
-     *
-     *  只在**用户变量里查不到**这个名字时才会被问到（见 `Vars.expand`），所以写不出变量的命令
-     *  一次也不会读系统服务。
-     */
+    /** `${sys.xxx}` 此刻的值 —— [Action.expandedWith] 与 [runShell] 共用的那一个出口。 */
     private fun systemVar(name: String): String? = context?.let { ConditionProbe.varValue(name, it) }
 
     /**
@@ -669,11 +650,11 @@ class ActionRunner(
          */
         onSettled: (() -> Unit)? = null,
     ) {
-        //  `${变量}` 在**这里**展开：`shell:` 有三条进来的路（内置动作、单条命令的正文、多条命令的
+        //  `${sys.xxx}` 在**这里**展开：`shell:` 有三条进来的路（内置动作、单条命令的正文、多条命令的
         //  步骤），只有内置那一支会经过 [dispatch] 的 `expandedWith` —— 那条路放在上面的话，
         //  自定义命令正文里的 `${…}` 会静默不展开（界面完全看不出来）。展开点沉到这个唯一出口，
         //  三条路共用一份（`expandedWith` 因此不再展开 `shell:`）。
-        val command = VariableStore.cached().expand(rawCommand, ::systemVar)
+        val command = rawCommand.expandSystemVars(::systemVar)
         //  一次性：`ShellRunner.exec` 的 onDone 与下面那几处提前 return 只会走到其中一条，
         //  但这层保护便宜 —— 重复回执会让「等回执」那一档把同一步跑两遍。
         val once =

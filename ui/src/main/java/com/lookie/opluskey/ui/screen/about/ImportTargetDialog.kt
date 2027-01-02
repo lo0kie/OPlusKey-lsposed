@@ -1,10 +1,5 @@
 package com.lookie.opluskey.ui.screen.about
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,27 +7,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.config.ConfigProfiles
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.ImportOverwrite
 import com.lookie.opluskey.ui.PendingImport
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.dialog.PickerRow
-import com.lookie.opluskey.ui.dialog.PickerRowTraits
-import com.lookie.opluskey.ui.feedback.hint
+import com.lookie.opluskey.ui.dialog.PickerDialogSetup
 import com.lookie.opluskey.ui.kit.ConfirmDialog
-import com.lookie.opluskey.ui.kit.DialogButtonRow
-import com.lookie.opluskey.ui.kit.DialogPositiveStyle
-import com.lookie.opluskey.ui.kit.FrostedDialog
+import com.lookie.opluskey.ui.kit.DismissibleChoiceDialog
+import com.lookie.opluskey.ui.kit.rememberLastShown
 import com.lookie.opluskey.ui.state.command.CommandsSave
-import com.lookie.opluskey.ui.style.AppDivider
-import com.lookie.opluskey.ui.style.AppHeavyDivider
 import com.lookie.opluskey.ui.style.escapeEmphasis
 import com.lookie.opluskey.ui.write.canWriteConfig
-import io.github.suqi8.coui.kmp.basic.DividerDefaults
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.layout.ListDialogItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,27 +36,60 @@ import kotlinx.coroutines.withContext
  *  覆盖是一整份配置被换掉（连同命令库），代价与「删除配置」同档 —— 点一下就走太轻。
  *  先选中、再点确定，中间还能反悔（点别的行 / 点取消）。
  *
- * ## 「新增配置」到顶时那行灰着但**仍可点**
+ * ## 「新增配置」到顶时那行置灰
  *
- *  点它报一句「最多三份配置」（不是真的按不动）—— 灰着却点不出声，最容易让人以为界面坏了。
+ *  主标题仍是「新增配置」，上限说明放在副标题里并置灰 —— 这句回执直接写在行上。
  */
 @Composable
 internal fun SettingsPage.ImportTargetDialog() {
     val pending = pendingImport
     val state = rememberImportTargetState(pending)
-    FrostedDialog(
-        show = pending != null,
-        title = I18n.get(Strings.PROFILE_IMPORT_OVERWRITE_TITLE),
-        onDismiss = { pendingImport = null },
-        onDismissFinished = {
-            //  这一窗真的收场了再弹确认窗（同帧开两个会叠在一起）
-            state.nextOverwrite?.let { pendingImportOverwrite = it }
-            state.nextOverwrite = null
+    val show = pending != null && state.loadedFor === pending
+    val title = I18n.get("profile_import_overwrite_title")
+    val profiles = state.profiles
+    val items =
+        buildList {
+            profiles.forEach { item -> add(ListDialogItem(text = item.displayName)) }
+            add(
+                ListDialogItem(
+                    text = I18n.get("profile_import_new"),
+                    summary = if (state.full) I18n.get("profile_full") else null,
+                    enabled = !state.full,
+                ),
+            )
+        }
+    val selectedIndex =
+        when (val selected = state.selected) {
+            null -> -1
+            ImportTarget.New -> profiles.size
+            is ImportTarget.Into -> profiles.indexOfFirst { it.slot == selected.slot }
+        }
+    PickerDialogSetup(show = show, title = title, onDismiss = { pendingImport = null })
+    DismissibleChoiceDialog(
+        show = show,
+        title = title,
+        items = items,
+        checked = { it == selectedIndex },
+        multiChoice = false,
+        onItemClick = { index ->
+            state.selected =
+                if (index < profiles.size) {
+                    ImportTarget.Into(profiles[index].slot)
+                } else {
+                    ImportTarget.New
+                }
         },
-        footer = {
-            DialogButtonRow(
-                onNegative = { pendingImport = null },
-                onPositive = {
+        negative =
+            DialogButtonBarAction(
+                text = I18n.get("dialog_cancel"),
+                onClick = { pendingImport = null },
+            ),
+        positive =
+            DialogButtonBarAction(
+                text = I18n.get("dialog_confirm"),
+                enabled = state.selected != null,
+                recommended = true,
+                onClick = {
                     val target = state.selected
                     //  **先清再判**：窗要从这一刻开始退场，确认窗排在收场之后（见 onDismissFinished）。
                     //  `pending` 是这一帧的快照，清掉 pendingImport 不影响它。
@@ -95,18 +117,14 @@ internal fun SettingsPage.ImportTargetDialog() {
                         }
                     }
                 },
-                positiveStyle =
-                    DialogPositiveStyle(
-                        enabled = state.selected != null,
-                        onDisabledClick = {
-                            hint(I18n.get(Strings.PROFILE_IMPORT_PICK_FIRST))
-                        },
-                    ),
-            )
+            ),
+        onDismissRequest = { pendingImport = null },
+        onDismissFinished = {
+            //  这一窗真的收场了再弹确认窗（同帧开两个会叠在一起）
+            state.nextOverwrite?.let { pendingImportOverwrite = it }
+            state.nextOverwrite = null
         },
-    ) {
-        ImportTargetRows(state.profiles, state.full, state.selected, interactive = pending != null) { state.selected = it }
-    }
+    )
 }
 
 /**
@@ -135,12 +153,15 @@ private class ImportTargetState {
     /** 「新增配置」还能不能选（除「默认」之外是否已有三份）。 */
     var full by mutableStateOf(false)
 
+    /** 这一份 `pending` 的列表与「已满」是否已从盘上读完 —— 没读完不弹窗。 */
+    var loadedFor by mutableStateOf<PendingImport?>(null)
+
     /** 选中的目标：`null` = 还没选；[ImportTarget.Into] 带槽名，[ImportTarget.New] = 另起一份。 */
     var selected by mutableStateOf<ImportTarget?>(null)
 
     /**
      * 点了「确定」之后要接着弹的那张确认窗 —— **等这一窗收场了才置给页面**
-     * （两层窗不叠着开，见 `FrostedDialog` 的 `onDismissFinished`）。
+     * （两层窗不叠着开，见 COUI 列表对话框的 `onDismissFinished`）。
      */
     var nextOverwrite by mutableStateOf<ImportOverwrite?>(null)
 }
@@ -167,56 +188,9 @@ private fun rememberImportTargetState(pending: PendingImport?): ImportTargetStat
         state.full = loaded.second
         state.selected = null
         state.nextOverwrite = null
+        state.loadedFor = pending
     }
     return state
-}
-
-/**
- * 选择器正文那一列 —— 已有配置 + 最末一行「新增配置」。
- */
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.ImportTargetRows(
-    profiles: List<ConfigProfiles.Item>,
-    full: Boolean,
-    selected: ImportTarget?,
-    /** 这一窗还在不在（退场期间不再派发，见 `PickerRow` 的 `interactive`）。 */
-    interactive: Boolean,
-    onSelect: (ImportTarget) -> Unit,
-) {
-    //  「最多三份」这句**写在行上**，不能挂在点击回调里：`PickerRow` 的可点性跟着 `enabled` 走
-    //  （见它自己的实现），置灰行根本收不到点击 —— 挂在 `onClick` 里那句永远不会执行。
-    val fullText = I18n.get(Strings.PROFILE_FULL)
-    Column(
-        Modifier
-            .weight(1f, fill = false)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        profiles.forEachIndexed { index, item ->
-            if (index > 0) {
-                AppDivider(Modifier.padding(horizontal = DividerDefaults.CardInset))
-            }
-            PickerRow(
-                label = item.displayName,
-                selected = selected == ImportTarget.Into(item.slot),
-                traits = PickerRowTraits(interactive = interactive),
-                onClick = { onSelect(ImportTarget.Into(item.slot)) },
-            )
-        }
-        //  「新增配置」与上面那份列表之间用**加深带**断开：上面几行是「盖掉哪一份」（替换已有的），
-        //  这一行是「另起一份」，两类动作不是一件事 —— 一条同样粗细的细线读起来还在同一组里。
-        if (profiles.isNotEmpty()) {
-            AppHeavyDivider()
-        }
-        PickerRow(
-            //  已满时这一行置灰，字换成「最多三份配置」—— 这就是那句回执本身。
-            label = if (full) fullText else I18n.get(Strings.PROFILE_IMPORT_NEW),
-            selected = selected == ImportTarget.New,
-            enabled = !full,
-            traits = PickerRowTraits(interactive = interactive),
-            onClick = { onSelect(ImportTarget.New) },
-        )
-    }
 }
 
 /** 导入的目标 —— 「盖到哪一份」或「新增一份」。 */
@@ -235,10 +209,8 @@ private fun SettingsPage.createImportedProfile(pending: PendingImport) {
     val slot = ConfigProfiles.importAs(pending.config, pending.commands, pending.name)
     if (slot == null) {
         XLog.w("导入配置：没写成（存储不可写？）")
-        hint(I18n.get(Strings.TOAST_CONFIG_IMPORT_FAILED))
         return
     }
-    hint(I18n.format(Strings.PROFILE_IMPORTED, ConfigProfiles.readOf(slot)?.profileName ?: pending.name))
 }
 
 /**
@@ -257,7 +229,6 @@ internal suspend fun SettingsPage.overwriteProfile(overwrite: ImportOverwrite) {
     val ordered = ConfigProfiles.importInto(overwrite.slot, overwrite.content.config, overwrite.content.commands)
     if (ordered == null) {
         XLog.w("导入配置：覆盖 ${overwrite.slot} 没写成")
-        hint(I18n.get(Strings.TOAST_CONFIG_IMPORT_FAILED))
         return
     }
     //  覆盖的是当前生效那份：文件已经换成新的，但页面状态、命令库、注入侧还都是旧的 ——
@@ -269,7 +240,6 @@ internal suspend fun SettingsPage.overwriteProfile(overwrite: ImportOverwrite) {
     //  **名字用选择器带过来的那份**（`Item.displayName`）：空名的普通配置该叫「未命名」，
     //  在这里再算一遍「空名 = 默认」就是第三份实现（前两份是 `Item.displayName` 与
     //  `currentProfileName`），三份迟早各答一套。
-    hint(I18n.format(Strings.PROFILE_OVERWRITTEN, overwrite.displayName))
 }
 
 /**
@@ -280,16 +250,17 @@ internal suspend fun SettingsPage.overwriteProfile(overwrite: ImportOverwrite) {
 @Composable
 internal fun SettingsPage.ImportOverwriteConfirmDialog(ui: AboutUiState) {
     val overwrite = pendingImportOverwrite
+    val shown = rememberLastShown(overwrite != null) { overwrite }
     val scope = rememberCoroutineScope()
     ConfirmDialog(
         show = overwrite != null,
-        title = I18n.get(Strings.PROFILE_IMPORT_OVERWRITE_TITLE),
+        title = I18n.get("profile_import_overwrite_title"),
         summary =
             I18n.format(
-                Strings.PROFILE_IMPORT_OVERWRITE_MESSAGE,
-                escapeEmphasis(overwrite?.displayName.orEmpty()),
+                "profile_import_overwrite_message",
+                escapeEmphasis(shown?.displayName.orEmpty()),
             ),
-        action = I18n.get(Strings.PROFILE_IMPORT_OVERWRITE_ACTION),
+        action = I18n.get("profile_import_overwrite_action"),
         positiveEnabled = !ui.profileBusy,
         onDismiss = {
             pendingImportOverwrite = null

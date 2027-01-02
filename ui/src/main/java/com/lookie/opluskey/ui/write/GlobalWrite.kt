@@ -2,7 +2,6 @@ package com.lookie.opluskey.ui.write
 
 import com.lookie.opluskey.core.i18n.AppLanguage
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommonCommand
@@ -14,8 +13,6 @@ import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_BINDING
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMBO
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMMAND
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.switchNotice
 import com.lookie.opluskey.ui.feedback.switchToNotice
 import com.lookie.opluskey.ui.feedback.writeAndNotice
@@ -57,7 +54,7 @@ internal fun SettingsPage.toggleGlobal(
 
 /** 切「振动反馈」—— 行点击与开关共用这一个入口。 */
 internal fun SettingsPage.setVibrate(on: Boolean) =
-    toggleGlobal("vibrate=${if (on) 1 else 0}", I18n.get(Strings.HOME_VIBRATE_TITLE), on) {
+    toggleGlobal("vibrate=${if (on) 1 else 0}", I18n.get("home_vibrate_title"), on) {
         it.copy(vibrate = on)
     }
 
@@ -68,7 +65,7 @@ internal fun SettingsPage.setVibrate(on: Boolean) =
 internal fun SettingsPage.setVibrateOnNone(on: Boolean) =
     toggleGlobal(
         "vibrate_on_none=${if (on) 1 else 0}",
-        I18n.get(Strings.HOME_VIBRATE_ON_NONE_TITLE),
+        I18n.get("home_vibrate_on_none_title"),
         on,
     ) { it.copy(vibrateOnNone = on) }
 
@@ -81,7 +78,7 @@ internal fun SettingsPage.setVibrateOnNone(on: Boolean) =
 internal fun SettingsPage.setStepNotice(on: Boolean) =
     toggleGlobal(
         "step_notice=${if (on) 1 else 0}",
-        I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE),
+        I18n.get("home_toast_step_notice_title"),
         on,
     ) { it.copy(stepNotice = on) }
 
@@ -95,7 +92,7 @@ internal fun SettingsPage.setStepNotice(on: Boolean) =
 internal fun SettingsPage.setGlobalWaitMultiWindow(on: Boolean) =
     toggleGlobal(
         "global_wait_multi_window=${if (on) 1 else 0}",
-        I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
+        I18n.get("combo_multi_fixed_window_title"),
         //  回执说的是**界面上那颗**的状态（「固定窗口起点」开着没有），而 `on` 是存储位
         //  `waitMultiWindow` —— 两者相反。与逐键那颗同一个坑（见 `setWaitMultiWindow`
         //  那句「别照抄」）：照抄的话，拨开会说「已关闭」。
@@ -159,7 +156,7 @@ internal fun SettingsPage.setGlobalComboMemberThenLongPress(v: Int): Boolean {
  *  只改强度、不动 [GlobalConfig.vibrate]：那一行的开关管「振不振」，这一行管「振多重」，
  *  两层各自独立（关掉振动时这一行整体不出现，见 `GeneralScreen.ActionsCard`）。
  *
- *  返回「写盘成没成」—— 滑杆失败时要拨回原值（见 `SliderRow` 的 `commit`）。
+ *  返回「写盘成没成」—— 菜单选完失败时配置不变，界面自然停在旧档。
  */
 internal fun SettingsPage.setVibrateStrength(level: Int): Boolean {
     val cfg = configState.config.value
@@ -201,7 +198,7 @@ internal fun SettingsPage.setLanguage(code: String) {
         "language=$code",
     ) {
         switchToNotice(
-            I18n.get(Strings.MORE_LANGUAGE),
+            I18n.get("more_language"),
             languageLabel(AppLanguage.fromCode(code)),
         )
     }
@@ -216,9 +213,21 @@ internal fun SettingsPage.setLanguage(code: String) {
 internal fun SettingsPage.setReduceIcons(on: Boolean) =
     toggleGlobal(
         "reduce_icons=${if (on) 1 else 0}",
-        I18n.get(Strings.MORE_REDUCE_ICONS),
+        I18n.get("more_reduce_icons"),
         on,
     ) { it.copy(reduceIcons = on) }
+
+/**
+ * 切「**使用悬浮底栏**」—— 四个一级页的底栏在悬浮胶囊与非悬浮栏之间切换。
+ *
+ *  纯显示项：写盘之后整页重组，`PageBottomTabs` 与 `rememberPageBottomBarHeight` 同读这一项。
+ */
+internal fun SettingsPage.setFloatingBottomBar(on: Boolean) =
+    toggleGlobal(
+        "floating_bottom_bar=${if (on) 1 else 0}",
+        I18n.get("more_floating_bottom_bar"),
+        on,
+    ) { it.copy(floatingBottomBar = on) }
 
 /**
  * 切「**使用 Monet 配色**」—— 整页那套色板换不换成系统按壁纸生成的那一套。
@@ -229,7 +238,7 @@ internal fun SettingsPage.setReduceIcons(on: Boolean) =
 internal fun SettingsPage.setMonetColors(on: Boolean) =
     toggleGlobal(
         "monet_colors=${if (on) 1 else 0}",
-        I18n.get(Strings.MORE_MONET_COLORS),
+        I18n.get("more_monet_colors"),
         on,
     ) { it.copy(monetColors = on) }
 
@@ -264,7 +273,7 @@ internal fun SettingsPage.setComboSort(
         //  主语是**那一列的名字**（等待组合 / 按住组合）—— 排序这件事没有自己的行标题，
         //  回执不说清是哪一列就等于没说改了什么
         switchToNotice(
-            I18n.get(if (hold) Strings.COMBO_SECTION_HOLD else Strings.COMBO_SECTION_WAIT),
+            I18n.get(if (hold) "combo_section_hold" else "combo_section_wait"),
             comboSortLabel(sort),
         )
     }
@@ -284,7 +293,7 @@ internal fun SettingsPage.setComboSceneOnStarter(on: Boolean) {
         "combo_scene_on_starter=${if (on) 1 else 0}",
         slot = HINT_SLOT_COMBO,
     ) {
-        switchNotice(I18n.get(Strings.COMBO_SCENE_ON_STARTER_TITLE), on)
+        switchNotice(I18n.get("combo_scene_on_starter_title"), on)
     }
 }
 
@@ -301,7 +310,7 @@ internal fun SettingsPage.setComboStarterKeepLong(on: Boolean) {
         "combo_starter_keep_long=${if (on) 1 else 0}",
         slot = HINT_SLOT_COMBO,
     ) {
-        switchNotice(I18n.get(Strings.COMBO_STARTER_KEEP_LONG_TITLE), on)
+        switchNotice(I18n.get("combo_starter_keep_long_title"), on)
     }
 }
 
@@ -324,7 +333,7 @@ internal fun SettingsPage.setComboFixedWindowStart(on: Boolean) {
         "combo_fixed_window_start=${if (on) 1 else 0}",
         slot = HINT_SLOT_COMBO,
     ) {
-        switchNotice(I18n.get(Strings.COMBO_FIXED_WINDOW_START_TITLE), on)
+        switchNotice(I18n.get("combo_fixed_window_start_title"), on)
     }
 }
 
@@ -369,13 +378,13 @@ internal fun SettingsPage.setComboHoldMin(ms: Int): Boolean {
 internal fun SettingsPage.setMiniWindowAnim(on: Boolean) =
     toggleGlobal(
         "mini_window_anim=${if (on) 1 else 0}",
-        I18n.get(Strings.HOME_MINI_ANIM_TITLE),
+        I18n.get("home_mini_anim_title"),
         on,
     ) { it.copy(miniWindowAnim = on) }
 
 /** 切「使用 ColorOS 接口」—— 行点击与开关共用这一个入口。 */
 internal fun SettingsPage.setColorOsApi(on: Boolean) =
-    toggleGlobal("color_os_api=${if (on) 1 else 0}", I18n.get(Strings.HOME_COLOROS_TITLE), on) {
+    toggleGlobal("color_os_api=${if (on) 1 else 0}", I18n.get("home_coloros_title"), on) {
         it.copy(colorOsApi = on)
     }
 
@@ -386,7 +395,7 @@ internal fun SettingsPage.setColorOsApi(on: Boolean) =
  *  与 [setColorOsApi] 同一档：吃总闸、落盘即生效，注入侧每次判定现读配置。
  */
 internal fun SettingsPage.setKeepAwake(on: Boolean) =
-    toggleGlobal("keep_awake=${if (on) 1 else 0}", I18n.get(Strings.HOME_KEEP_AWAKE_TITLE), on) {
+    toggleGlobal("keep_awake=${if (on) 1 else 0}", I18n.get("home_keep_awake_title"), on) {
         it.copy(keepAwake = on)
     }
 
@@ -401,7 +410,7 @@ internal fun SettingsPage.setKeepAwake(on: Boolean) =
  *
  *  以前「关」这一档刻意不发，是因为常驻那条「按键绑定已关闭，侧键交还系统」会同一时刻出现，
  *  两条说同一件事；发吧是两条、不发吧又像是拨了没反应。**那条常驻提示已经整条删掉**
- *  （见 `HintQueue` 的类注释），于是两档都发、各出一条，正好。
+ *  （见 `HintCenter`），于是两档都发、各出一条，正好。
  *
  * 写盘失败仍由 [write] 自己报，拨开关不会没有反馈。
  */
@@ -409,11 +418,10 @@ internal fun SettingsPage.setModuleEnabled(on: Boolean) {
     val cfg = configState.config.value
     val saved = write(cfg.copy(global = cfg.global.copy(enabled = on)), "module_enabled=${if (on) 1 else 0}")
     if (saved != CommandsSave.Ok) return
-    hint(moduleEnabledNotice(on), slot = MODULE_ENABLED_SLOT)
 }
 
 /** 总闸那一句 —— 开 / 关两档同一个句式，与其它开关的回执同一族（[switchNotice]）。 */
-private fun moduleEnabledNotice(on: Boolean): String = switchNotice(I18n.get(Strings.SETTING_KEY_BINDING), on)
+private fun moduleEnabledNotice(on: Boolean): String = switchNotice(I18n.get("setting_key_binding"), on)
 
 /**
  * 用户在「风险提示与免责声明」上点了确认 —— 「记下这一笔」与「打开总闸」**同一次写盘**。
@@ -463,7 +471,7 @@ internal fun SettingsPage.setNoticeMode(mode: NoticeMode) {
         ),
         "notice_mode=${mode.id}",
     ) {
-        switchToNotice(I18n.get(Strings.HOME_TOAST_TITLE), noticeModeLabel(mode))
+        switchToNotice(I18n.get("home_toast_title"), noticeModeLabel(mode))
     }
 }
 
@@ -481,34 +489,22 @@ internal fun SettingsPage.setToastTemplate(template: String) {
     )
 }
 
-// 「页面怎么显示」这一族的写入口：**界面缩放** + **界面振动反馈** + **显示常用命令**。
+// 「页面怎么显示」这一族的写入口：**界面缩放** + **显示常用命令**。
 //
-//  这几项改的是页面自己的呈现（`global.pageScale` 是页面大小的唯一一档；`global.uiVibrate`
-//  管页面自己振不振；`global.showCommonCommands` 决定绑定页那一段露不露），
+//  这几项改的是页面自己的呈现（`global.pageScale` 是页面大小的唯一一档；
+//  `global.showCommonCommands` 决定绑定页那一段露不露），
 //  与上面那批「按键怎么执行」的全局开关不是一类。
-
-/**
- * 切**界面振动反馈**（`GlobalConfig.uiVibrate`）—— 点行 / 拨开关 / 拖滑杆那一下的触觉。
- *
- *  与 [setVibrate]（命令**执行**时振一次）是两件事：那一颗管「按键触发之后」，这一颗管
- *  「手指点在这个界面上」，所以入口在「更多选项」的「外观」卡里、不在「按键设置」页。
- *  判据在 `PageHaptics.allowed`（它每次现查这一位，拨完立刻生效）。
- */
-internal fun SettingsPage.setUiVibrate(on: Boolean) =
-    toggleGlobal("ui_vibrate=${if (on) 1 else 0}", I18n.get(Strings.MORE_UI_VIBRATE_TITLE), on) {
-        it.copy(uiVibrate = on)
-    }
 
 /**
  * 切**显示更详细的按键设置**（`GlobalConfig.detailedKeySettings`）—— 按键设置页收不收全部参数。
  *
  *  纯显示项：这一位现在**还没有读取方**（先把配置键跑通），所以拨完只有回执，页面上看不出变化。
- *  与 [setUiVibrate] 同一档：不吃总闸、不碰链路，落盘就生效。
+ *  与这一族其它项同一档：不吃总闸、不碰链路，落盘就生效。
  */
 internal fun SettingsPage.setDetailedKeySettings(on: Boolean) =
     toggleGlobal(
         "detailed_key_settings=${if (on) 1 else 0}",
-        I18n.get(Strings.MORE_DETAILED_KEY_SETTINGS_TITLE),
+        I18n.get("more_detailed_key_settings_title"),
         on,
     ) {
         it.copy(detailedKeySettings = on)
@@ -524,7 +520,7 @@ internal fun SettingsPage.setDetailedKeySettings(on: Boolean) =
 internal fun SettingsPage.setPredictiveBack(on: Boolean) {
     toggleGlobal(
         "predictive_back=${if (on) 1 else 0}",
-        I18n.get(Strings.MORE_PREDICTIVE_BACK_TITLE),
+        I18n.get("more_predictive_back_title"),
         on,
     ) {
         it.copy(predictiveBack = on)
@@ -556,23 +552,8 @@ internal fun SettingsPage.setRandomIconTint(on: Boolean) {
     val seed = if (on) Random.nextInt(1, Int.MAX_VALUE) else GlobalConfig.DEFAULT_ICON_TINT_SEED
     if (cfg.global.iconTintSeed == seed) return
     writeAndNotice(cfg.copy(global = cfg.global.copy(iconTintSeed = seed)), "icon_tint_seed=$seed") {
-        switchNotice(I18n.get(Strings.MORE_RANDOM_ICON_TINT), on)
+        switchNotice(I18n.get("more_random_icon_tint"), on)
     }
-}
-
-/**
- * 切「显示常用命令」（按键设置页那一行）。
- *
- *  只影响**按键绑定页**那一段露不露：已经绑上去的动作照旧执行、命令库里那些命令一条不动。
- *  纯界面项，注入侧不认识界面，所以它不进广播（见 `ConfigFields.F_SHOW_COMMON_COMMANDS`）。
- */
-internal fun SettingsPage.setShowCommonCommands(on: Boolean) {
-    val cfg = configState.config.value
-    if (cfg.global.showCommonCommands == on) return
-    writeAndNotice(
-        cfg.copy(global = cfg.global.copy(showCommonCommands = on)),
-        "show_common_commands=${if (on) 1 else 0}",
-    ) { switchNotice(I18n.get(Strings.SETTING_SHOW_COMMON_COMMANDS), on) }
 }
 
 /**
@@ -648,7 +629,7 @@ internal fun SettingsPage.setWaitMultiWindow(
     toggleKeyParam(
         keyId,
         "wait_multi_window=${if (waitMultiWindow) 1 else 0}",
-        I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
+        I18n.get("combo_multi_fixed_window_title"),
         !waitMultiWindow,
     ) { it.copy(waitMultiWindow = waitMultiWindow) }
 }
@@ -669,7 +650,6 @@ internal fun SettingsPage.addStep(token: String): Boolean {
     //  两个调用点也被它挡着。这里是**兜底** —— 越过界面直接调本函数时不能把步数顶过头。
     if (commandDraft.draft.steps.size >= Command.MAX_STEPS) {
         XLog.w("多条命令：已达上限 ${Command.MAX_STEPS} 步，拒绝再加 → $token")
-        hint(I18n.format(Strings.TOAST_COMMAND_STEP_FULL, Command.MAX_STEPS), slot = HINT_SLOT_COMMAND)
         return false
     }
     commandDraft.draft.steps.add(token)
@@ -690,7 +670,6 @@ internal fun SettingsPage.replaceStep(
     if (index !in commandDraft.draft.steps.indices) {
         // 越界不能静默 return：调用方已经 tick / 关了菜单，用户看不到任何反应也无从判断。
         XLog.w("多条命令：第 ${index + 1} 步不存在（当前 ${commandDraft.draft.steps.size} 步），换步已忽略")
-        hint(I18n.get(Strings.TOAST_COMMAND_STEP_MISSING), slot = HINT_SLOT_COMMAND)
         navTo(Screen.COMMANDS)
         return false
     }

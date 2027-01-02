@@ -1,18 +1,20 @@
 package com.lookie.opluskey.ui.screen.apppicker
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageFabButton
 import com.lookie.opluskey.ui.chrome.PageFabIcon
-import com.lookie.opluskey.ui.feedback.hint
+import com.lookie.opluskey.ui.feedback.EMPTY_STATE_GLYPH_SIZE
+import com.lookie.opluskey.ui.feedback.EmptyStateGlyph
 import com.lookie.opluskey.ui.feedback.rememberTick
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.target.LaunchableApp
@@ -20,7 +22,7 @@ import com.lookie.opluskey.ui.state.picker.AppPickerUiState
 import com.lookie.opluskey.ui.state.picker.PickedDetail
 import com.lookie.opluskey.ui.state.picker.PickerToggle
 import com.lookie.opluskey.ui.state.picker.ToggleBlock
-import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.theme.COUITheme
 
 // 「选择应用」页那三块**浮在列表上**的东西：两句空态 / 转圈、那句话「为什么一条都没有」，
 // 以及右下角那颗确认键。
@@ -44,13 +46,8 @@ internal fun BoxScope.PickListEmptyState(
     PageStatePlaceholder(
         visible = visible,
         topInset = topInset,
-        glyph = { tint ->
-            Icon(
-                imageVector = if (appsEmpty) PageIcons.EmptyApps else PageIcons.NoMatch,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                tint = tint,
-            )
+        illustration = {
+            EmptyStateGlyph(if (appsEmpty) PageIcons.EmptyApps else PageIcons.NoMatch)
         },
         text = text,
     )
@@ -77,7 +74,14 @@ internal fun BoxScope.PickListLoadingState(
         text = text,
         //  转圈本身收在 [PageStateSpinner]（「选择界面」页也用同一颗 —— 两处各写一遍时
         //  那三个数的缩放迟早有一处只换了 `size`，见那边的注释）。
-        glyph = { tint -> PageStateSpinner(tint) },
+        illustration = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                PageStateSpinner(
+                    tint = COUITheme.colorScheme.labelSecondaryVariant,
+                    size = EMPTY_STATE_GLYPH_SIZE,
+                )
+            }
+        },
     )
 }
 
@@ -96,15 +100,8 @@ internal fun BoxScope.PickListFailedState(
     PageStatePlaceholder(
         visible = visible,
         topInset = topInset,
-        text = I18n.get(Strings.APP_PICKER_LOAD_FAILED),
-        glyph = { tint ->
-            Icon(
-                PageIcons.EmptyApps,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                tint = tint,
-            )
-        },
+        text = I18n.get("app_picker_load_failed"),
+        illustration = { EmptyStateGlyph(PageIcons.EmptyApps) },
     )
 }
 
@@ -126,34 +123,34 @@ internal fun SettingsPage.emptyHint(ui: AppPickerUiState): String {
     return when {
         // 真因优先：这次是**没查出来**，不是「一个都没有」（后者是有效结论）
         ui.failed && apps.isEmpty() -> {
-            I18n.get(Strings.APP_PICKER_LOAD_FAILED)
+            I18n.get("app_picker_load_failed")
         }
 
         apps.isEmpty() -> {
             // 不再说「系统限制了本页可见的应用列表」：那个前提不成立，
             // 这一页的包可见性跟着宿主走，真列不出来只会是别的原因。
-            I18n.get(Strings.APP_PICKER_EMPTY_OPENABLE)
+            I18n.get("app_picker_empty_openable")
         }
 
         // 搜不到就只说「没匹配上」—— **不复述搜索词**：那一串字就写在上面的搜索框里，
         //  空态再念一遍只是把同一件事说两次，长词还会在窄屏上折成两行。
         picker.filter.value.isNotBlank() -> {
-            I18n.get(Strings.APP_PICKER_NO_SEARCH_RESULT)
+            I18n.get("app_picker_no_search_result")
         }
 
         // 被「显示失效应用」挡着：确实有打不开的行，而且它们本来够得着显示
         !includesUnopenable && apps.any { !it.launchable && (includesIconless || it.byDefault) } -> {
-            I18n.get(Strings.APP_PICKER_EMPTY_HINT_BROKEN)
+            I18n.get("app_picker_empty_hint_broken")
         }
 
         // 剩下的空只可能是「没有启动图标」那一维挡着（另一维已放行）
         !includesIconless -> {
-            I18n.get(Strings.APP_PICKER_EMPTY_HINT_ICONLESS)
+            I18n.get("app_picker_empty_hint_iconless")
         }
 
         // 两维都放行了却一条不剩：手里那些行**既没图标又打不开**，少开哪一个都出不来
         else -> {
-            I18n.get(Strings.APP_PICKER_EMPTY_HINT_ICONLESS)
+            I18n.get("app_picker_empty_hint_iconless")
         }
     }
 }
@@ -186,7 +183,6 @@ internal fun SettingsPage.AppConfirmFab(
             //  `PageCornerFab`），但一条都没勾时不能确认 —— 一条条件至少要有一个应用，
             //  写下去就是个永远不成立的条件。说一句、什么都不写。
             if (picker.forBranch && picker.pickedApps.value.none { it.isNotBlank() }) {
-                hint(I18n.get(Strings.APP_PICKER_BRANCH_AT_LEAST_ONE))
                 return@PageFabButton
             }
             // 交出去的是**整个 pending**，不是一个 target 字符串：快捷方式的身份是
@@ -198,7 +194,6 @@ internal fun SettingsPage.AppConfirmFab(
             //  按下它也该说一句「先从列表里选一个应用」，而不是默默什么都不做。
             val picked =
                 ui.pending ?: run {
-                    hint(I18n.get(Strings.APP_PICKER_PICK_APP_FIRST))
                     return@PageFabButton
                 }
             val target = picked.target
@@ -233,7 +228,7 @@ internal fun SettingsPage.AppConfirmFab(
     ) {
         PageFabIcon(
             PageIcons.Confirm,
-            contentDescription = I18n.get(Strings.APP_PICKER_CONFIRM_SELECTION),
+            contentDescription = I18n.get("app_picker_confirm_selection"),
         )
     }
 }

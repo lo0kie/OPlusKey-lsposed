@@ -27,7 +27,5 @@ kotlin {
 }
 
 dependencies {
-    implementation("io.github.suqi8.coui.kmp:coui-ui-android:1.1.0-title2r16") {
-        version { strictly("1.1.0-title2r16") }
-    }
+    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.3.0")
 }

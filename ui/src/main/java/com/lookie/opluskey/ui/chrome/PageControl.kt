@@ -8,17 +8,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.command.requestSystemToast
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.core.wire.PageWire
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.tickNow
 import com.lookie.opluskey.ui.model.page.PAGE_BOTTOM_PADDING
 import com.lookie.opluskey.ui.wire.registerLocalReceiver
@@ -28,6 +28,13 @@ import io.github.suqi8.coui.kmp.utils.overScrollVertical
 // 动**宿主页面与进程**的那几件：就地露出宿主原版页、重启服务（连本页那个 `:ui` 进程一起重来）。
 //
 // 与配置那两族分开：这里一行配置都不写，动的是「进程还在不在、页面显示谁」。
+
+/**
+ * 一级页底部悬浮导航占位 —— 只在底栏可见时非零, 子页与编辑态为 0。
+ *
+ *  滚动内容与右下角 FAB 都从这一条让位; 页面背景仍铺到屏幕底, 底栏才能采样到内容磨砂。
+ */
+internal val LocalPageBottomInset = compositionLocalOf { 0.dp }
 
 /** 就地露出宿主原版快捷键页面：宿主 Activity 是 singleInstance（真机 aapt 核对过），再 start 只走 onNewIntent、hook 没机会跳过换页，只能藏掉模块页面就地切换、切回靠系统返回拦截。 */
 internal fun SettingsPage.openStockPage() {
@@ -83,7 +90,6 @@ private fun SettingsPage.finishRestart(
         XLog.w("重启：宿主主进程不在，没人能把页面拉回来，放弃")
         // 点了没反应最容易被当成「按钮坏了」—— 这一句把「没找到进程」与「杀掉了」分开。
         //  文案里不提「宿主进程」：那是内部结构（用户界面不需要技术细节），只回答成没成。
-        hint(I18n.get(Strings.TOAST_SERVICE_RESTART_FAILED))
         return
     }
     // 把「把页面拉回来 + 自己重来一遍」整个交给宿主主进程（见 host/PageRelaunch）。
@@ -116,19 +122,18 @@ private fun SettingsPage.finishRestart(
                     XLog.w("重启：回执迟了 ${late}ms（宿主是老顺序）⇒ 不杀本进程，请再点一次")
                     requestSystemToast(
                         context,
-                        I18n.get(Strings.TOAST_SERVICE_RESTART_NEED_RELAUNCH),
+                        I18n.get("toast_service_restart_need_relaunch"),
                     )
                     return
                 }
                 XLog.w("重启：宿主主进程回了回执（已接下这一轮），${PAGE_KILL_DELAY_MS}ms 后杀本进程")
                 // 回执用**注入侧**那条通道弹：本进程马上要死，页面里的提示条留不住；
                 // 注入侧（system_server）那个 toast 不随这两个进程消失。
-                requestSystemToast(context, I18n.get(Strings.TOAST_SERVICE_RESTARTED))
+                requestSystemToast(context, I18n.get("toast_service_restarted"))
                 killPageProcess()
             }
         }
     if (!context.registerLocalReceiver("重启服务：等宿主回执", receiver, ModuleWire.ACTION_PAGE_RELAUNCH_ACK)) {
-        hint(I18n.get(Strings.TOAST_SERVICE_RESTART_FAILED))
         return
     }
     val asked =
@@ -142,7 +147,6 @@ private fun SettingsPage.finishRestart(
         //  日后宿主那条 `ACTION_PAGE_RELAUNCH_ACK` 一到（比如用户从别处又点了一次重启），
         //  这个早已作废的回调会把**当前**页面进程杀掉。与超时那一支同一口径。
         runCatching { context.unregisterReceiver(receiver) }
-        hint(I18n.get(Strings.TOAST_SERVICE_RESTART_FAILED))
         return
     }
     XLog.w("重启：已请宿主主进程稍后拉起页面（等回执，最多 ${ACK_WAIT_MS}ms）")
@@ -151,7 +155,6 @@ private fun SettingsPage.finishRestart(
         if (acked.compareAndSet(false, true)) {
             XLog.w("重启：${ACK_WAIT_MS}ms 内没收到宿主回执 ⇒ 放弃（不杀本进程，页面留着）")
             runCatching { context.unregisterReceiver(receiver) }
-            hint(I18n.get(Strings.TOAST_SERVICE_RESTART_FAILED))
         }
     }, ACK_WAIT_MS)
 }
@@ -296,7 +299,7 @@ internal fun SettingsPage.PageScrollColumn(
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .overScrollVertical()
             .verticalScroll(state)
-            .padding(bottom = PAGE_BOTTOM_PADDING)
+            .padding(bottom = PAGE_BOTTOM_PADDING + LocalPageBottomInset.current)
             .then(modifier),
         content = content,
     )

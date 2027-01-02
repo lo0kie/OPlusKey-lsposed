@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.BatteryComparison
 import com.lookie.opluskey.core.model.BatteryThreshold
 import com.lookie.opluskey.core.model.ConditionKind
@@ -64,13 +63,13 @@ fun conditionValueLabel(
  *  空串是「还没配」（老配置里那几档允许空取值，执行侧按默认档解释），那一档说「未设置」；
  *  其余认不出的取值直接显示原文：它来自更新的版本或手改，原样露出来才看得出「这一条不是我以为的那个档」。
  */
-private fun unknownValue(value: String): String = if (value.isBlank()) I18n.get(Strings.COMMAND_COND_VALUE_UNSET) else value
+private fun unknownValue(value: String): String = if (value.isBlank()) I18n.get("command_cond_value_unset") else value
 
 /** 网络连接两档在界面上叫什么 —— 条件行、条件菜单与 `${sys.network.text}` 共用。 */
 fun networkLabel(value: String): String =
     when (value) {
-        "online" -> I18n.get(Strings.COMMAND_COND_NETWORK_ONLINE)
-        "offline" -> I18n.get(Strings.COMMAND_COND_NETWORK_OFFLINE)
+        "online" -> I18n.get("command_cond_network_online")
+        "offline" -> I18n.get("command_cond_network_offline")
         else -> unknownValue(value)
     }
 
@@ -84,47 +83,47 @@ fun batteryLabel(value: String): String {
     BatteryThreshold.parse(value)?.let { threshold ->
         val format =
             when (threshold.comparison) {
-                BatteryComparison.BELOW -> Strings.COMMAND_COND_BATTERY_BELOW_FORMAT
-                BatteryComparison.ABOVE -> Strings.COMMAND_COND_BATTERY_ABOVE_FORMAT
-                BatteryComparison.EQUAL -> Strings.COMMAND_COND_BATTERY_EQUAL_FORMAT
+                BatteryComparison.BELOW -> "command_cond_battery_below_format"
+                BatteryComparison.ABOVE -> "command_cond_battery_above_format"
+                BatteryComparison.EQUAL -> "command_cond_battery_equal_format"
             }
         return I18n.format(format, threshold.percent)
     }
     val percent = value.trim().toIntOrNull()?.takeIf { it in 0..100 } ?: return unknownValue(value)
-    return I18n.format(Strings.COMMAND_COND_BATTERY_PERCENT, percent)
+    return I18n.format("command_cond_battery_percent", percent)
 }
 
 /** 通话状态三档在界面上叫什么 —— 条件行、条件菜单与 `${sys.call.text}` 共用。 */
 fun callLabel(value: String): String =
     when (value) {
-        "in_call" -> I18n.get(Strings.COMMAND_COND_CALL_IN_CALL)
-        "ringing" -> I18n.get(Strings.COMMAND_COND_CALL_RINGING)
-        "idle" -> I18n.get(Strings.COMMAND_COND_CALL_IDLE)
+        "in_call" -> I18n.get("command_cond_call_in_call")
+        "ringing" -> I18n.get("command_cond_call_ringing")
+        "idle" -> I18n.get("command_cond_call_idle")
         else -> unknownValue(value)
     }
 
 /** 响铃三档在界面上叫什么 —— 条件行、条件菜单与 `${sys.ringer.text}` 共用。 */
 fun ringerLabel(mode: String): String =
     when (mode) {
-        "vibrate" -> I18n.get(Strings.COMMAND_COND_RINGER_VIBRATE)
-        "silent" -> I18n.get(Strings.COMMAND_COND_RINGER_SILENT)
-        "normal" -> I18n.get(Strings.COMMAND_COND_RINGER_NORMAL)
+        "vibrate" -> I18n.get("command_cond_ringer_vibrate")
+        "silent" -> I18n.get("command_cond_ringer_silent")
+        "normal" -> I18n.get("command_cond_ringer_normal")
         else -> unknownValue(mode)
     }
 
 /** 屏幕方向两档在界面上叫什么。 */
 fun orientationLabel(value: String): String =
     when (value) {
-        "landscape" -> I18n.get(Strings.COMMAND_COND_ORIENTATION_LANDSCAPE)
-        "portrait" -> I18n.get(Strings.COMMAND_COND_ORIENTATION_PORTRAIT)
+        "landscape" -> I18n.get("command_cond_orientation_landscape")
+        "portrait" -> I18n.get("command_cond_orientation_portrait")
         else -> unknownValue(value)
     }
 
 /** Wi-Fi 开关两档在界面上叫什么。 */
 fun wifiLabel(value: String): String =
     when (value) {
-        "off" -> I18n.get(Strings.COMMAND_COND_WIFI_OFF)
-        "on" -> I18n.get(Strings.COMMAND_COND_WIFI_ON)
+        "off" -> I18n.get("command_cond_wifi_off")
+        "on" -> I18n.get("command_cond_wifi_on")
         else -> unknownValue(value)
     }
 
@@ -139,32 +138,32 @@ fun switchLabel(value: String): String = wifiLabel(value)
 /** 媒体状态两档在界面上叫什么。 */
 fun mediaLabel(value: String): String =
     when (value) {
-        "paused" -> I18n.get(Strings.COMMAND_COND_MEDIA_PAUSED)
-        "playing" -> I18n.get(Strings.COMMAND_COND_MEDIA_PLAYING)
+        "paused" -> I18n.get("command_cond_media_paused")
+        "playing" -> I18n.get("command_cond_media_playing")
         else -> unknownValue(value)
     }
 
 /** 屏幕状态三档在界面上叫什么（亮屏 / 熄屏 / 锁屏）。 */
 fun screenLabel(value: String): String =
     when (value) {
-        "locked" -> I18n.get(Strings.COMMAND_COND_LOCKED)
-        "off" -> I18n.get(Strings.COMMAND_COND_SCREEN_OFF)
-        "on" -> I18n.get(Strings.COMMAND_COND_SCREEN_ON)
+        "locked" -> I18n.get("command_cond_locked")
+        "off" -> I18n.get("command_cond_screen_off")
+        "on" -> I18n.get("command_cond_screen_on")
         else -> unknownValue(value)
     }
 
 /** 充电状态两档在界面上叫什么（充电中 / 没在充电）。 */
 fun chargingLabel(value: String): String =
     when (value) {
-        "idle" -> I18n.get(Strings.COMMAND_COND_CHARGING_OFF)
-        "charging" -> I18n.get(Strings.COMMAND_COND_CHARGING)
+        "idle" -> I18n.get("command_cond_charging_off")
+        "charging" -> I18n.get("command_cond_charging")
         else -> unknownValue(value)
     }
 
 /** 耳机状态两档在界面上叫什么（已连接耳机 / 未连接耳机）。 */
 fun headsetLabel(value: String): String =
     when (value) {
-        "disconnected" -> I18n.get(Strings.COMMAND_COND_HEADSET_OFF)
-        "connected" -> I18n.get(Strings.COMMAND_COND_HEADSET)
+        "disconnected" -> I18n.get("command_cond_headset_off")
+        "connected" -> I18n.get("command_cond_headset")
         else -> unknownValue(value)
     }

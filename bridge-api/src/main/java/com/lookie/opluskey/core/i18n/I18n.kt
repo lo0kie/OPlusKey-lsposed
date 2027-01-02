@@ -1,13 +1,10 @@
 package com.lookie.opluskey.core.i18n
 
+import android.content.Context
+import android.content.res.Configuration
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.reflect.ActivityThreadCompat
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import java.io.InputStream
 import java.util.Locale
 
 /** 支持的界面语言档位。 */
@@ -45,16 +42,17 @@ fun applyLanguage(code: String?) {
 }
 
 /**
- * 基于 JSON 字典的国际化管理器。
+ * 基于 Android 原生字符串资源的国际化管理器。
  *
- * 字典文件存放在 assets/locales/（如 zh-CN.json, en.json）。
+ * 文案真源是 `bridge-api/src/main/res/values/strings.xml` 与 `values-en/strings.xml`，
+ * 运行时按 [effectiveLanguage] 对应的 [Locale] 从模块 `Resources` 读成 `Map<String, String>`，
+ * 键就是 `<string name>`（见 `Strings` 常量）。
  *
- * **文件从哪来**归 [DictionaryLoader]（两条路：类加载器的资源、从模块 APK 里抠 —— 后者是宿主
- * 主进程唯一能走通的那条，理由与后果都写在那边）；本类只管**状态与查询**：当前语言、字典表、
- * 界面层的订阅口。
+ * **资源从哪来**归 [DictionaryLoader]（借 [ActivityThreadCompat] 拿 Context，再
+ * `createPackageContext` 读模块原生资源，理由写在那边）；本类只管**状态与查询**：当前语言、
+ * 字典表、界面层的订阅口。
  *
- * 读不到字典时显示**调用点给的兜底文案**（`I18n.get(key, default)`；没人给才是键名），
- * 不静默退成某一种语言 —— 字典缺项要看得见（覆盖由 CI 逐键核对）。
+ * 读不到字典时退回键名，不静默退成某一种语言（覆盖由 CI 逐键核对）。
  */
 object I18n {
     @Volatile
@@ -69,10 +67,9 @@ object I18n {
         get() =
             when (currentLanguage) {
                 AppLanguage.AUTO -> {
-                    //  繁体（zh-Hant / zh-TW / zh-HK / zh-MO）本该单独一档，但
-                    //  `app/src/main/assets/locales/` 里只有 `zh-CN.json` 与 `en.json` ——
-                    //  **没有繁体字典，暂按简体**。真加了 `zh-TW.json` 时再在这里按
-                    //  `Locale.getDefault().script` / `country` 分档。
+                    //  繁体（zh-Hant / zh-TW / zh-HK / zh-MO）本该单独一档，但原生字符串资源
+                    //  只有 `values`（简体）与 `values-en` —— **没有繁体，暂按简体**。
+                    //  真加了 `values-zh-rTW` 时再在这里按 `Locale.getDefault().script` / `country` 分档。
                     val loc = Locale.getDefault()
                     if (loc.language.equals("zh", ignoreCase = true)) AppLanguage.ZH_CN else AppLanguage.EN
                 }
@@ -105,17 +102,17 @@ object I18n {
     @Volatile
     private var changed: (() -> Unit)? = null
 
-    /** [strings] 里现在装的是哪一份文件 —— 与要读的那份一致就不必重读（见 [reload]）。 */
+    /** [strings] 里现在装的是哪一个语言档 —— 与要读的一致就不必重读（见 [reload]）。 */
     @Volatile
-    private var loadedFile: String? = null
+    private var loadedLocale: String? = null
 
     /**
      * 读字典失败过几次（成功时归零）—— 只用来给 [dict] 那道重试闸封顶。
      *
      *  **必须在 [init] 之前声明**：Kotlin 按声明顺序跑属性初始化与 `init` 块，而 [init] 会调
-     *  [reload] → [loadJson]，那里就要读写这个字段。写在 `init` 之后的话，类初始化那一刻它还是
-     *  `null` —— 真机踩到过：首次读字典报
-     *  `NullPointerException ... AtomicInteger.set(int)`，被 [loadJson] 的 catch 当成「解析失败」，
+     *  [reload] → [loadDictionary]，那里就要读写这个字段。写在 `init` 之后的话，类初始化那一刻它还是
+     *  `null` —— 首次读字典报
+     *  `NullPointerException ... AtomicInteger.set(int)`，被 [loadDictionary] 当成「读取失败」，
      *  于是**每个进程的第一次取文案都白跑一趟**（结果不错，靠的是 [dict] 的重试，所以界面层
      *  一直没暴露）。这个字段本身与 `AtomicInteger` 的构造都没有副作用，提前声明是安全的。
      */
@@ -127,13 +124,13 @@ object I18n {
     private const val MAX_LOAD_ATTEMPTS = 3
 
     /**
-     * [loadAttempts] 记的是**哪一份文件**的失败次数。
+     * [loadAttempts] 记的是**哪一个语言档**的失败次数。
      *
-     *  换目标文件（用户切语言）时计数清零：那是一次性的用户动作，不该被上一份文件耗掉的
-     *  配额永久挡住（读不到也只是这一次失败）。同一份文件上仍然封顶。
+     *  换目标语言（用户切语言）时计数清零：那是一次性的用户动作，不该被上一档耗掉的
+     *  配额永久挡住（读不到也只是这一次失败）。同一档上仍然封顶。
      */
     @Volatile
-    private var attemptsFile: String? = null
+    private var attemptsLocale: String? = null
 
     init {
         reload()
@@ -178,28 +175,28 @@ object I18n {
      *  同一份文件不重读：语言是**跟着配置**走的（每次配置落盘都会重设一遍，见
      *  `ui/state/ConfigWrite.write`），不设这道闸，拨任何一个开关都要把 JSON 再解一遍。
      *
-     *  **失败也受 [MAX_LOAD_ATTEMPTS] 封顶**：这条同样会被每一次 `currentLanguage` 赋值调到，
-     *  字典读不到时（类加载器与 APK 两条路都空）不封顶就是每次按键都重开一遍 APK 的 zip、
-     *  再打一条 W。[loadJson] 成功时把计数清零，所以「读得到之后就不再受限」。
+     *  **失败也受 [MAX_LOAD_ATTEMPTS] 封顶**：字典读不到时不封顶就是每次按键都重开一遍
+     *  `createPackageContext`、再打一条 W。[loadDictionary] 成功时把计数清零。
      */
     fun reload() {
         val targetLang = effectiveLanguage
-        val fileName =
+        val locale =
             when (targetLang) {
-                AppLanguage.ZH_CN -> "zh-CN.json"
-                AppLanguage.EN -> "en.json"
-                AppLanguage.AUTO -> "zh-CN.json"
+                AppLanguage.ZH_CN -> Locale.SIMPLIFIED_CHINESE
+                AppLanguage.EN -> Locale.US
+                AppLanguage.AUTO -> Locale.getDefault()
             }
-        if (fileName == loadedFile) return
-        if (fileName != attemptsFile) {
-            attemptsFile = fileName
+        val tag = locale.toString()
+        if (tag == loadedLocale) return
+        if (tag != attemptsLocale) {
+            attemptsLocale = tag
             loadAttempts.set(0)
         }
         if (loadAttempts.get() >= MAX_LOAD_ATTEMPTS) return
-        // 读失败（`null`）**不更新 [loadedFile]**：更新了的话同语言下再调 [reload] 会被上面那行
+        // 读失败（`null`）**不更新 [loadedLocale]**：更新了的话同语言下再调 [reload] 会被上面那行
         //  直接短路，字典就一直是空/旧的那份。重试次数由 [loadAttempts] 封顶（见上面的说明）。
-        val map = loadJson(fileName) ?: return
-        loadedFile = fileName
+        val map = loadDictionary(locale) ?: return
+        loadedLocale = tag
         strings = map
         // 通知界面层换表 —— 它那边只是写一次状态，抛异常也只是这次不重画，不该把 reload 打断
         runCatching { changed?.invoke() }
@@ -207,35 +204,19 @@ object I18n {
     }
 
     /**
-     * 从 APK 内部读取指定路径的 JSON 并解析为 Map；读不到 / 解析不了返回 `null`。
+     * 从模块原生字符串资源读指定语言的整张字典；读不到返回 `null`。
      *
-     *  返回 `null` 而不是空表：[reload] 要据此决定「这次算不算读到了」—— 空表与读失败
-     *  在它是两件事（见那边的说明）。
+     *  返回 `null` 而不是空表：[reload] 要据此决定「这次算不算读到了」。
      */
-    private fun loadJson(fileName: String): Map<String, String>? {
-        val content = DictionaryLoader.read(fileName)
-        if (content == null) {
+    private fun loadDictionary(locale: Locale): Map<String, String>? {
+        val map = DictionaryLoader.read(locale)
+        if (map == null) {
             loadAttempts.incrementAndGet()
-            XLog.w("未找到国际化资源文件: $fileName")
+            XLog.w("读取原生字符串资源字典失败: $locale")
             return null
         }
-        return try {
-            // 字典是一张扁平的 `key -> 文本` 表；非标量 / JSON `null` 都当空串（缺文案好过整份崩）
-            val result =
-                Json
-                    .parseToJsonElement(content)
-                    .jsonObject
-                    .mapValues { (_, v) -> (v as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty() }
-            loadAttempts.set(0)
-            result
-        } catch (e: Throwable) {
-            //  与「文件没找到」同一条账：**解析失败也必须记账**，否则 [reload] 每次都返回 null、
-            //  [dict] 每次都以为「还没试过」⇒ 每取一条文案就重开一次 APK 的 zip、重解一遍、
-            //  再打一条 W（字典损坏时日志刷爆，重试上限形同虚设）。
-            loadAttempts.incrementAndGet()
-            XLog.w("解析国际化 JSON 失败: $fileName", e)
-            null
-        }
+        loadAttempts.set(0)
+        return map
     }
 
     /**
@@ -300,84 +281,41 @@ object I18n {
 }
 
 /**
- * 字典文件的读取 —— 「从哪拿到那份 JSON 文本」这一件事，全在这里（[I18n] 只管状态与查询）。
+ * 原生字符串资源字典的读取 —— 「从哪拿到那份 `Map<String, String>`」这一件事全在这里
+ * （[I18n] 只管状态与查询）。
  *
- * ## 两条路，按可靠性排
+ *  借 [ActivityThreadCompat] 拿当前进程的 Application，再 `createPackageContext` 指向模块包
+ *  （[ModuleInfo.PACKAGE]，见 `strings.xml` 所在的 `bridge-api` 资源合并进模块 APK 后按包可读），
+ *  按传入的 [Locale] 用 `createConfigurationContext` 选原生限定符目录（`values` / `values-en`），
+ *  最后按模块 APK 的 `R$string` 反射取 `name -> id` 逐个 `getString` 读成整张表。
  *
- *  1. **类加载器的资源** —— 模块自己那几个进程走这条（真机实测设置页 `:ui` 能拿到）；
- *  2. **从模块 APK 里直接抠** —— 宿主**主**进程只能走这条。
- *
- *  第二条是必需的：LSPosed 只把模块 **dex** 注进宿主进程，**模块 APK 本身不在那个类加载器的
- *  资源路径上**，所以第一条在宿主主进程里必然落空。真机实测的表现是那句
- *  `未找到国际化资源文件: zh-CN.json`，后果是**宿主侧所有只靠字典的文案退回键名**
- *  （「执行时提示」会显示 `catalog.flashlight` 这种东西）。
- *  界面层那边看不出来，因为它的每一处 `I18n.get` 都带中文兜底 —— 只有 `ActionCatalog` 的
- *  `Spec.label` 是纯字典（刻意的：见那边的说明）。
- *
- *  所以这一层**不是零 Context 依赖**：第二条路要 `PackageManager`（借 [ActivityThreadCompat]）。
- *  拿不到 Context 时返回 `null`，与「读不到字典」同一个结果。
+ *  LSPosed 只把模块 dex 注进宿主进程，模块 APK 不在宿主类加载器的资源路径上；
+ *  `createPackageContext` 是 Android 原生提供的「按包名读另一个已安装 APK 的资源」入口，
+ *  宿主主进程、模块自身进程与注入侧都走这一条。拿不到 Context 时返回 `null`，
+ *  与「读不到字典」同一个结果（[I18n.reload] 按重试上限处理）。
  */
 object DictionaryLoader {
-    /** APK 里字典所在的目录（`assets/locales/`，见 `app/src/main/assets`）。 */
-    private const val ASSET_DIR = "assets/locales"
-
-    /**
-     * 读出字典文件的**文本**；两条路都落空才返回 `null`（调用方按「读不到字典」处理：
-     * 显示键名，不静默退成中文）。
-     */
-    fun read(fileName: String): String? =
-        fromClassLoader(fileName)
-            ?: fromModuleApk(fileName)
-
-    /** 第 1 条路：类加载器的资源（候选路径逐个试，第一个读出来的算）。 */
-    private fun fromClassLoader(fileName: String): String? =
-        listOf(
-            "$ASSET_DIR/$fileName",
-            "locales/$fileName",
-            "/$ASSET_DIR/$fileName",
-            "/locales/$fileName",
-        ).firstNotNullOfOrNull { path ->
-            val stream = openResourceStream(path) ?: return@firstNotNullOfOrNull null
-            try {
-                stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } catch (e: Throwable) {
-                XLog.d("读字典资源失败（$path）：${e.message}")
-                null
-            }
-        }
-
-    /** 通过 ClassLoader 取资源输入流（四种取法：本类的、线程上下文的、按绝对路径的两种）。 */
-    private fun openResourceStream(path: String): InputStream? =
-        //  **整段包住**：这一句在调用方的 `try` **之外**（`firstNotNullOfOrNull` 的 lambda 里
-        //  先取流、再进 try 读内容），loader 若是自定义实现、`getResourceAsStream` 抛了，
-        //  异常会一路穿出 `fromClassLoader` —— 于是下面「从 APK 里读」那条兜底根本不会执行。
-        runCatching {
-            val cleanPath = path.removePrefix("/")
-            val cl = DictionaryLoader::class.java.classLoader
-            cl?.getResourceAsStream(cleanPath)
-                ?: Thread.currentThread().contextClassLoader?.getResourceAsStream(cleanPath)
-                ?: DictionaryLoader::class.java.getResourceAsStream("/$cleanPath")
-                ?: DictionaryLoader::class.java.getResourceAsStream(cleanPath)
-        }.onFailure { XLog.d("取字典资源失败（$path）：${it.javaClass.simpleName}") }
-            .getOrNull()
-
-    /**
-     * 第 2 条路：按包名问 `PackageManager` 要自己的 APK，当 zip 读 `assets/locales/<file>`。
-     *
-     *  包名取 [ModuleInfo]（`core/` 不许依赖根包里的 `KeyModule`，而这条要用它）。
-     */
-    private fun fromModuleApk(fileName: String): String? =
+    fun read(locale: Locale): Map<String, String>? =
         try {
             // 传自己的类加载器：`ActivityThread` 是 boot classpath 上的框架类，沿父链找得到
             val loader = DictionaryLoader::class.java.classLoader ?: return null
             val app = ActivityThreadCompat.currentApplication(loader) ?: return null
-            val apk = app.packageManager.getApplicationInfo(ModuleInfo.PACKAGE, 0).sourceDir ?: return null
-            java.util.zip.ZipFile(apk).use { zip ->
-                val entry = zip.getEntry("$ASSET_DIR/$fileName") ?: return null
-                zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }
+            val module =
+                app.createPackageContext(ModuleInfo.PACKAGE, Context.CONTEXT_IGNORE_SECURITY)
+            val config =
+                Configuration(app.resources.configuration).apply { setLocale(locale) }
+            val resources = module.createConfigurationContext(config).resources
+            //  `bridge-api` 的 `R$string` 由 AAPT 生成，字段名即 `<string name>`，字段值即模块 APK
+            //  的资源 id（与 `createPackageContext` 的 Resources 严格对应），不需要项目内生成索引表。
+            val rString = Class.forName("com.lookie.opluskey.bridge.R\$string", false, loader)
+            rString.declaredFields
+                .mapNotNull { field ->
+                    if (field.type == Int::class.javaPrimitiveType) field.name to field.getInt(null) else null
+                }.associate { (name, id) ->
+                    name to runCatching { resources.getString(id) }.getOrNull().orEmpty()
+                }.takeIf { it.isNotEmpty() && it.values.any(String::isNotBlank) }
         } catch (e: Throwable) {
-            XLog.w("从模块 APK 读字典失败（$fileName）：${e.javaClass.simpleName}: ${e.message}")
+            XLog.w("读取原生字符串资源失败（$locale）：${e.javaClass.simpleName}: ${e.message}")
             null
         }
 }

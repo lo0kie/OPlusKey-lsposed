@@ -3,17 +3,8 @@ package com.lookie.opluskey.ui.input
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +17,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -35,27 +25,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.model.page.ROW_ICON_SIZE
-import com.lookie.opluskey.ui.model.theme.COLOR_FADE_SPEC
-import com.lookie.opluskey.ui.model.theme.DISABLED_ALPHA
-import com.lookie.opluskey.ui.model.theme.EASING_EMPHASIZED_ACCEL
-import com.lookie.opluskey.ui.model.theme.EASING_EMPHASIZED_DECEL
-import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER_MS
-import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
-import com.lookie.opluskey.ui.model.theme.isDarkScheme
-import com.lookie.opluskey.ui.style.LocalMonetColors
+import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.InputField
-import io.github.suqi8.coui.kmp.basic.InputViewDefaults
-import io.github.suqi8.coui.kmp.basic.SearchBarColors
+import io.github.suqi8.coui.kmp.basic.InputView
 import io.github.suqi8.coui.kmp.basic.SearchBarDefaults
-import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.basic.TextField
 
-// 卡片里那种「行首图标 + 输入」的行 —— 底子是项目那层单行输入框（`AppInputField`，
-// 里面包着库的 `InputField`）。
+// 卡片里那种「行首图标 + 输入」的行。
 
 /**
  * [ImeGuard] 的观察窗口（毫秒）—— 从弹窗打开算起，这段时间内每 [IME_GUARD_TICK_FRAMES] 帧看一眼。
@@ -72,32 +53,6 @@ private const val IME_GUARD_WINDOW_MS = 800L
 private const val IME_GUARD_TICK_FRAMES = 6
 
 /**
- * 输入框那一套配色 —— **Monet 下把底色调淡**，其余主题档沿用库的原色。
- *
- *  库的 `searchBarColors()` 把容器色取成 `secondaryContainer`。静态色板下那一档是 COUI 调好的
- *  浅色块，没问题；但 Monet 那套是**从壁纸现推**的：浅色落在 tone 90、深色落在 tone 30，
- *  某些种子下与页面 `surface` 的对比明显偏重 —— 一屏里最扎眼的一块就是输入框
- *  （用户口径「monet 下 input 的颜色太深」）。
- *
- *  所以只在 Monet 那一档换成**中性容器色**，取法与「分段控件」那条带子同源
- *  （`PageTabBand.tabBandColors`：同一页里同类元素用同一档，别两处各挑一个）：
- *  · 浅色取 `surfaceContainerHighest`：比页面底色低一档，看得出是一块输入区；
- *  · 深色取 `surfaceContainer`：深色下明暗差是唯一的分层线索，必须比 `surface` 亮一档 ——
- *    平着选会让输入框与页面糊成一片（「框没了」比「太深」更糟）。
- *
- *  文字 / 图标 / 清除键三档**不动**：它们的对比度是相对容器算的，容器变淡只会更清楚。
- *  各处的输入框（输入行、两页搜索带）共用这一份，免得各自漂移。
- */
-@Composable
-internal fun couiInputColors(): SearchBarColors {
-    val base = SearchBarDefaults.searchBarColors()
-    if (!LocalMonetColors.current) return base
-    val scheme = COUITheme.colorScheme
-    val background = if (scheme.isDarkScheme) scheme.surfaceContainer else scheme.surfaceContainerHighest
-    return base.copy(backgroundColor = background)
-}
-
-/**
  * 一条输入项的**静态那几样**：行首图标、占位文案、长度上限。
  *
  *  打成一个参数（那三样天然是一组：它们说的是「这一栏是什么」，与「这一栏现在是什么值」无关）。
@@ -109,171 +64,6 @@ internal class InputSpec(
     val label: String,
     val maxLength: Int,
 )
-
-/**
- * **带行首图标的输入项** —— 底子是 [AppInputField]（库 `InputField` 那一副搜索框长相）。
- *
- * ## 为什么不再自己拼卡片
- *
- *  先前这一层是「`Card` + `title` + `TextField`」手拼的：`InputView` 的 `leadingIcon` 是直接
- *  透传给内部 `TextField` 的，卡片里那行 `title` 不跟着让位，只好自己拼一份同款。现在这里
- *  不再有独立的标题行 —— 字段名走 `label`（占位文案），于是 `AppInputField` 一个组件就够了，
- *  与「选择应用 / 选择界面」那两页的搜索框也是同一副长相。
- *
- * ## 行首图标是**原来那颗**
- *
- *  `AppInputField` 不给 `leadingIcon` 时画的是放大镜 —— 这里是「命令 / 名称」这些具体字段，
- *  所以把原来卡片行首那颗图标原样递进去（[ROW_ICON_SIZE] + 与其他行首同一档的颜色）。
- *
- * ## 只有单行
- *
- *  多行（textarea）那一档**已撤**：命令正文也是一个输入框，换行不再由这里保留。
- *
- * @param icon 行首图标（按 [ROW_ICON_SIZE] 画，与全页图标同一个尺寸纪律）
- * @param label 占位文案（`请输入名称` 这种）—— 现在也是这一栏唯一的文字说明
- *
- * ## 为什么参数到 8 个（`@Suppress("LongParameterList")`）
- *
- *  `spec` / 值 / 回调之外，`modifier`、`errorMessage`、`focusRequester`、`show` 都只是「输入框这一栏」
- *  的修饰位 —— 拆成 options 对象反而让三个调用点各多一层壳，而 Compose 的写法惯例就是把这些
- *  平铺成行参。理由写在这里。
- */
-@Composable
-internal fun SettingsPage.IconInputView(
-    spec: InputSpec,
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    errorMessage: String = "",
-    /**
-     * 非 `null` 时把焦点交给这一栏 —— 弹窗「一打开就能打字」用。
-     *
-     *  调用方传 `FocusOnShow(show, focusRequester)`：作用在**输入框本体**上，
-     *  不是外面那层 Column（挂在 Column 上没有可聚焦的节点，请求会抛 `IllegalStateException`）。
-     *  这一层只负责「聚焦之后把光标挪到末尾」与「键盘被外力收走后补回来」—— 后者见 [ImeGuard]。
-     */
-    focusRequester: FocusRequester? = null,
-    /**
-     * **弹窗此刻开着没有** —— `null` = 这不是弹窗里的输入框（命令页的名称 / 命令那两栏），
-     * 不启用 [ImeGuard]。
-     *
-     *  非 `null` 时把这个值当「守卫的开关」：只有 `true` 期间才补焦点 / 补键盘，`false` 立刻收手。
-     *  这正是「弹窗关了还把键盘拉起来」那条的根治点 —— 输入框自己拿不到 `show` 时，
-     *  它任何主动动作都分不清「弹窗还开着」还是「正在关」。
-     */
-    show: Boolean? = null,
-    /**
-     * 第一次拿到焦点后把光标挪到**末尾** —— 预填了内容、指望用户接着打字的输入框要它
-     * （弹窗里的「按键名称」就是这一种）。
-     *
-     *  不挪的话光标停在**开头**（原因见 [moveCaretToEnd]），接着打字就插到最前面去。
-     */
-    caretToEndOnFirstFocus: Boolean = false,
-    /** 这一栏能不能输入 —— `false` 时不吃焦点、不进键盘（页面只读 / 这一栏不可编辑时）。 */
-    enabled: Boolean = true,
-    /**
-     * 值进来时怎么折换行 —— 默认折成一个空格（见 [AppInputField]）。
-     *
-     *  **命令正文那一栏传 `singleLine`**：它要把换行折成 `; `（多行脚本粘进来 = 依次执行），
-     *  折成空格会得到一条语法错误的命令。
-     */
-    sanitize: (String) -> String = ::foldLineBreaks,
-) {
-    val isError = errorMessage.isNotEmpty()
-    // 淡出期间要**留着最后那条非空消息**，否则红字先消失、再走淡出（库同此做法）
-    var shownError by remember { mutableStateOf(errorMessage) }
-    // 组合期**不写状态**（写它会让本次组合再跑一轮）：挪到副作用里做同一件事。
-    LaunchedEffect(isError, errorMessage) {
-        if (isError && shownError != errorMessage) shownError = errorMessage
-    }
-    // 这一栏此刻有没有焦点 —— 「失焦就抢回来」那条守卫要用（见 [ImeGuard]）
-    var focused by remember { mutableStateOf(false) }
-
-    // 禁用时整栏压暗（库的 `enabled = false` 只把字与图标换成灰档，观感上仍像「可以点」）——
-    //  与「按键绑定」那条分段控件、页面只读时那些控件同一档 [DISABLED_ALPHA]。
-    //  这一档带过渡：同一张卡里别的行都是渐变过去的（行首图标 / 标题 / 开关），只有这一栏
-    //  硬闪一下会很扎眼。
-    val dim by animateFloatAsState(
-        targetValue = if (enabled) 1f else DISABLED_ALPHA,
-        animationSpec = COLOR_FADE_SPEC,
-        label = "InputRowDim",
-    )
-    Column(modifier = modifier.alpha(dim)) {
-        //  **走项目那层**（[AppInputField]）而不是直接用库的 `InputField`：换行折在那一层，
-        //  粘一段带换行的字进来不会变成「框里一个字都没有」（见那个组件的注释）。
-        AppInputField(
-            query = value,
-            // **长度上限在这一层传下去**（不靠各调用点自己截）：[AppInputField] 按**码点**截，
-            //  超出的部分直接吃掉 —— 于是框里显示的、右下的计数、真正存下去的值永远一致。
-            onQueryChange = onValueChange,
-            label = spec.label,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .inputFocusBehavior(focusRequester, caretToEndOnFirstFocus) { focused = it },
-            options =
-                AppInputOptions(
-                    enabled = enabled,
-                    leadingIcon = { InputLeadingIcon(spec.icon) },
-                    sanitize = sanitize,
-                    maxLength = spec.maxLength,
-                    //  键盘被收走就失焦；弹窗里那一档要等 [ImeGuard] 的守卫窗口过去 ——
-                    //  窗口内由它补键盘，这边先让位（见 `ImeFocusRelease` 的 KDoc）
-                    imeHoldMs = if (show != null) IME_GUARD_WINDOW_MS else 0L,
-                ),
-        )
-        //  红字这一格**始终在组合里**：`visible = false` 时高度收成 0，靠 `InputErrorText` 里的
-        //  `expandVertically` / `shrinkVertically` 做高度过渡 —— 不在场时不留空盒子、也不让底下
-        //  元素被「从无到有」硬顶一下（那正是「红字出现高度硬切、底下生硬让位」的来路）。
-        InputErrorText(shownError, isError)
-    }
-    // 焦点 / 键盘守卫 —— 只有弹窗里的输入框（`show != null`）才启用（见 [ImeGuard]）
-    ImeGuard(show, focusRequester, focused)
-}
-
-/**
- * 输入框下面那一行红字 —— 出现 / 消失是**纵向展开 / 收起**，不只是淡入淡出。
- *
- *  ## 高度为什么不用 `expandVertically` 之外的东西
- *
- *  红字这一格要**一直在组合里**（`visible = false` 时高度收成 0），底下的元素才不会在它
- *  出现 / 消失时被「硬顶一下」。`AnimatedVisibility` 的 `expandVertically` / `shrinkVertically`
- *  把「高度从 0 展开」交给动画，底下的内容平滑让位；里面再叠 `fadeIn` / `fadeOut` 只淡透明，
- *  两件事各管一维，才不会一边涨一边缩。
- *
- *  `MutableTransitionState` 让**首次就是 `true`** 时也播进场：普通 `AnimatedVisibility(visible = …)`
- *  首帧就在场、不播；这里把初始状态钉成 `false`，再切到目标，第一次出现同样展开 + 淡入。
- *
- *  单独一支而不就地写：就地写在 `Column` 里时，`AnimatedVisibility` 会被解析成 `ColumnScope`
- *  那个扩展（隐式接收者比顶层函数优先），而它在这里拿不到那个接收者。
- */
-@Composable
-private fun InputErrorText(
-    text: String,
-    visible: Boolean,
-) {
-    val state = remember { MutableTransitionState(false) }
-    state.targetState = visible
-    AnimatedVisibility(
-        visibleState = state,
-        enter = expandVertically(tween(VISIBILITY_ENTER_MS, easing = EASING_EMPHASIZED_DECEL)) + fadeIn(),
-        exit = shrinkVertically(tween(VISIBILITY_EXIT_MS, easing = EASING_EMPHASIZED_ACCEL)) + fadeOut(),
-    ) {
-        Text(
-            text = text,
-            fontSize = InputViewDefaults.ErrorFontSize,
-            color = InputViewDefaults.inputViewColors().errorColor,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        top = InputViewDefaults.ErrorPaddingTop,
-                        start = InputViewDefaults.ContentPadding,
-                        end = InputViewDefaults.ContentPadding,
-                    ),
-        )
-    }
-}
 
 /**
  * 弹窗输入框的**焦点 / 键盘守卫** —— 打开后的一小段里，东西被外力收走就补回来。
@@ -412,8 +202,7 @@ private fun Modifier.inputFocusBehavior(
  *
  *  事件要发给**这一层真实的那棵视图树**（`LocalView`）—— 页面里是宿主那个 `ComposeView`，
  *  浮层里是浮层自己那一份；只要它是**在窗口里**的那个，事件就能沿焦点走到正在编辑的输入框。
- *  反过来，浮层里有几处把 `LocalView` 顶替成脱离窗口的 `View`（`Haptics.kt` 的触觉作用域），
- *  那里发按键就是空发 —— 判据与踩过的坑见 [moveCaretToEnd] 正文与
+ *  反过来，拿到一个不在窗口里的 `View`，发按键就是空发 —— 判据与踩过的坑见 `moveCaretToEnd` 正文与
  *  `docs/device/coui.md` 四十三。
  *
  *  排一帧再发：焦点刚到时 `CoreTextField` 内部那份状态还没跟上，这一下会被丢掉。
@@ -423,8 +212,8 @@ private fun Modifier.inputFocusBehavior(
  *  后者是**每次点都挪**，所以不能只靠 `caretToEndOnFirstFocus` 那个一次性开关。
  */
 internal fun moveCaretToEnd(view: View) {
-    //  事件只沿**有窗口的那棵视图树**派发：拿到一个不在窗口里的 View（例如浮层里被顶替掉的
-    //  `LocalView`，见 `TickHapticView`）就等于把这两下按键扔了 —— 光标停在开头，且没有任何报错。
+    //  事件只沿**有窗口的那棵视图树**派发：拿到一个不在窗口里的 View 就等于把这两下按键扔了
+    //  —— 光标停在开头，且没有任何报错。
     //  这一条是真机上「挪光标没反应」的成因，所以判据写在这里，不要等下次再从光标位置反推。
     if (!view.isAttachedToWindow) {
         XLog.w("挪光标失败：LocalView 不在窗口里（${view.javaClass.simpleName}）")
@@ -450,9 +239,13 @@ internal fun moveCaretToEnd(view: View) {
  *  肉眼看不出来，但全页口径一致。
  */
 @Composable
-internal fun InputLeadingIcon(icon: ImageVector) {
+internal fun InputLeadingIcon(
+    icon: ImageVector,
+    startPadding: Dp = SearchBarDefaults.LeadingIconStartPadding,
+    endPadding: Dp = SearchBarDefaults.LeadingIconEndPadding,
+) {
     // 颜色**取库自己的那一档**（`SearchBarColors.IconColor`）：页面里其他行首用的
-    //  `onSurfaceContainer` 在输入框这块底色上偏亮（用户口径「太亮」），与旁边的占位文字
+    //  `labelPrimary` 在输入框这块底色上偏亮（用户口径「太亮」），与旁边的占位文字
     //  一比就更突兀。用同一个 `searchBarColors()`，将来库调色我们跟着变。
     val colors = SearchBarDefaults.searchBarColors()
     Icon(
@@ -461,8 +254,8 @@ internal fun InputLeadingIcon(icon: ImageVector) {
         modifier =
             Modifier
                 .padding(
-                    start = SearchBarDefaults.LeadingIconStartPadding,
-                    end = SearchBarDefaults.LeadingIconEndPadding,
+                    start = startPadding,
+                    end = endPadding,
                 ).size(ROW_ICON_SIZE),
         tint = colors.iconColor,
     )
@@ -510,98 +303,100 @@ internal fun hideIme(activity: android.app.Activity) {
 }
 
 /**
- * **单行输入框** —— 全项目包住库 `InputField` 的**唯一一处**。
+ * 名称与命令详情共用的 COUI 卡片输入框（[InputView]）.
  *
- * ## 为什么要包这一层
- *
- *  库那个 `InputField` 是单行的，但它**不管粘进来的换行**：剪贴板里带 `\n` 的一段字原样写进去，
- *  可见那一行止于第一个换行、光标却落在最后一个换行之后 —— 框里看着一个字都没有，值其实还在。
- *  这个坑与「哪个调用点」无关（重命名弹窗、命令名称、变量值、两页搜索框都会中），所以治在
- *  **这一层**：值从这里过一道，谁都不用记得自己折一次。
- *
- * ## 换行怎么折
- *
- *  默认折成**一个空格**（`a\n\nb` → `a b`）：名字 / 变量值 / 搜索词里换行没有语义，粘进来两行
- *  本来就该读成两段字。**不 trim 首尾** —— 那会把正在输入的空格吃掉（与 `singleLine` 同一条账）。
- *
- *  命令正文那一栏例外：它要把换行折成 `; `（多行脚本粘进来 = 依次执行，见 `singleLine`），
- *  折成空格会得到一条语法错误的命令 —— 所以 [sanitize] 留给调用点换。
- *
- * ## 其余几位
- *
- *  `expanded` / `onExpandedChange` / `onSearch` 恒是「不展开、搜索键不做额外动作」：这一层包的
- *  都是**输入栏**，不是「点一下撑开一页结果」的搜索入口（库那套展开态在这里没有去处）。
- *
- * ## 键盘收走就失焦
- *
- *  收起键盘之后框里还留着光标与聚焦描边、看着像「还在编辑」，所以这一层统一挂 [ImeFocusRelease]：
- *  键盘从露着变成没了 ⇒ 清焦点。弹窗里的那一档要等 `ImeGuard` 的守卫窗口过去（见
- *  [AppInputOptions.imeHoldMs]），其余输入栏一收即失焦。
- *
- * @param query 当前值
- * @param onQueryChange 值变了（**已经过 [AppInputOptions.sanitize]**，拿到的串里不会有 `\r` / `\n`）
- * @param label 占位文案
- * @param options 其余可选档（禁用、行首图标、换行怎么折、长度上限）—— 收成一个对象。
+ * 这里的字段会参与页面滚动、卡片展开等布局变化, 使用库的 [InputView] 组件.
  */
 @Composable
-internal fun AppInputField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    label: String,
+internal fun InputCardView(
+    spec: InputSpec,
+    value: String,
+    onValueChange: (String) -> Unit,
+    errorMessage: String,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
-    options: AppInputOptions = AppInputOptions(),
+    sanitize: (String) -> String = ::foldLineBreaks,
 ) {
-    //  配色只有这一份：各处输入框都要在 Monet 下调淡（见 `couiInputColors`），摊成参数只会让
-    //  每处再抄一遍 —— 收在这一层，调用点就不会各写各的。
-    val colors = couiInputColors()
-    //  这一栏此刻有没有焦点 —— 「键盘收走就失焦」的判据（见 [ImeFocusRelease]）
     var focused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    ImeFocusRelease(focused = focused, holdMs = options.imeHoldMs) { focusManager.clearFocus() }
-    InputField(
-        query = query,
-        onQueryChange = { raw ->
-            //  先折换行、再截长度：折完才是「真正会存下去的那一串」，按它数才数得准。
-            val folded = options.sanitize(raw)
-            onQueryChange(if (options.maxLength == null) folded else folded.takeCodePoints(options.maxLength))
+    val interactionSource = remember { MutableInteractionSource() }
+    ImeFocusRelease(focused = focused) { focusManager.clearFocus() }
+    InputView(
+        value = value,
+        onValueChange = { raw ->
+            val folded = sanitize(raw)
+            onValueChange(folded.takeCodePoints(spec.maxLength))
         },
-        // 键盘上的「搜索」键不做额外动作：这一栏不是搜索入口，输入即生效
-        onSearch = { },
-        // 展开态那套是「点搜索框撑开一页结果」用的，这里不展开
-        expanded = false,
-        onExpandedChange = { },
-        enabled = options.enabled,
-        //  焦点状态挂在**外层**：真正拿到焦点的是库内部的输入框节点，外层只会看到
-        //  `isFocused = false` / `hasFocus = true`（判据与 `IconInputView` 那条同源）
         modifier = modifier.onFocusChanged { focused = it.hasFocus },
-        label = label,
-        leadingIcon = options.leadingIcon,
-        colors = colors,
+        label = spec.label,
+        enabled = enabled,
+        showClearButton = true,
+        errorMessage = errorMessage,
+        leadingIcon = {
+            InputLeadingIcon(
+                spec.icon,
+                startPadding = 0.dp,
+                endPadding = BasicComponentDefaults.StartActionSpacing,
+            )
+        },
+        singleLine = true,
+        interactionSource = interactionSource,
     )
 }
 
 /**
- * [AppInputField] 的那几个可选档 —— 默认值就是「能打字的一栏」。
+ * 弹窗里的**普通单行输入框** —— 库的 `TextField`（默认 Line 形态：裸文本 + 下划线）。
  *
- * @param enabled 禁用时整栏收进库的灰档（外层的压暗由调用点自己做）
- * @param leadingIcon 行首图标；`null` = 库默认那颗放大镜
- * @param sanitize 值进来时怎么处理 —— **必须保证返回值里没有 `\r` / `\n`**
- * @param maxLength 最多收多少个字符（按**码点**数，见 [takeCodePoints]）；`null` = 不设上限。
- *  超出的部分在 [AppInputField] 里直接吃掉，于是框里显示的、右下的计数、真正存下去的值
- *  永远是同一份。
- * @param imeHoldMs 「键盘收走就失焦」开头的守卫窗口（毫秒，见 [ImeFocusRelease]）：
- *  弹窗里的输入框传 `ImeGuard` 那一档（开窗那一段由它补键盘，这里先让位），页面里的输入栏传 0。
+ *  不使用填充底色和行首图标：放在弹窗里会像「点开要展开一页结果」的搜索入口，
+ *  表单弹窗要的是 ColorOS 设置对话框里那种普通输入框。
+ *  弹窗已有的内部守卫（打开即聚焦、失焦补焦点、补一次键盘）原样接过来。
+ *
+ * @param value 当前值
+ * @param onValueChange 值变了（已折换行、按 [digitsOnly] 过滤、按 [maxLength] 截断）
+ * @param label 占位文案（为空时显示，输入后消失）
+ * @param focusRequester `null` = 不需要程序化聚焦
+ * @param show 弹窗开着没有（`null` = 不启用弹窗的键盘守卫）
+ * @param caretToEndOnFirstFocus 第一次拿到焦点后把光标挪到末尾
+ * @param maxLength 最多收多少个字符（按码点，见 [takeCodePoints]）；`null` = 不设上限
+ * @param digitsOnly 只收半角数字
  */
-internal class AppInputOptions(
-    val enabled: Boolean = true,
-    val leadingIcon: (@Composable () -> Unit)? = null,
-    val sanitize: (String) -> String = ::foldLineBreaks,
-    val maxLength: Int? = null,
-    val imeHoldMs: Long = 0L,
-)
+@Composable
+internal fun SettingsPage.LineTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    show: Boolean? = null,
+    caretToEndOnFirstFocus: Boolean = false,
+    maxLength: Int? = null,
+    digitsOnly: Boolean = false,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    ImeFocusRelease(
+        focused = focused,
+        holdMs = if (show != null) IME_GUARD_WINDOW_MS else 0L,
+    ) { focusManager.clearFocus() }
+    TextField(
+        value = value,
+        onValueChange = { raw ->
+            val folded = foldLineBreaks(raw)
+            val filtered = if (digitsOnly) folded.filter { it in '0'..'9' } else folded
+            onValueChange(if (maxLength == null) filtered else filtered.takeCodePoints(maxLength))
+        },
+        modifier =
+            modifier
+                .inputFocusBehavior(focusRequester, caretToEndOnFirstFocus) { focused = it },
+        label = label,
+        showClearButton = true,
+        singleLine = true,
+    )
+    ImeGuard(show, focusRequester, focused)
+}
 
 /**
- * 把换行折成**一个空格** —— [AppInputField] 的默认那道。
+ * 把换行折成**一个空格** —— 输入框默认折法。
  *
  *  连续几个换行（含 CRLF、单独 CR）一起折成一个空格：`a\n\nb` 折成 `a b` 而不是 `a  b`，
  *  名字里多出一个看不见的空格比少一个更难查。

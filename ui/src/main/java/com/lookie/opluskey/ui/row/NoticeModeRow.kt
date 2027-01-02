@@ -1,19 +1,20 @@
 package com.lookie.opluskey.ui.row
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.kit.MenuEntry
-import com.lookie.opluskey.ui.kit.MenuState
-import com.lookie.opluskey.ui.kit.PageMenu
-import com.lookie.opluskey.ui.kit.rememberMenuState
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import io.github.suqi8.coui.kmp.basic.PreciseClickState
-import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import com.lookie.opluskey.ui.style.dropdownRowIcon
+import com.lookie.opluskey.ui.style.rowStartIcon
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
 
 // 「执行时提示」的四档 —— 菜单那一行、菜单里每一行、以及写回配置的三颗布尔，三处共用这一份。
 //
@@ -44,84 +45,62 @@ internal fun noticeModeIcon(mode: NoticeMode): ImageVector =
 internal fun noticeModeLabel(mode: NoticeMode): String =
     I18n.get(
         when (mode) {
-            NoticeMode.NONE -> Strings.HOME_TOAST_MODE_NONE
-            NoticeMode.NOTIFY -> Strings.HOME_TOAST_MODE_NOTIFY
-            NoticeMode.TOAST -> Strings.HOME_TOAST_MODE_TOAST
-            NoticeMode.FLUID -> Strings.HOME_TOAST_MODE_FLUID
+            NoticeMode.NONE -> "home_toast_mode_none"
+            NoticeMode.NOTIFY -> "home_toast_mode_notify"
+            NoticeMode.TOAST -> "home_toast_mode_toast"
+            NoticeMode.FLUID -> "home_toast_mode_fluid"
         },
     )
 
 /**
- * 「执行时提示」那一行 —— 行尾那颗 [PageIcons.Selector] 读作「点了要选点什么」
- * （口径表见 `CardRow` 的 `RowEndIcon` 注释：弹一层菜单的行一律用它，不画箭头）。
+ * 「执行时提示」那一行 —— 受控下拉行：行首图标 + 标题，行尾写当前那一档。
  *
- *  **必须把锚点挂在这一行上**（[Modifier.preciseClickAnchor]）：浮层菜单弹在按下那一点，
- *  不记锚点时菜单只能退到默认位置 —— 与「关于」页那几行（语言 / 配色 / 导出）同一个做法。
+ *  四档是**互斥的一项属性**（不提示 / 通知 / Toast / 流体云），用一个下拉选。
+ *  流体云那一项在「使用 ColorOS 接口」关着时灰着并说明原因。
  *
- * @param mode 当前那一档（写在行尾）；选择器固定跟在它后面
- * @param anchor 这一行的触点锚点，即菜单那一份 `MenuState.anchor`
- * @param disabledHint 这一行灰着的说法（独立设置那份与整页不同，所以由调用方递进来）
+ *  调用方把它放进 `CardListGroup` 的一个 `item { }` 里。
+ *
+ * @param mode 当前那一档
+ * @param colorOsApi 「使用 ColorOS 接口」此刻开着没有 —— 决定「流体云」那一项能不能点
+ * @param onPick 选了某一档
  */
 @Composable
 internal fun SettingsPage.noticeModeRow(
     mode: NoticeMode,
     enabled: Boolean,
-    anchor: PreciseClickState,
-    disabledHint: String? = null,
-    onClick: () -> Unit,
-): CardRow =
-    CardRow.Item(
-        title = I18n.get(Strings.HOME_TOAST_TITLE),
-        icon = PageIcons.CommandToast,
-        enabled = enabled,
-        disabledHint = disabledHint,
-        //  禁用时行尾那一整组（当前档 + 选择器）一并压暗 —— 由 [RowEndSummary] / `RowEndIcon`
-        //  读 `LocalRowEnabled` 自己取色，调用点不判颜色。
-        trailing = { RowEndSummary(noticeModeLabel(mode)) },
-        modifier = Modifier.preciseClickAnchor(anchor),
-        onClick = onClick,
-    )
-
-/**
- * 四档菜单。
- *
- *  流体云那一行在「使用 ColorOS 接口」关着时灰着并说明原因 —— 与原来那颗开关同一条：
- *  它届时会回落 Toast（`NoticeMode.effective`），摆一颗能点的行等于让人去调一个不生效的东西。
- *
- * @param current 现在选中的那一档（打勾）
- * @param colorOsApi 这一档生效的「使用 ColorOS 接口」
- */
-@Composable
-internal fun SettingsPage.noticeModeMenu(
-    state: MenuState,
-    current: NoticeMode,
-    enabled: Boolean,
     colorOsApi: Boolean,
     onPick: (NoticeMode) -> Unit,
 ) {
-    PageMenu(state) {
-        NoticeMode.entries.map { mode ->
-            MenuEntry.Row(
-                title = noticeModeLabel(mode),
-                icon = noticeModeIcon(mode),
-                selected = mode == current,
-                enabled = enabled && (mode != NoticeMode.FLUID || colorOsApi),
-                disabledHint =
-                    if (mode == NoticeMode.FLUID && !colorOsApi) {
-                        I18n.get(Strings.HOME_TOAST_FLUID_NEEDS_COLOROS)
-                    } else {
-                        null
-                    },
-                onPick = {
-                    //  先收菜单再写：写盘会触发整页重组，留着菜单会闪一帧「还开着」
-                    state.dismiss()
-                    onPick(mode)
-                },
-            )
-        }
-    }
+    var expanded by remember { mutableStateOf(false) }
+    val anchor = rememberPreciseClickState()
+    PageDropdownRow(
+        entries =
+            listOf(
+                DropdownEntry(
+                    items =
+                        NoticeMode.entries.map { item ->
+                            DropdownItem(
+                                text = noticeModeLabel(item),
+                                selected = item == mode,
+                                icon = dropdownRowIcon(noticeModeIcon(item)),
+                                enabled = enabled && (item != NoticeMode.FLUID || colorOsApi),
+                                summary =
+                                    if (item == NoticeMode.FLUID && !colorOsApi) {
+                                        I18n.get("home_toast_fluid_needs_coloros")
+                                    } else {
+                                        null
+                                    },
+                                onClick = { onPick(item) },
+                            )
+                        },
+                ),
+            ),
+        title = I18n.get("home_toast_title"),
+        value = noticeModeLabel(mode),
+        startAction = rowStartIcon(PageIcons.CommandToast),
+        preciseClickState = anchor,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        enabled = enabled,
+    )
 }
-
-/** 菜单那一行的开合状态 —— 两个调用点（常规页 / 独立设置卡）各持一份。 */
-@Composable
-internal fun rememberNoticeModeMenu(): MenuState = rememberMenuState()

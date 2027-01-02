@@ -3,8 +3,11 @@ package com.lookie.opluskey.ui.model.icon
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -84,6 +87,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.NavigationCog
 import io.github.lyxnx.compose.ui.tablericons.outline.Nfc
 import io.github.lyxnx.compose.ui.tablericons.outline.Notification
 import io.github.lyxnx.compose.ui.tablericons.outline.PencilAi
+import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Plane
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPause
 import io.github.lyxnx.compose.ui.tablericons.outline.PlayerPlay
@@ -101,11 +105,11 @@ import io.github.lyxnx.compose.ui.tablericons.outline.SunLow
 import io.github.lyxnx.compose.ui.tablericons.outline.Switch3
 import io.github.lyxnx.compose.ui.tablericons.outline.TextScanAi
 import io.github.lyxnx.compose.ui.tablericons.outline.ThinkingLow
-import io.github.lyxnx.compose.ui.tablericons.outline.Variable
 import io.github.lyxnx.compose.ui.tablericons.outline.Video
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
 import io.github.lyxnx.compose.ui.tablericons.outline.WindowMinimize
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -290,7 +294,7 @@ internal fun actionIcon(token: String): ImageVector =
                 // 快捷方式 id（`shortcut:<id>`）—— 与上面那族同义，但写的是 id 不是包名，
                 //  给它一颗自己的字形，别落 `Dots`（清单里这两档都教用户手写，图标必须是可辨的）。
                 //  取「支持的命令格式」那一行同一颗（`FormatShortcut`）：同一条写法在网格与图例里
-                //  不该长两张脸；也**不要**用 `PageIcons.Link` —— 那颗在本项目里是「跳外部链接」。
+                //  不该长两张脸。
                 token.startsWith(Action.SHORTCUT_PREFIX) -> {
                     PageIcons.FormatShortcut
                 }
@@ -310,11 +314,6 @@ internal fun actionIcon(token: String): ImageVector =
                 // （`zoom:mini` / `zoom:mini:collapse`，见上面）是**三支不同字形**，别顺手并回来。
                 token.startsWith(Action.WINDOW_PREFIX) -> {
                     TablerIcons.Outline.WindowMinimize
-                }
-
-                // 自定义变量（`setvar:计数+=1`）—— 变量自己的字形，与变量页那一列同一颗
-                token.startsWith(Action.SETVAR_PREFIX) -> {
-                    TablerIcons.Outline.Variable
                 }
 
                 // 结束应用（`proc:stop:包名` / `proc:stop:foreground`）—— 方块（「停掉」）；
@@ -551,9 +550,6 @@ private fun glyphIcon(glyph: ActionCatalog.Glyph): ImageVector =
         //  分得开：这一格是**一类东西**（四件小布能力），不是「灵感语音」那个取值本身。
         ActionCatalog.Glyph.XiaobuAi -> TablerIcons.Outline.SparkleHighlight
 
-        // 「自定义变量」入口格：`variable`（那个 `x` 里带 y 的符号本身）—— 这一格进的是变量清单
-        ActionCatalog.Glyph.Variables -> TablerIcons.Outline.Variable
-
         // 「锁屏快捷」入口格：**手机 + 闪电**（`device-mobile-bolt`）—— 「在锁屏上按一下就开」这件事
         //  本身（相机 / 计算器在菜单里）。手机外框把它按在「锁屏」这个场景上，闪电说的是「一下就开」。
         //  不用锁：锁是「锁屏」这个**状态**的读法，而这一格的动作是「打开」，摆一把锁会被读成
@@ -577,6 +573,8 @@ private fun glyphIcon(glyph: ActionCatalog.Glyph): ImageVector =
         // 「应用控制」菜单里「结束前台应用」那一行：`apps-off` —— 与上一行「结束应用」的
         //  `category-minus` 分开（用户口径「结束前台用 apps-off，结束应用不要改」）。
         ActionCatalog.Glyph.StopForegroundApp -> TablerIcons.Outline.AppsOff
+
+        ActionCatalog.Glyph.CloseMiniWindows -> TablerIcons.Outline.PictureInPictureOff
 
         // 「灵感语音」那一行（点开再选开始 / 结束）：与开始那一档同一颗侧脸，
         //  这一行代表的是**这一族**，具体哪一档在选择器里说。
@@ -909,19 +907,29 @@ internal fun SettingsPage.PrewarmActionIcons(draft: Command? = null) {
     val draftCmd = draft?.takeIf { it.hasContent && it.name.isNotBlank() }
     val draftToken = draftCmd?.let { Command.PREFIX + it.name.trim() }
     val draftIdentity = draftCmd?.let { actionIdentityOfDraft(it) }
-    tokens.forEach { token ->
-        key(token) { ActionIconExport(token, commands) }
+    //  冷加载时按帧分批挂：每个 token 都要在组合期建一个 vector painter，一次铺开几十上百张
+    //  会让首帧明显卡一下；分批后每帧只建 4 个，图标仍在进入页面后很短的时间内备齐。
+    val entries =
+        remember(tokens, libraryTokens, extraStepTokens, draftToken, draftCmd) {
+            buildList {
+                tokens.forEach { add(Triple("token:$it", it, null)) }
+                //  命令库里的每一条：`测试命令` 直接跑库里那一条，不必先绑到某个键上。
+                libraryTokens.forEach { add(Triple("library:$it", it, null)) }
+                extraStepTokens.forEach { add(Triple("step:$it", it, null)) }
+                if (draftToken != null) add(Triple("draft:$draftToken", draftToken, draftCmd))
+            }
+        }
+    var visible by remember { mutableIntStateOf(0) }
+    LaunchedEffect(entries) {
+        visible = 0
+        delay(120)
+        while (visible < entries.size) {
+            visible = (visible + 4).coerceAtMost(entries.size)
+            delay(16)
+        }
     }
-    //  命令库里的每一条：`测试命令` 直接跑库里那一条，不必先绑到某个键上 —— 而 `actionTokens()`
-    //  只收「配置里出现过的」，没绑过的命令在测试时就只剩通用图（真机反馈就是这个）。
-    libraryTokens.forEach { token ->
-        key("library:$token") { ActionIconExport(token, commands) }
-    }
-    extraStepTokens.forEach { token ->
-        key("step:$token") { ActionIconExport(token, commands) }
-    }
-    if (draftToken != null) {
-        key("draft:$draftToken") { ActionIconExport(draftToken, commands, draftCmd) }
+    entries.take(visible).forEach { (entryKey, token, cmd) ->
+        key(entryKey) { ActionIconExport(token, commands, cmd) }
     }
     //  已经不在配置里的那几张图顺手清掉：文件名由 token 决定，改过命令内容的旧 token 再也不会
     //  被用到，留着只是让共享目录只增不减。「要留的」与上面画的是同一份名单（含执行身份与草稿），

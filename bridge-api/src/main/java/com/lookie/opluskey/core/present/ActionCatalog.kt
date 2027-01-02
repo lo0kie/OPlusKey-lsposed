@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
@@ -228,9 +227,6 @@ object ActionCatalog {
         /** 「选择应用」那一行（抽屉里那一步）—— 一堆应用的读法。 */
         Apps,
 
-        /** 「自定义变量」入口格（`variable`）：点它当场挑一步变量操作，不是取值。 */
-        Variables,
-
         /** 「锁屏快捷」入口格（`lock`）：相机 / 计算器两档收在这一格后面。 */
         Keyguard,
 
@@ -245,6 +241,9 @@ object ActionCatalog {
 
         /** 「应用控制」菜单里「结束前台应用」那一行 —— 前台窗口 + 关闭标记，与「结束应用」分开。 */
         StopForegroundApp,
+
+        /** 「应用控制」菜单里「关闭小窗」那一行 —— 画中画关闭标记。 */
+        CloseMiniWindows,
     }
 
     /**
@@ -290,12 +289,10 @@ object ActionCatalog {
     /**
      * 一个可选动作的展示信息。
      *
-     * @param name 展示名 —— **内置动作给字典键**（`Strings.*`，界面读 [label] 时过字典）；
+     * @param name 展示名 —— **内置动作给字典键**（`strings.xml` 的 `<string name>`，界面读 [label] 时过字典）；
      *   自定义命令给**用户起的名字**（[commandKind] 非空时原样显示、不过字典）。
      * @param token `Action.parse()` 认得的那种写法
      * @param commandKind 自定义命令的类型；内置动作恒为 `null`。图标据此选字形：网格格子只有一行文字，单条 / 多条只能靠图标区分。
-     * @param commandSteps 自定义命令里「多条命令」的步骤数；单条与内置动作恒为 `0`。
-     *   多条命令的图标按它换 `box-multiple-N`，光靠 [commandKind] 只能分出「是多条」、分不出「有几步」。
      * @param dividerBefore 弹菜单时**这一行前面**用一条**加深带**（`MenuEntry.GroupLine`）而不是
      *   相邻两行那条细线 —— 把一组菜单切成两段。目前两处：媒体控制（「播放 / 暂停 / 播放 / 暂停」
      *   与「上一首 / 下一首」之间）、响铃状态（「循环」与那三档之间）。
@@ -305,15 +302,6 @@ object ActionCatalog {
         val name: String,
         val token: String,
         val commandKind: CommandKind? = null,
-        val commandSteps: Int = 0,
-        /**
-         * 这条自定义命令**是否以 root 执行**（`Command.root`）—— 只有单条命令用得上。
-         *
-         *  界面据此把「su / 非 su」画成两颗字形（见 `ui/model/ActionIcons.commandIcon`），
-         *  所以它必须跟着条目一起走到渲染层：抽屉与网格里那一行也是从命令库来的，
-         *  光有类型与步数分不出这一档。
-         */
-        val commandRoot: Boolean = false,
         val dividerBefore: Boolean = false,
         /**
          * 这一格的图标**从哪儿来** —— 必填，没有「不声明」这一档。
@@ -366,15 +354,6 @@ object ActionCatalog {
     const val SWITCH_TILE = Action.SETTING_PREFIX
 
     /**
-     * 「自定义变量」这一格的取值 —— **永不写进配置**，只是「点它当场挑一步变量操作」的关卡标记
-     * （见 `ui/screen/variables/`）。
-     *
-     *  与别的入口格不同，它那一族取值（`setvar:`）**不在静态菜单里**：变量是运行时收集的，
-     *  所以「点开之后列什么」由界面层现读变量清单，`MODE_MENUS` 里没有它。
-     */
-    const val VARS_TILE = "vars:"
-
-    /**
      * 小布识屏那条 shell 命令 —— 取值照搬 KSU 模块，但模块侧不走 shell，
      * 而是把同一串 intent 直接 `startForegroundService`（见 `host/action/AppLauncher.startSidebar`）。
      */
@@ -391,8 +370,8 @@ object ActionCatalog {
     /** 「屏幕截取」点开的那一层：截取全屏 / 区域截屏。 */
     val SCREENSHOT_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_SCREENSHOT_FULL, token = Action.SCREENSHOT_FULL, glyph = Glyph.ScreenshotFull),
-            Spec(name = Strings.CATALOG_SCREENSHOT_AREA, token = Action.SCREENSHOT_AREA, glyph = Glyph.ScreenshotArea),
+            Spec(name = "catalog_screenshot_full", token = Action.SCREENSHOT_FULL, glyph = Glyph.ScreenshotFull),
+            Spec(name = "catalog_screenshot_area", token = Action.SCREENSHOT_AREA, glyph = Glyph.ScreenshotArea),
         )
 
     /** 电源菜单 —— KSU 没有这项；执行侧在 system_server 里反射调 PWM，不走按键长按。 */
@@ -461,9 +440,9 @@ object ActionCatalog {
      */
     val SCREEN_RECORD_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_SCREEN_RECORD_TOGGLE, token = SCREEN_RECORD, glyph = Glyph.ScreenRecord),
-            Spec(name = Strings.CATALOG_SCREEN_RECORD_START, token = SCREEN_RECORD_START, glyph = Glyph.ScreenRecord),
-            Spec(name = Strings.CATALOG_SCREEN_RECORD_STOP, token = SCREEN_RECORD_STOP, glyph = Glyph.ScreenRecord),
+            Spec(name = "catalog_screen_record_toggle", token = SCREEN_RECORD, glyph = Glyph.ScreenRecord),
+            Spec(name = "catalog_screen_record_start", token = SCREEN_RECORD_START, glyph = Glyph.ScreenRecord),
+            Spec(name = "catalog_screen_record_stop", token = SCREEN_RECORD_STOP, glyph = Glyph.ScreenRecord),
         )
 
     /** 屏幕翻译（侧边栏那一项）：起 ColorOS 翻译的前台服务，屏上出翻译胶囊。 */
@@ -494,9 +473,9 @@ object ActionCatalog {
      */
     val SCREEN_TRANSLATE_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_MODE_TURN_ON, token = SCREEN_TRANSLATE, glyph = Glyph.ScreenTranslate),
+            Spec(name = "catalog_mode_turn_on", token = SCREEN_TRANSLATE, glyph = Glyph.ScreenTranslate),
             Spec(
-                name = Strings.CATALOG_MODE_TURN_OFF,
+                name = "catalog_mode_turn_off",
                 token = SCREEN_TRANSLATE_STOP,
                 glyph = Glyph.ScreenTranslateStop,
             ),
@@ -525,9 +504,9 @@ object ActionCatalog {
      */
     val RECORDING_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_RECORDING_TOGGLE, token = RECORDING, glyph = Glyph.Record),
-            Spec(name = Strings.CATALOG_RECORDING_START, token = RECORDING_START, glyph = Glyph.Record),
-            Spec(name = Strings.CATALOG_RECORDING_STOP, token = RECORDING_STOP, glyph = Glyph.Record),
+            Spec(name = "catalog_recording_toggle", token = RECORDING, glyph = Glyph.Record),
+            Spec(name = "catalog_recording_start", token = RECORDING_START, glyph = Glyph.Record),
+            Spec(name = "catalog_recording_stop", token = RECORDING_STOP, glyph = Glyph.Record),
         )
 
     //  「计时」那一族（秒表 / 倒计时）不在这张表里：它自带一份清单与取值形态，单独放在
@@ -556,8 +535,8 @@ object ActionCatalog {
     /** 「锁屏快捷」的二级菜单：相机 / 计算器，顺序即行序。两行都是真取值。 */
     private val KEYGUARD_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_CAMERA, token = CAMERA, glyph = Glyph.Camera),
-            Spec(name = Strings.CATALOG_CALCULATOR, token = CALCULATOR, glyph = Glyph.Calculator),
+            Spec(name = "catalog_camera", token = CAMERA, glyph = Glyph.Camera),
+            Spec(name = "catalog_calculator", token = CALCULATOR, glyph = Glyph.Calculator),
         )
 
     /**
@@ -593,8 +572,8 @@ object ActionCatalog {
      */
     val VOICE_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.COMMON_START, token = VOICE_MEMORY, glyph = Glyph.VoiceMemory),
-            Spec(name = Strings.COMMON_STOP, token = VOICE_MEMORY_STOP, glyph = Glyph.VoiceMemoryStop),
+            Spec(name = "common_start", token = VOICE_MEMORY, glyph = Glyph.VoiceMemory),
+            Spec(name = "common_stop", token = VOICE_MEMORY_STOP, glyph = Glyph.VoiceMemoryStop),
         )
 
     /**
@@ -613,13 +592,13 @@ object ActionCatalog {
     private val AI_MODES: List<Spec> =
         listOf(
             // 取值照搬 KSU 模块，但模块侧不走 shell —— 见 `host/action/AppLauncher.startSidebar`
-            Spec(name = Strings.TOOL_SCREEN_RECOGNITION, token = SIDEBAR, glyph = Glyph.ScreenRecognition),
+            Spec(name = "tool_screen_recognition", token = SIDEBAR, glyph = Glyph.ScreenRecognition),
             // 小布助手（Breeno）：起法不在宿主，见 `RomProfile.NAME_VOICE_ASSIST` 与 `bridge/StatusBarBridge`
-            Spec(name = Strings.CATALOG_VOICE_ASSIST, token = VOICE_ASSIST, glyph = Glyph.VoiceAssist),
-            Spec(name = Strings.CATALOG_FLASH_NOTE, token = FLASH_MEMORY, glyph = Glyph.FlashNote),
+            Spec(name = "catalog_voice_assist", token = VOICE_ASSIST, glyph = Glyph.VoiceAssist),
+            Spec(name = "catalog_flash_note", token = FLASH_MEMORY, glyph = Glyph.FlashNote),
             // 入口行：**永不写进配置**，点它弹 [VOICE_MODES]（见 `ModeMenuPopups` 的 `NestedPickerPopup`）
             Spec(
-                name = Strings.CATALOG_VOICE_MEMORY,
+                name = "catalog_voice_memory",
                 token = VOICE_TILE,
                 glyph = Glyph.VoiceMemory,
             ),
@@ -635,7 +614,7 @@ object ActionCatalog {
      * 还没赋值的引用。
      */
     val MEDIA_TILE_SPEC: Spec =
-        Spec(name = Strings.CATEGORY_MEDIA, token = MEDIA_TILE, glyph = Glyph.MediaTile)
+        Spec(name = "category_media", token = MEDIA_TILE, glyph = Glyph.MediaTile)
 
     /**
      * 「系统开关」那一格 —— 与 [MEDIA_TILE_SPEC] 同类：**入口格**，点它弹 [SWITCH_MODES]。
@@ -644,7 +623,7 @@ object ActionCatalog {
      *  声明在 [GROUPS] 之前：那张表要读它。
      */
     val SWITCH_TILE_SPEC: Spec =
-        Spec(name = Strings.TOOL_SYSTEM_SWITCHES, token = SWITCH_TILE, glyph = Glyph.SystemSwitch)
+        Spec(name = "tool_system_switches", token = SWITCH_TILE, glyph = Glyph.SystemSwitch)
 
     /**
      * 「屏幕亮度」那一格的标记 —— 与 [NAV_TILE] / [KEY_TILE] 同类：**永不写进配置**。
@@ -674,10 +653,10 @@ object ActionCatalog {
      */
     val BRIGHT_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_BRIGHTNESS_ADD, token = BRIGHT_ADD_ROW, glyph = Glyph.BrightnessUp),
-            Spec(name = Strings.CATALOG_BRIGHTNESS_SUB, token = BRIGHT_SUB_ROW, glyph = Glyph.BrightnessDown),
+            Spec(name = "catalog_brightness_add", token = BRIGHT_ADD_ROW, glyph = Glyph.BrightnessUp),
+            Spec(name = "catalog_brightness_sub", token = BRIGHT_SUB_ROW, glyph = Glyph.BrightnessDown),
             // 「设置为」另有字形（太阳带齿轮角标）：与格子共用的话，菜单里两行看着像同一件事
-            Spec(name = Strings.CATALOG_BRIGHTNESS_SET, token = BRIGHT_SET_ROW, glyph = Glyph.BrightnessSet),
+            Spec(name = "catalog_brightness_set", token = BRIGHT_SET_ROW, glyph = Glyph.BrightnessSet),
         )
 
     /**
@@ -698,10 +677,10 @@ object ActionCatalog {
      */
     val VOLUME_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_VOLUME_ADD, token = VOLUME_ADD_ROW, glyph = Glyph.VolumeUp),
-            Spec(name = Strings.CATALOG_VOLUME_SUB, token = VOLUME_SUB_ROW, glyph = Glyph.VolumeDown),
+            Spec(name = "catalog_volume_add", token = VOLUME_ADD_ROW, glyph = Glyph.VolumeUp),
+            Spec(name = "catalog_volume_sub", token = VOLUME_SUB_ROW, glyph = Glyph.VolumeDown),
             // 「设置为」另有字形（滑轨游标）：与格子那颗共用的话，菜单里两行看着像同一件事
-            Spec(name = Strings.CATALOG_VOLUME_SET, token = VOLUME_SET_ROW, glyph = Glyph.VolumeSet),
+            Spec(name = "catalog_volume_set", token = VOLUME_SET_ROW, glyph = Glyph.VolumeSet),
         )
 
     /**
@@ -725,31 +704,19 @@ object ActionCatalog {
      */
     val RINGER_VOLUME_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_VOLUME_ADD, token = RINGER_VOLUME_ADD_ROW, glyph = Glyph.RingerVolumeUp),
-            Spec(name = Strings.CATALOG_VOLUME_SUB, token = RINGER_VOLUME_SUB_ROW, glyph = Glyph.RingerVolumeDown),
-            Spec(name = Strings.CATALOG_VOLUME_SET, token = RINGER_VOLUME_SET_ROW, glyph = Glyph.RingerVolumeSet),
+            Spec(name = "catalog_volume_add", token = RINGER_VOLUME_ADD_ROW, glyph = Glyph.RingerVolumeUp),
+            Spec(name = "catalog_volume_sub", token = RINGER_VOLUME_SUB_ROW, glyph = Glyph.RingerVolumeDown),
+            Spec(name = "catalog_volume_set", token = RINGER_VOLUME_SET_ROW, glyph = Glyph.RingerVolumeSet),
         )
 
     /**
-     * 「自定义变量」的入口露不露出来 —— 现行 `false`（这个功能还没发布，入口先收起来）。
-     *
-     *  **一处开关管三道入口**：按键行为网格里那一格（[VARS_TILE]）、「添加命令」菜单里那一样
-     * （都来自 [GROUPS]）、首页「其他」卡那一条（`HomeCards` 读同一个常量）。
-     *  变量本身（存储、`setvar:`、`${名字}`）一律不动 —— 已经用上变量的命令照常跑。
-     *
-     *  改回 `true` 三处一起回来；那时 `BindingGrids` / `CommandMenus` 里对 [VARS_TILE] 的分支
-     *  也还是齐的，不必重写。
-     */
-    const val SHOW_VARIABLES = false
-
-    /**
-     * 「应用控制」那一格 —— 打开应用、结束应用、结束前台应用**合成一格**，与别的入口格同一个性质：
+     * 「应用控制」那一格 —— 打开应用、结束应用、结束前台应用、关闭小窗**合成一格**，与别的入口格同一个性质：
      * **永不写进配置**，只是关卡标记。
      *
      *  点它先弹一层菜单（[APP_CONTROL_MODES]）：前两档选完进**同一张**挑应用页 ——
      *  打开那一档落成 `app:<包名>`，结束那一档落成 `proc:stop:<包名>`（页面是同一份，
-     *  差别只在写出去的 token，见 `AppPickerState.stopApp`）；第三档不用挑，点它直接落成
-     *  `proc:stop:foreground`。
+     *  差别只在写出去的 token，见 `AppPickerState.stopApp`）；后两档不用挑，分别直接落成
+     *  `proc:stop:foreground` / `zoom:close`。
      *
      *  它不是一点就落盘的动作：打开 / 结束哪个应用都要**当场挑一个**，格子本身代表不了任何一个包名。
      *  两张候选表（[STEP_GROUPS] / [BRANCH_GROUPS]）都原样保留它；点开那一层菜单后，三行各自可以
@@ -774,19 +741,27 @@ object ActionCatalog {
      */
     const val APP_CONTROL_STOP_FOREGROUND = Action.PROCESS_FOREGROUND
 
-    /** 「应用控制」点开的那一层：打开应用 / 结束应用 / 结束前台应用（最后一行是真正的取值）。 */
+    /** 「应用控制」菜单里「关闭小窗」那一行 —— 关闭当前全部小窗。 */
+    const val APP_CONTROL_CLOSE_MINI = Action.ZOOM_CLOSE_MINI
+
+    /** 「应用控制」点开的那一层：打开应用 / 结束应用 / 结束前台应用 / 关闭小窗。 */
     val APP_CONTROL_MODES: List<Spec> =
         listOf(
             // 打开：与「添加命令」里那一行同名同义，落成 `app:<包名>`
-            Spec(name = Strings.TOOL_OPEN_APP, token = APP_CONTROL_OPEN, glyph = Glyph.AppOpen),
-            Spec(name = Strings.TOOL_STOP_APP, token = APP_CONTROL_STOP, glyph = Glyph.StopApp),
+            Spec(name = "tool_open_app", token = APP_CONTROL_OPEN, glyph = Glyph.AppOpen),
+            Spec(name = "tool_stop_app", token = APP_CONTROL_STOP, glyph = Glyph.StopApp),
             //  第三行用**自己的一颗字形**（前台窗口 + 关闭标记）：随机染色按图标身份取色，
             //  与上一行共用 `StopApp` 会让两行永远同色；同一个动作身份不该靠行标题里
             //  「前台」两个字才分得开。
             Spec(
-                name = Strings.TOOL_STOP_FOREGROUND_APP,
+                name = "tool_stop_foreground_app",
                 token = APP_CONTROL_STOP_FOREGROUND,
                 glyph = Glyph.StopForegroundApp,
+            ),
+            Spec(
+                name = "tool_close_mini_windows",
+                token = APP_CONTROL_CLOSE_MINI,
+                glyph = Glyph.CloseMiniWindows,
             ),
         )
 
@@ -800,66 +775,66 @@ object ActionCatalog {
         listOf(
             // 无操作在最前：它是「解除绑定」的语义，得一眼能找到。
             // 组名不叫「系统按键」：这一组里通知与控制中心 / 媒体控制 / 响铃状态 / 电源菜单都不是「按键」。
-            Strings.CATALOG_SYSTEM_ACTIONS to
+            "catalog_system_actions" to
                 listOf(
-                    Spec(name = Strings.ACTION_NONE, token = NONE_TOKEN, glyph = Glyph.NoOp),
+                    Spec(name = "action_none", token = NONE_TOKEN, glyph = Glyph.NoOp),
                     // 「主屏幕 / 返回 / 最近任务」三档收进这一格：点它弹 [NAV_MODES] 菜单。
                     // 与 [MEDIA_TILE] / [RINGER_TILE] 不同，这三档**各不相同**，格子本身代表不了任何一个取值
                     // ⇒ 与别的入口格同类，是个**标记**：永不写进配置，也不能作为多条命令的一步。
-                    Spec(name = Strings.CATEGORY_SYSTEM_NAV, token = NAV_TILE, glyph = Glyph.NavigationCog),
+                    Spec(name = "category_system_nav", token = NAV_TILE, glyph = Glyph.NavigationCog),
                     // 「通知与控制中心」那一格：点它弹 [PANEL_MODES] 菜单（原来是「通知栏」一条，
                     // 「通知栏」一档拆成两条）。两条各是一个真取值，格子代表不了其中任何一条
                     // ⇒ 与 [NAV_TILE] / [MINI_TILE] 同类，是个**标记**格，永不写进配置。
-                    Spec(name = Strings.CATEGORY_PANEL, token = PANEL_TILE, glyph = Glyph.Panels),
+                    Spec(name = "category_panel", token = PANEL_TILE, glyph = Glyph.Panels),
                     // 这一格与「响铃状态」同属**入口格**（点它弹 [MEDIA_MODES] 菜单，不直接写配置）；
                     // 菜单首行才是真取值，能作为多条命令的一步。
                     // 「播放 / 暂停」收进这里 —— 同一个取值不给两个入口。
                     MEDIA_TILE_SPEC,
-                    Spec(name = Strings.CATEGORY_RINGER, token = RINGER_TILE, glyph = Glyph.RingerTile),
+                    Spec(name = "category_ringer", token = RINGER_TILE, glyph = Glyph.RingerTile),
                     // 「音量加 / 音量减 / 电源键」三档收进这一格（点它弹 [KEY_MODES] 菜单），同样是标记。
-                    Spec(name = Strings.CATALOG_SYSTEM_KEYS, token = KEY_TILE, glyph = Glyph.Click),
+                    Spec(name = "catalog_system_keys", token = KEY_TILE, glyph = Glyph.Click),
                     // 系统开关入口：点它弹 [SWITCH_MODES] 菜单（WIFI / 蓝牙 / 手电筒 …），
                     // 选完绑成 `setting:<id>` 或那条动作本身的 token（见 [SystemSwitches]）。
                     //  它属于「系统操作」这一组：动的是系统状态，不是某一颗按键。
                     SWITCH_TILE_SPEC,
                     // 屏幕亮度：点它弹 [BRIGHT_MODES]（增加 / 减少 / 设置为），每一档再问一个百分比。
                     //   与「系统开关」同一个理由归在这一组 —— 动的是系统状态，不是某一颗按键。
-                    Spec(name = Strings.CATALOG_BRIGHTNESS, token = BRIGHT_TILE, glyph = Glyph.Brightness),
+                    Spec(name = "catalog_brightness", token = BRIGHT_TILE, glyph = Glyph.Brightness),
                     // 音量：与屏幕亮度同一个形状 —— 点它弹 [VOLUME_MODES]（增加 / 减少 / 设置为），
                     //   每一档再问一个百分比，落盘成 `volume:+10` 这种带数值的写法。
-                    Spec(name = Strings.CATALOG_VOLUME, token = VOLUME_TILE, glyph = Glyph.Volume),
+                    Spec(name = "catalog_volume", token = VOLUME_TILE, glyph = Glyph.Volume),
                     // 铃声音量：与音量并列的第二条命令（写 STREAM_RING）
                     Spec(
-                        name = Strings.CATALOG_RINGER_VOLUME,
+                        name = "catalog_ringer_volume",
                         token = RINGER_VOLUME_TILE,
                         glyph = Glyph.RingerVolume,
                     ),
                     // KSU 没有这项；执行侧在 system_server 里反射调 PWM，不走按键长按
-                    Spec(name = Strings.PANEL_POWER_MENU, token = POWER_MENU, glyph = Glyph.PowerMenu),
+                    Spec(name = "panel_power_menu", token = POWER_MENU, glyph = Glyph.PowerMenu),
                 ),
             // 后三项是系统侧键场景表里的档位：起的是各功能自己的 KeyMagic / 闪记服务
-            Strings.CATALOG_QUICK_TOOLS to
+            "catalog_quick_tools" to
                 listOfNotNull(
                     // 屏幕截取：菜单标记格，点它弹「截取全屏 / 区域截屏」
-                    Spec(name = Strings.CATALOG_SCREEN_CAPTURE, token = SCREENSHOT_TILE, glyph = Glyph.ScreenCapture),
+                    Spec(name = "catalog_screen_capture", token = SCREENSHOT_TILE, glyph = Glyph.ScreenCapture),
                     // 计时器：**格子本身就是那个动作**（点它直接挑时长，落成 `timer:<秒>`）——
                     //  与录屏 / 录音同一个形态，中间不再夹一层只写着同一句的小标题。
                     //  标记 token 永不写进配置。
                     ClockCatalog.TILE_SPEC,
                     // 锁屏快捷：相机 / 计算器收在这一格后面（点它弹 [KEYGUARD_MODES]）。两档各是一个
                     //  真取值，格子代表不了其中任何一个 ⇒ 与 [AI_TILE] 同类，是**标记格**，永不写进配置。
-                    Spec(name = Strings.CATALOG_KEYGUARD, token = KEYGUARD_TILE, glyph = Glyph.Keyguard),
+                    Spec(name = "catalog_keyguard", token = KEYGUARD_TILE, glyph = Glyph.Keyguard),
                     // 小布 AI 入口格：识屏 / 语音 / 闪记 / 灵感语音四件都收在这一格后面
                     //  （点它弹 [AI_MODES]）。四件各是一个真取值，格子代表不了其中任何一个
                     //  ⇒ 与 [NAV_TILE] / [MINI_TILE] 同类，是**标记格**，永不写进配置。
-                    Spec(name = Strings.TOOL_XIAOBU_AI, token = AI_TILE, glyph = Glyph.XiaobuAi),
+                    Spec(name = "tool_xiaobu_ai", token = AI_TILE, glyph = Glyph.XiaobuAi),
                     // 录音：起录音机自己的透明界面（落点见 RomProfile）。
                     //  入口行：**永不写进配置**，点它弹 [RECORDING_MODES]（开始 / 结束 / 切换）
-                    Spec(name = Strings.CATALOG_RECORDING, token = RECORD_TILE, glyph = Glyph.Record),
+                    Spec(name = "catalog_recording", token = RECORD_TILE, glyph = Glyph.Record),
                     // 录屏：起 ColorOS 录屏应用自己的 JumpActivity，一起就进录制（落点见 RomProfile）
                     // 入口行：**永不写进配置**，点它弹 [SCREEN_RECORD_MODES]（开始 / 结束 / 切换）
                     Spec(
-                        name = Strings.CATALOG_SCREEN_RECORD,
+                        name = "catalog_screen_record",
                         token = SCREEN_RECORD_TILE,
                         glyph = Glyph.ScreenRecord,
                     ),
@@ -867,25 +842,16 @@ object ActionCatalog {
                     //  「格子即动作」：打开 / 关闭是它的两个状态，点它直接弹单选弹窗
                     //  （见 [STATE_ONLY_TILES]），文案念 `屏幕翻译 - 打开`。
                     Spec(
-                        name = Strings.CATALOG_SCREEN_TRANSLATE,
+                        name = "catalog_screen_translate",
                         token = SCREEN_TRANSLATE_TILE,
                         glyph = Glyph.ScreenTranslate,
                     ),
                     // 与 `window:` 同一族小窗接口，只是目标不同：那条按包名解析入口，这条取当前前台活动。
                     // 两档尺寸（展开 / 收起）各不相同，格子代表不了其中任何一个 ⇒ 按 [MINI_TILE] 当入口格、弹菜单
-                    Spec(name = Strings.TOOL_MINI_WINDOW, token = MINI_TILE, glyph = Glyph.MiniWindow),
+                    Spec(name = "tool_mini_window", token = MINI_TILE, glyph = Glyph.MiniWindow),
                     // 应用控制：**一格两个状态** —— 点它先弹一层菜单（打开应用 / 结束应用），
                     //  再进同一张挑应用页。格子代表不了任何一个应用 ⇒ 标记 token 永不写进配置。
-                    Spec(name = Strings.TOOL_APP_CONTROL, token = APP_CONTROL_TILE, glyph = Glyph.AppControl),
-                    // 同为入口不是取值：点它当场挑一颗变量、再挑对它做什么（见 `ui/screen/variables/`）。
-                    //  与别的入口格一样按 token 认领 —— `vars:` 不是任何动作的写法。
-                    //  **不发布**：这一格随 [SHOW_VARIABLES] 收起来（网格与「添加命令」菜单同源，
-                    //  一处关掉两边都没有）。
-                    if (SHOW_VARIABLES) {
-                        Spec(name = Strings.TOOL_VARIABLES, token = VARS_TILE, glyph = Glyph.Variables)
-                    } else {
-                        null
-                    },
+                    Spec(name = "tool_app_control", token = APP_CONTROL_TILE, glyph = Glyph.AppControl),
                 ),
         )
 
@@ -903,7 +869,7 @@ object ActionCatalog {
 
     /** 取值就是 [RINGER_TILE] —— 「点一下格子」与「点开菜单再选循环」写进的是同一个值。 */
     val RINGER_CYCLE: Spec =
-        Spec(name = Strings.CATALOG_MODE_CYCLE, token = RINGER_TILE, glyph = Glyph.Repeat)
+        Spec(name = "catalog_mode_cycle", token = RINGER_TILE, glyph = Glyph.Repeat)
 
     /**
      * 响铃状态菜单的四行，顺序即行序。第一项是 [RINGER_CYCLE]（KSU 那套三档循环），
@@ -917,18 +883,18 @@ object ActionCatalog {
             RINGER_CYCLE,
             // 加深带：上一条是 KSU 那套「按一下循环三档」，下面三条是直接指定某一档 —— 两件事，分两段
             Spec(
-                name = Strings.CATALOG_MODE_RING,
+                name = "catalog_mode_ring",
                 token = Action.RINGER_PREFIX + Action.Ringer.NORMAL,
                 dividerBefore = true,
                 glyph = Glyph.RingerNormal,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_VIBRATE,
+                name = "catalog_mode_vibrate",
                 token = Action.RINGER_PREFIX + Action.Ringer.VIBRATE,
                 glyph = Glyph.RingerVibrate,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_SILENT,
+                name = "catalog_mode_silent",
                 token = Action.RINGER_PREFIX + Action.Ringer.SILENT,
                 glyph = Glyph.RingerSilent,
             ),
@@ -951,26 +917,26 @@ object ActionCatalog {
      */
     val MEDIA_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.MEDIA_PLAY_PAUSE, token = MEDIA_TILE, glyph = Glyph.MediaSwitch),
+            Spec(name = "media_play_pause", token = MEDIA_TILE, glyph = Glyph.MediaSwitch),
             Spec(
-                name = Strings.CATALOG_MODE_PLAY,
+                name = "catalog_mode_play",
                 token = Action.keyToken(KeyId.KEYCODE_MEDIA_PLAY),
                 glyph = Glyph.MediaPlay,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_PAUSE,
+                name = "catalog_mode_pause",
                 token = Action.keyToken(KeyId.KEYCODE_MEDIA_PAUSE),
                 glyph = Glyph.MediaPause,
             ),
             // 加深带：上三档是「这一格自己」（按当前状态播 / 停），下两档是切歌 —— 两件事，分两段
             Spec(
-                name = Strings.MEDIA_PREV,
+                name = "media_prev",
                 token = Action.keyToken(KeyId.KEYCODE_MEDIA_PREVIOUS),
                 dividerBefore = true,
                 glyph = Glyph.MediaPrev,
             ),
             Spec(
-                name = Strings.MEDIA_NEXT,
+                name = "media_next",
                 token = Action.keyToken(KeyId.KEYCODE_MEDIA_NEXT),
                 glyph = Glyph.MediaNext,
             ),
@@ -1032,8 +998,8 @@ object ActionCatalog {
      */
     val MINI_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_MODE_EXPAND, token = MINI_WINDOW, glyph = Glyph.MiniExpand),
-            Spec(name = Strings.CATALOG_MODE_COLLAPSE, token = MINI_COLLAPSE, glyph = Glyph.MiniCollapse),
+            Spec(name = "catalog_mode_expand", token = MINI_WINDOW, glyph = Glyph.MiniExpand),
+            Spec(name = "catalog_mode_collapse", token = MINI_COLLAPSE, glyph = Glyph.MiniCollapse),
         )
 
     /**
@@ -1050,12 +1016,12 @@ object ActionCatalog {
     /** 「系统导航」菜单的三行，顺序即行序。 */
     val NAV_MODES: List<Spec> =
         listOf(
-            Spec(name = Strings.CATALOG_MODE_HOME, token = Action.keyToken(KeyId.KEYCODE_HOME), glyph = Glyph.Home),
-            Spec(name = Strings.CATALOG_MODE_BACK, token = Action.keyToken(KeyId.KEYCODE_BACK), glyph = Glyph.Back),
+            Spec(name = "catalog_mode_home", token = Action.keyToken(KeyId.KEYCODE_HOME), glyph = Glyph.Home),
+            Spec(name = "catalog_mode_back", token = Action.keyToken(KeyId.KEYCODE_BACK), glyph = Glyph.Back),
             // 执行时不是注入按键：注入 KEYCODE_APP_SWITCH 在这台 ROM 上进不了 PM 的处理分支，
             // 执行侧换成原生调用（见 `host/action/ActionRunner.runKeyEvent`）。
             Spec(
-                name = Strings.NAV_RECENTS,
+                name = "nav_recents",
                 token = Action.keyToken(KeyId.KEYCODE_APP_SWITCH),
                 glyph = Glyph.Recents,
             ),
@@ -1072,12 +1038,12 @@ object ActionCatalog {
     val PANEL_MODES: List<Spec> =
         listOf(
             Spec(
-                name = Strings.CATALOG_MODE_NOTIFICATIONS,
+                name = "catalog_mode_notifications",
                 token = Action.keyToken(KeyId.KEYCODE_NOTIFICATION),
                 glyph = Glyph.Notification,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_CONTROL_CENTER,
+                name = "catalog_mode_control_center",
                 token = PANEL_CONTROL,
                 glyph = Glyph.ControlCenter,
             ),
@@ -1092,17 +1058,17 @@ object ActionCatalog {
     val KEY_MODES: List<Spec> =
         listOf(
             Spec(
-                name = Strings.MEDIA_VOL_UP,
+                name = "media_vol_up",
                 token = Action.keyToken(KeyId.KEYCODE_VOLUME_UP),
                 glyph = Glyph.VolumeKeyUp,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_VOL_DOWN,
+                name = "catalog_mode_vol_down",
                 token = Action.keyToken(KeyId.KEYCODE_VOLUME_DOWN),
                 glyph = Glyph.VolumeKeyDown,
             ),
             Spec(
-                name = Strings.CATALOG_MODE_POWER,
+                name = "catalog_mode_power",
                 token = Action.keyToken(KeyId.KEYCODE_POWER),
                 glyph = Glyph.PowerKey,
             ),
@@ -1173,17 +1139,13 @@ object ActionCatalog {
      *
      * 取值 `cmd:<名字>` 与 `core/model/Action.kt` 的 [Action.Custom] 同构，选出 / 回写配置走现成那
      * 条路，执行由 `host/action/CustomCommandRunner.run` 展开；命令内容会被省略号截掉，只有名字认得出来。
-     * 带上 [Spec.commandKind]，单条与多条在网格里才分得出；多条还要带 [Command.steps] 的条数，
-     * 那一格的图标才是「有几步」。
+     * 带上 [Spec.commandKind]，单条与多条在网格里才分得出；字形本身由 [GlyphSource.ByCommand] 给。
      */
     fun commandSpec(command: Command): Spec =
         Spec(
             name = command.name,
             token = command.token,
             commandKind = command.kind,
-            commandSteps = command.steps.size,
-            //  单条命令的两档字形靠它分（su / 非 su），抽屉与网格摆的就是这张候选表
-            commandRoot = command.root,
             //  字形由命令自己决定：单条 / 多条、几步、以 root 还是经 Shizuku（都是 `commandIcon` 的入参）
             glyph = GlyphSource.ByCommand(command.kind, command.steps.size, command.root, command.single, command.viaShizuku),
         )
@@ -1194,11 +1156,6 @@ object ActionCatalog {
      *
      *  抽屉里那一行也叫「应用控制」，点开同样是 打开 / 结束 两档，
      *  结束那一档落成 `proc:stop:包名` —— 不再有「把它换成一条 `app:` 选择应用」的适配。
-     *
-     * 「自定义变量」那一格**留在表里**：它在抽屉里同样是个关卡 —— 点它弹「变量操作」窗挑一步
-     * （见 `ui/screen/variables/VarOpsDialog`），抽屉自己**不**把它落成 token。所以它既不能剔掉，
-     * 也不能摆成普通一行（`vars:` 落成一步只会写出一个 `Action.parse` 认不出的废串）——
-     * 落地那一支在 `StepPickerSheet` 的 `land()` 里单独接走。
      *
      * 注意：入口格在这里保持收拢：点开二级菜单，二级与网格格子弹的是同一张 [MODE_MENUS]。
      * 把档位平铺成独立行会让同一个清单长出两副面孔，**别这么做**。
@@ -1212,7 +1169,7 @@ object ActionCatalog {
 
     //  「跟随默认」那一格 —— `BRANCH_GROUPS` 比 `GROUPS` 只多这一个。收成一份常量是为了让
     //  `specOf` 也查得到它：查不到时 `label` 退回原始 token（回执成了「已绑定 [follow]」）。
-    private val FOLLOW_SPEC = Spec(name = Strings.COMMAND_BRANCH_ACTION_FOLLOW, token = FOLLOW_TOKEN, glyph = Glyph.Follow)
+    private val FOLLOW_SPEC = Spec(name = "command_branch_action_follow", token = FOLLOW_TOKEN, glyph = Glyph.Follow)
 
     /**
      * 「系统场景」那一档的候选表 —— 与 [STEP_GROUPS] 同一张表，只把**「无操作」加回来**。
@@ -1250,15 +1207,14 @@ object ActionCatalog {
     ): Boolean =
         // 写成表达式而不是「一串 `if (...) return`」：后者五个出口，detekt 的 ReturnCount
         //  按 4 计（这条是入口格的判据，本来也没有「中途返回」要表达）。
-        if (spec.token == VARS_TILE) {
-            // 「自定义变量」那一格代表**一整族**取值（`setvar:` 有无数种写法，清单里列不出来）：
-            //  绑了任意一步变量操作就算这一格选中 —— 与入口格同一套判据，只是那一族由运行时收集。
-            action is Action.VarSet
-        } else if (spec.token == APP_CONTROL_TILE) {
-            // 「应用控制」代表**三族**：打开（`app:` / `window:` / 快捷方式）、结束（`proc:stop:包名`）
-            //  与结束前台（`proc:stop:foreground`）。任意一条都算这一格选中 ——
+        if (spec.token == APP_CONTROL_TILE) {
+            // 「应用控制」代表**四族**：打开（`app:` / `window:` / 快捷方式）、结束（`proc:stop:包名`）、
+            //  结束前台（`proc:stop:foreground`）与关闭小窗（`zoom:close`）。任意一条都算这一格选中 ——
             //  点开之后那一层菜单里再各自精确打勾。
-            action.isAppOpen || action is Action.Process || action is Action.ProcessForeground
+            action.isAppOpen ||
+                action is Action.Process ||
+                action is Action.ProcessForeground ||
+                action is Action.CloseMiniWindows
         } else {
             // 入口格代表**一整组取值**：绑其中任意一档就算选中，否则格里一个亮的都没有
             modeMenu(spec.token)?.any { isBound(it, action) } ?: isBound(spec, action)
@@ -1295,7 +1251,7 @@ object ActionCatalog {
         //  新 token 是 `screenshot:full`，老写法不迁移，但界面不能因此显示成「没绑」。
         screenshotRowBound(spec.token, action)?.let { return it }
         //  「应用控制」前两行不是取值（`appctl:open` / `appctl:stop`）—— 比的是**绑的是哪一族**，
-        //  判据见 [appControlRowBound]；第三行 token 就是动作本身，往下面走整串比较。
+        //  判据见 [appControlRowBound]；后两行的 token 就是动作本身，往下面走整串比较。
         appControlRowBound(spec.token, action)?.let { return it }
         val bound = canonicalToken(spec.token)
         //  「系统开关」那一族：`setting:wifi` 与 `setting:wifi:on` / `:off` 是**同一个开关**的三个状态
@@ -1544,9 +1500,9 @@ object ActionCatalog {
         val setting = action as? Action.Setting
         if (setting != null) {
             return when (setting.on) {
-                true -> I18n.get(Strings.CATALOG_MODE_TURN_ON)
-                false -> I18n.get(Strings.CATALOG_MODE_TURN_OFF)
-                null -> I18n.get(Strings.CATALOG_MODE_TOGGLE)
+                true -> I18n.get("catalog_mode_turn_on")
+                false -> I18n.get("catalog_mode_turn_off")
+                null -> I18n.get("catalog_mode_toggle")
             }
         }
         //  **老写法**里只有「切一下」的那两档（`flashlight` / `oplus:no_disturb`）：状态词就是「切换」。
@@ -1554,7 +1510,7 @@ object ActionCatalog {
         //  后半句（提示与格子小字只剩「手电筒」，读不出这一次是切了一下）。
         //  老配置不迁移（执行侧照旧认这两个 token），所以念法也不能比新写法少一段。
         return if (SystemSwitches.idOfLegacy(action.token) != null) {
-            I18n.get(Strings.CATALOG_MODE_TOGGLE)
+            I18n.get("catalog_mode_toggle")
         } else {
             null
         }
@@ -1580,7 +1536,7 @@ object ActionCatalog {
                 is Action.RingerVolume -> action.percent
                 else -> return null
             }
-        return I18n.format(Strings.COMMON_PERCENT_PAREN_FORMAT, percent)
+        return I18n.format("common_percent_paren_format", percent)
     }
 
     /**
@@ -1619,15 +1575,15 @@ object ActionCatalog {
         //  「切换」那一行的 token 也归一：传进来的是状态写法时，它该回到「切换」语义
         val toggle =
             Spec(
-                name = Strings.CATALOG_MODE_TOGGLE,
+                name = "catalog_mode_toggle",
                 token = if (isSetting) Action.Setting(id).token else token,
                 glyph = kind,
             )
         if (!isSetting) return listOf(toggle)
         return listOf(
             toggle,
-            Spec(name = Strings.CATALOG_MODE_TURN_ON, token = Action.Setting(id, on = true).token, glyph = kind),
-            Spec(name = Strings.CATALOG_MODE_TURN_OFF, token = Action.Setting(id, on = false).token, glyph = kind),
+            Spec(name = "catalog_mode_turn_on", token = Action.Setting(id, on = true).token, glyph = kind),
+            Spec(name = "catalog_mode_turn_off", token = Action.Setting(id, on = false).token, glyph = kind),
         )
     }
 
@@ -1789,17 +1745,13 @@ object ActionCatalog {
 
         /** 换**另一张页面**：挑应用（「应用控制」菜单里的打开 / 结束两行；第三行「结束前台应用」不换页）。 */
         PAGE_APP,
-
-        /** 换**另一张页面**：变量操作（「自定义变量」那一格）。 */
-        PAGE_VARS,
     }
 
     /**
      * 这一格 / 这一行的点击行为 —— **唯一判据**，见 [ClickKind]。
      *
      *  顺序即优先级，四条「更具体的先说」：
-     *   · 换页的两族最具体（`appctl:open` / `appctl:stop` 与 `vars:` 各有自己的页面，
-     *     **去向还不一样** —— 合成一个 `PAGE` 的话，界面还得回去判 token 才知道跳哪一页）；
+     *   · 换页的入口最具体（`appctl:open` / `appctl:stop` 各去挑应用）；
      *   · 再是「这一格就是那个动作」的状态弹窗 —— 它**也有** [modeMenu]（三行档位），
      *     所以要排在 [modeMenu] 之前，否则会被当成「还有一层菜单」；
      *   · 百分比 / 开关三态 / 时长都是**菜单行**的后续，判据在各自那张表上；
@@ -1816,7 +1768,6 @@ object ActionCatalog {
      */
     fun clickKind(spec: Spec): ClickKind =
         when {
-            spec.token == VARS_TILE -> ClickKind.PAGE_VARS
             appPickOf(spec) != null -> ClickKind.PAGE_APP
             stateChoices(spec.token) != null -> ClickKind.STATE
             isNumberRow(spec.token) -> ClickKind.NUMBER
@@ -1977,14 +1928,6 @@ object ActionCatalog {
      */
     fun label(action: Action): String? =
         when (action) {
-            //  变量操作不是清单里的条目（变量是运行时收集的，`setvar:` 又有无数种写法），
-            //  「人前叫什么」只能由动作自己按变量名与运算符拼 —— 与执行时提示同一支（`CommandTitle`）。
-            is Action.VarSet -> {
-                commandTitleOf(action).forSentence(action, { "" }, action.token)
-            }
-
-            else -> {
-                modeName(action) ?: specOf(action)?.label
-            }
+            else -> modeName(action) ?: specOf(action)?.label
         }
 }

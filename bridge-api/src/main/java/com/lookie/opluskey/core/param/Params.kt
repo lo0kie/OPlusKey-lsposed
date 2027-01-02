@@ -1,7 +1,5 @@
 package com.lookie.opluskey.core.param
 
-import com.lookie.opluskey.core.model.Action
-
 /**
  * 一个**设置项**的声明 —— 全项目唯一的「加一项设置」入口。
  *
@@ -57,16 +55,6 @@ class IntParam(
     override fun encode(value: Int): String = value.coerceIn(range).toString()
 
     override fun decode(raw: String): Int? = raw.toIntOrNull()?.coerceIn(range)
-}
-
-/** 动作 token（`Action.None` 即「没配」）。 */
-class ActionParam(
-    id: String,
-    default: Action = Action.None,
-) : Param<Action>(id, default) {
-    override fun encode(value: Action): String = value.token
-
-    override fun decode(raw: String): Action = Action.parse(raw)
 }
 
 /**
@@ -148,8 +136,6 @@ value class Params(
     /** 这一项在本包里有没有**显式设过**（两层兜底的判据）。 */
     fun <T> getOrNull(spec: Param<T>): T? = values[spec.id]?.let { spec.decode(it) }
 
-    fun has(spec: Param<*>): Boolean = values.containsKey(spec.id)
-
     /** 写一项；写成出厂值时把它从包里删掉（见类注释）。 */
     fun <T> with(
         spec: Param<T>,
@@ -160,12 +146,6 @@ value class Params(
         } else {
             Params(values + (spec.id to spec.encode(value)))
         }
-
-    /** 把另一份叠上来（后者优先）—— 迁移与「公共 → 独立」的复制都用它。 */
-    fun merge(other: Params): Params = Params(values + other.values)
-
-    /** 只留 [prefix] 前缀之外的那些（按前缀清一族的项，见 `ModelParams.dropFamily`）。 */
-    fun withoutPrefix(prefix: String): Params = Params(values.filterKeys { !it.startsWith(prefix) })
 
     /** 落盘 / 广播用的原始形态。 */
     fun toMap(): Map<String, String> = values

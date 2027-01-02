@@ -1,10 +1,5 @@
 package com.lookie.opluskey.ui.screen.binding
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -13,28 +8,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.CommonCommand
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_BINDING
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.tickNow
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.kit.SectionTitleClick
+import com.lookie.opluskey.ui.kit.TileResponsiveGrid
 import com.lookie.opluskey.ui.kit.titleWithCount
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.commonCommandIcon
-import com.lookie.opluskey.ui.model.page.GRID_GAP
-import com.lookie.opluskey.ui.model.page.GRID_ROW_GAP
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.model.page.gridColumnCount
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.text.commonCommandName
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.wire.linkReady
 import com.lookie.opluskey.ui.write.BindingTarget
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「常用命令」那一段 —— 模块维护的那几条命令（微信扫一扫这类）的一键绑定入口，只出现在绑定页上。
 //
@@ -87,7 +80,7 @@ internal fun SettingsPage.CommonCommandsGroup(
     //  条数按**这一段画出来的条数**走（`entries`）：标题说 0 就是这一格里没有东西，
     //  与下面那行「去添加」对得上。
     SectionTitle(
-        text = titleWithCount(I18n.get(Strings.BINDING_COMMON_COMMANDS), entries.size),
+        text = titleWithCount(I18n.get("binding_common_commands"), entries.size),
         //  整页闸关着（主开关 / 链路 / 只读）时不接点击：跳过去也是一页改不动的清单
         click = if (enabled) SectionTitleClick.Jump { navTo(Screen.COMMON_COMMANDS) } else null,
     )
@@ -97,32 +90,18 @@ internal fun SettingsPage.CommonCommandsGroup(
         AddCommonCommandRow(enabled = enabled, onAdd = { navTo(Screen.COMMON_COMMANDS) })
         return
     }
-    //  **网格**（1~3 列，列数按可用宽度算 —— 与下面内置动作 / 自定义命令那两段同一个量具）：
-    //  这一段原先是一列纵向卡片行，比网格矮一截却占满整行，一页里两种「同样的东西」两种排法。
-    BoxWithConstraints(Modifier.padding(horizontal = PAGE_MARGIN)) {
-        val columns = gridColumnCount(maxWidth)
-        Column(verticalArrangement = Arrangement.spacedBy(GRID_ROW_GAP)) {
-            for (rowEntries in entries.chunked(columns)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
-                ) {
-                    rowEntries.forEach { cmd ->
-                        CommonCommandTile(
-                            cmd = cmd,
-                            bound = current.token == cmd.token,
-                            //  与网格格子同一把尺子（`enabled && linkReady`）：链路没就绪时绑上去也执行不了
-                            enabled = enabled && linkReady,
-                            modifier = Modifier.weight(1f),
-                            target = target,
-                        )
-                    }
-                    // 最后一行不满时补空位：不补的话剩下那格会被 weight 撑到整行宽
-                    repeat(columns - rowEntries.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
+    //  **网格交给 COUI 响应式栅格**（[TileResponsiveGrid]，与下面内置 / 自定义两段同一套）：
+    //  列数与左右边距按 COUI 栅格，横向格距保持 16dp。
+    TileResponsiveGrid {
+        entries.forEach { cmd ->
+            CommonCommandTile(
+                cmd = cmd,
+                bound = current.token == cmd.token,
+                //  与网格格子同一把尺子（`enabled && linkReady`）：链路没就绪时绑上去也执行不了
+                enabled = enabled && linkReady,
+                modifier = Modifier,
+                target = target,
+            )
         }
     }
 }
@@ -176,7 +155,7 @@ private fun SettingsPage.onPickCommon(
     bound: Boolean,
     target: BindingTarget,
 ) {
-    //  **这一格是网格里的格子、不是 `CardRow`**，所以 `CardRow` 那条统一的振动到不了它 ——
+    //  **这一格是网格里的格子、不是列表行**，所以列表行那条统一的振动到不了它 ——
     //  与网格里其它格子（`ActionTile` / 自定义命令那一格）一样，自己叫一声，
     //  走页面那条通用通道（`tickNow`），判据与列表行完全同一份。
     tickNow()
@@ -184,25 +163,21 @@ private fun SettingsPage.onPickCommon(
     //  执行侧不需要认识这张清单，绑定与普通动作是同一条路
     XLog.w("常用命令：${target.what} → ${cmd.token}")
     val ok = pickToken(cmd.token, target)
-    if (ok && bound) hint(I18n.format(Strings.TOAST_BOUND, name), slot = HINT_SLOT_BINDING)
 }
 
 /**
  * 这一段没有可挑的条目时那一行 —— 整行可点，进「常用命令」页去添加。
  *
- *  与「自定义命令」那一段的 `CreateCommandRow` 同一套写法（同一张卡、同一个行尾箭头）：
- *  两段都回答「这里现在是空的，下一步去哪」，摆两个不一样的样式反而让人以为是两件事。
- *
  *  **不画行首图标**：`CommandCode`（代码加号）是「这一段是什么」的标记，清单里那几条命令才带它；
  *  一行「去添加」的入口再画一遍，读起来像「已经有一条叫『添加命令』的命令」（用户口径
- *  「不要用这个行首图标」）。`CreateCommandRow` 那边同理，行首只有文字。
+ *  「不要用这个行首图标」）。
  *
  *  它**不受 `linkReady` 那一道闸限制**：链路没就绪时绑不了，但「去添加一条」与链路无关 ——
  *  这里只跟整页那道闸（主开关 / 只读 / 自己停用）走。
  *
  *  **不加小字**：这一行本身就叫「添加常用命令」，副标题写「在常用命令页添加」是把同一件事说两遍。
- *  早先那一句是为了挡住「点右下角加号」那个错误指引（本页那颗加号形 FAB 进的是「自定义命令」页，
- *  见 `BindingFab`），现在整句去掉 —— 行尾那颗箭头已经说明「后面还有一页」。
+ *  早先那一句是为了挡住「点右下角加号」那个错误指引，现在整句去掉 —— 行尾那颗箭头已经说明
+ *  「后面还有一页」。
  *
  *  **只剩这一种情形**：原先还有「有清单但均未勾选『在按键绑定页显示』」那一支，而那一项
  *  已经改成固定（用户口径），清单非空就一定有格子，这个函数只服务「清单为空」。
@@ -212,20 +187,25 @@ private fun AddCommonCommandRow(
     enabled: Boolean,
     onAdd: () -> Unit,
 ) {
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = I18n.get(Strings.COMMON_COMMANDS_ADD),
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                ArrowPreference(
+                    title = I18n.get("common_commands_add"),
                     //  行首加号：这一行是「往清单里加一条」（行尾那颗箭头说的是「后面还有一页」）
-                    icon = PageIcons.CommonCommandAdd,
-                    //  行尾箭头：「这一行后面还有一页」（与 `CreateCommandRow` 同一条理由）
-                    arrow = true,
+                    startAction = rowStartIcon(PageIcons.CommonCommandAdd),
                     enabled = enabled,
                     onClick = onAdd,
-                ),
-            ),
-    )
+                )
+            }
+        }
+    }
 }
 
 /**

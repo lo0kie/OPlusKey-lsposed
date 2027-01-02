@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.config
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.Config
@@ -166,13 +165,13 @@ object ConfigProfiles {
         val displayName: String
             get() =
                 when {
-                    broken -> I18n.get(Strings.PROFILE_BROKEN)
+                    broken -> I18n.get("profile_broken")
 
-                    isDefault -> I18n.get(Strings.PROFILE_DEFAULT)
+                    isDefault -> I18n.get("profile_default")
 
                     //  名字空的**普通**配置（位次 ≥ 1）：不是默认，但也没有名字可显示 ——
                     //  必须给一句话，否则菜单里出现一个空格子（名字被抹过之后就是这一档）
-                    name.isBlank() -> I18n.get(Strings.PROFILE_UNNAMED)
+                    name.isBlank() -> I18n.get("profile_unnamed")
 
                     else -> name
                 }
@@ -264,7 +263,7 @@ object ConfigProfiles {
      *  调用方随后要把返回的配置写进界面状态（[ConfigStore.load] 会按指纹自己发现文件换了，
      *  但当前进程手上这份 `Config` 要显式刷）。
      *
-     * @return 切换后当前生效的配置；槽不存在 / 读不懂 / 主配置或附加层（命令库、变量表）写盘失败
+     * @return 切换后当前生效的配置；槽不存在 / 读不懂 / 主配置或命令库写盘失败
      *   都返回 `null`，且盘上退回切换前的那一份 —— 不会出现「配置换了、命令库没换」的半切状态
      */
     fun switchTo(slot: String): Config? {
@@ -345,17 +344,14 @@ object ConfigProfiles {
         }
         //  命令库跟着走（见 [ProfileCommands] 的类注释）：配置里绑定的是 `cmd:<名字>` 这种引用，
         //  只换配置不换库，切过去看到的是一堆指向旧命令的绑定。
-        //  变量表同理（见 [ProfileVars]）：绑定里写着「计数 += 1」，值却留在上一份，
-        //  切过去那套绑定就会接着改别人的计数。
         //
-        //  **三层是一份东西：要么都过去、要么都留在这儿**。主配置上面已经写完了，附加层失败时
-        //  不退回去，盘上就是「新配置 + 旧命令库 / 旧变量表」—— 而那种状态在界面上看不出来
-        //  （按钮都在，按下去不执行 / 改的不是自己那套计数），用户只会觉得「切了但没切干净」。
-        //  所以这一支失败要**整趟退回**，并如实返回 `null`（调用方据此报「切换失败」）。
-        //  [ProfileSlotFile.swap] 返回 `false` 时自己已经退回原样：命令库没跟过去时库本身没动，
-        //  变量表失败时命令库已经换过去了 —— 得再换回来。
+        //  **两份是一份东西：要么都过去、要么都留在这儿**。主配置上面已经写完了，命令库失败时
+        //  不退回去，盘上就是「新配置 + 旧命令库」—— 而那种状态在界面上看不出来（按钮都在，
+        //  按下去不执行），用户只会觉得「切了但没切干净」。所以这一支失败要**整趟退回**，
+        //  并如实返回 `null`（调用方据此报「切换失败」）。
+        //  [ProfileSlotFile.swap] 返回 `false` 时自己已经退回原样。
         val commandsSwapped = ProfileCommands.swap(slot)
-        if (commandsSwapped && ProfileVars.swap(slot)) {
+        if (commandsSwapped) {
             //  **当前槽的 `.prev` 刚被写成「上一份配置」**（覆盖前留的那份属于另一个 profile）。
             //  留着它，新当前槽哪天坏一次，`ConfigStore.recoverFromBackup` 会把**别人的配置**
             //  恢复成当前配置 —— 用户看到的是「切了个配置，回来绑定全变了」。切成功即丢掉。
@@ -363,16 +359,13 @@ object ConfigProfiles {
             XLog.w("配置切换：已切到 ${target.profileName.ifBlank { "默认" }}（槽 $slot）")
             return target
         }
-        if (commandsSwapped && !ProfileCommands.swap(slot)) {
-            XLog.w("配置切换：命令库换回来也失败（槽 $slot）—— 盘上的命令库与配置可能对不上")
-        }
         val back =
             if (revertSwitch(slot, target, current)) {
                 "主配置已退回切换前的那一份"
             } else {
                 "退回也失败，盘上现在可能是半切的状态"
             }
-        XLog.w("配置切换：$slot 没换成（命令库 / 变量表没跟过去）—— $back")
+        XLog.w("配置切换：$slot 没换成（命令库没跟过去）—— $back")
         return null
     }
 
@@ -455,7 +448,7 @@ object ConfigProfiles {
      */
     fun delete(slot: String): Boolean {
         if (!isProfileSlot(slot)) {
-            //  公开 API：传进来的是别的槽（`ui` / `vars` / `commands`）就会删掉界面状态或变量表，
+            //  公开 API：传进来的是别的槽（`ui` / `commands`）就会删掉界面状态或命令库，
             //  而那几个槽由各自的 Store 管，不归配置列表删。
             XLog.w("配置删除：$slot 不是配置槽，拒绝")
             return false
@@ -476,8 +469,6 @@ object ConfigProfiles {
         val ok = ConfigStore.files().delete(slot)
         //  命令库一起删：留着就是一份谁也认不出的孤儿槽（下一次 [nextSlot] 也不会回收这个名字）
         if (ok) ProfileCommands.delete(slot)
-        //  变量表同理（见 [ProfileVars]）：孤儿槽一样不会被回收
-        if (ok) ProfileVars.delete(slot)
         if (ok) {
             XLog.w("配置删除：已删 ${target?.profileName ?: "（读不出来的那一份）"}（槽 $slot）")
         }
@@ -530,16 +521,13 @@ object ConfigProfiles {
             )
         //  命令库留空（而不是复制当前那份）：空白配置里没有任何 `cmd:` 引用，把旧命令带过去
         //  会让它看着像「复制了一份」—— 与上一版的行为正好相反。
-        //  变量表**落一份空表**（不是不写）：不写的话切换时目标槽空着会被当成老配置，
-        //  新配置一上来就继承了上一套的计数（见 [ProfileVars] 的类注释）。
-        //  **三段任一失败就撤掉这一槽**：只写主配置不写那两份的话，新配置会带着上一套的
-        //  命令库 / 计数上线，正是上面两条要避免的事，而调用方拿到的还是一个「建成功了」。
+        //  **两段任一失败就撤掉这一槽**：只写主配置不写命令库的话，新配置会带着上一套的命令库
+        //  上线，而调用方拿到的还是一个「建成功了」。
         val saved =
             writeProfileConfig(slot, blank) &&
-                ProfileCommands.save(slot, emptyList()) &&
-                ProfileVars.save(slot, emptyList())
+                ProfileCommands.save(slot, emptyList())
         if (!saved) {
-            XLog.w("配置新建：$trimmed 没落成（主配置 / 命令库 / 变量表），撤掉这一槽")
+            XLog.w("配置新建：$trimmed 没落成（主配置 / 命令库），撤掉这一槽")
             delete(slot)
             return null
         }
@@ -591,14 +579,10 @@ object ConfigProfiles {
         val ordered = config.copy(profileId = newProfileId(), profileName = trimmed, profileOrder = order)
         val ok =
             ProfileCommands.save(slot, commands) &&
-                writeProfileConfig(slot, ordered) &&
-                //  **变量表也落一份空表**：不落的话这一槽没有 vars 文件，切换时会被当成「老配置」，
-                //  于是导入的配置一上来就继承了当时那套计数（与 `createProfile` 同一条口径）
-                ProfileVars.save(slot, emptyList())
+                writeProfileConfig(slot, ordered)
         if (!ok) {
             ConfigStore.files().delete(slot)
             ProfileCommands.delete(slot)
-            ProfileVars.delete(slot)
             XLog.w("配置导入：没写成（槽 $slot），已清理这一槽")
             return null
         }
@@ -619,8 +603,6 @@ object ConfigProfiles {
      *  两段一起成、或一起不动：先落命令库、再落主配置，任一步失败就把这一槽还原成原样
      *  （不能像 [importAs] 那样删槽 —— 这里槽里本来就有东西，删了就丢了那份旧的）。
      *
-     *  变量表也换成空表（与 [importAs] 同一条口径）：导入的那套不带走别人的计数。
-     *
      *  **覆盖当前槽时**（`slot == CURRENT_SLOT`）：文件直接换成新内容，但**不广播、不动界面状态** ——
      *  那一半交给调用方走通用写入通道（界面的 `write` / `saveCommands`），这一层只负责把文件写对。
      *  这里返回写好的 [Config]，调用方拿去刷新。
@@ -633,8 +615,8 @@ object ConfigProfiles {
         config: Config,
         commands: List<Command>,
     ): Config? {
-        //  与 [delete] 同一道闸：公开 API 传进来的若是 `ui` / `vars` / `commands` 那几槽，
-        //  写下去就是把界面状态或变量表整份换成一份配置（那几个槽归各自的 Store 管）。
+        //  与 [delete] 同一道闸：公开 API 传进来的若是 `ui` / `commands` 那几槽，
+        //  写下去就是把界面状态或命令库整份换成一份配置（那几个槽归各自的 Store 管）。
         if (!isProfileSlot(slot)) {
             XLog.w("配置导入覆盖：$slot 不是配置槽，拒绝")
             return null
@@ -659,8 +641,7 @@ object ConfigProfiles {
         }
         val ok =
             ProfileCommands.save(slot, commands) &&
-                writeProfileConfig(slot, ordered) &&
-                ProfileVars.save(slot, emptyList())
+                writeProfileConfig(slot, ordered)
         if (!ok) {
             //  三段都可能已经把前面几段写成新的了，所以**两样都要还原**：
             //  命令库还原成原来那份；主配置还原成调用前读到的那一份（`target`）。

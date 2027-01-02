@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KeyId
@@ -29,12 +28,9 @@ import com.lookie.opluskey.core.model.withCustomKey
 import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.core.wire.PageWire
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_BINDING
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.FrostedDialog
 import com.lookie.opluskey.ui.kit.NameDialog
 import com.lookie.opluskey.ui.kit.dialogSideMargin
-import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.wire.registerLocalReceiver
@@ -126,18 +122,13 @@ internal fun SettingsPage.CollectKeyDialog(
         when (val check = checkKey(code)) {
             // 被拒：消息条说一句，继续等下一颗（弹窗不关）
             is CollectCheck.Rejected -> {
-                check.message?.let { hint(it, slot = HINT_SLOT_BINDING) }
+                check.message?.let { }
             }
 
             //  已经在清单里：同上一条（用户口径：**弹消息条，不要直接结束**）——
             //  这一颗没有「下一步」可走，可前面那些键的关系还得看，直接收掉弹窗等于把人赶走。
             is CollectCheck.Duplicate -> {
                 //  键名按颗归位（`chips`），模板里只留一个 `%s` 占位
-                hint(
-                    I18n.get(Strings.KEY_WATCH_DUPLICATE),
-                    slot = HINT_SLOT_BINDING,
-                    chips = listOf(check.name),
-                )
             }
 
             CollectCheck.Ok -> {
@@ -150,10 +141,10 @@ internal fun SettingsPage.CollectKeyDialog(
     //  这两个是不透明的（用户口径「收集 dialog 换成通用 dialog」）。
     FrostedDialog(
         show = show && waiting,
-        title = I18n.get(Strings.KEY_WATCH_TITLE),
+        title = I18n.get("key_watch_title"),
         //  「按下想添加的按键」是这一窗的**说明**，不是状态 —— 它归标题下面那一行
         //  （与标题同属头区，正文那两行状态再变也不带走它）。
-        subTitle = I18n.get(Strings.KEY_WATCH_HINT),
+        subTitle = I18n.get("key_watch_hint"),
         onDismiss = onDismiss,
         // 退场动画播完才算「让位」—— 库在这一刻会收一次键盘，命名的聚焦必须排在这之后。
         //  只在**该关**那一档置位：用户自己关掉弹窗时「上一个窗收场了」这件事对命名窗毫无意义。
@@ -172,10 +163,8 @@ internal fun SettingsPage.CollectKeyDialog(
         //  「键盘拉起又消失」。以前是「早开窗、晚抢焦点」（`focusReady`），窗口仍是叠着的；
         //  现在连窗都不叠 —— 收场回调（或它的兜底）一到，这一格才置位。
         show = show && pendingCode != null && collectClosed,
-        title = I18n.get(Strings.BINDING_ADD_KEY),
-        label = I18n.get(Strings.BINDING_KEY_NAME),
-        //  行首取**触发这一格的那一行**（按键列表最后的「添加按键」）
-        icon = PageIcons.MenuKeyAdd,
+        title = I18n.get("binding_add_key"),
+        label = I18n.get("binding_key_name"),
         initial = draftName,
         onDismiss = onDismiss,
         onConfirm = { name ->
@@ -228,7 +217,7 @@ private fun SettingsPage.newKeyName(): String {
     // 序号从 id 里取（`ck3` → 3）：删过键之后「第几颗」与「名字里的数」会分叉，
     //  而名字一旦定下就是配置里的字面量，不该因为删了别的键而改。
     val seq = id.removePrefix(KeyId.CUSTOM_ID_PREFIX).toIntOrNull() ?: (cfg.customKeys.size + 1)
-    return I18n.get(Strings.BINDING_CUSTOM_KEY_NAME).format(seq)
+    return I18n.get("binding_custom_key_name").format(seq)
 }
 
 /** [checkKey] 的结论 —— 能不能收、还是本来就有。 */
@@ -272,12 +261,12 @@ private fun SettingsPage.checkKey(code: Int): CollectCheck {
         //  与「这颗键不能收」长得一样，用户只会以为功能坏了。留一行账，界面上也说一句。
         code <= 0 -> {
             XLog.w("收集按键：收到 keyCode=$code（广播没带按键码？），拒绝")
-            CollectCheck.Rejected(I18n.get(Strings.KEY_WATCH_NO_CODE))
+            CollectCheck.Rejected(I18n.get("key_watch_no_code"))
         }
 
         notCollectable -> {
             XLog.w("收集按键：keyCode=$code 不是可自定义的键（保留码 / 内置键），拒绝")
-            CollectCheck.Rejected(I18n.get(Strings.KEY_WATCH_RESERVED))
+            CollectCheck.Rejected(I18n.get("key_watch_reserved"))
         }
 
         existing != null -> {
@@ -287,7 +276,7 @@ private fun SettingsPage.checkKey(code: Int): CollectCheck {
 
         atLimit -> {
             XLog.w("收集按键：已到上限（${KeyId.MAX_CUSTOM_KEYS} 颗），拒绝 keyCode=$code")
-            CollectCheck.Rejected(I18n.format(Strings.KEY_WATCH_LIMIT, KeyId.MAX_CUSTOM_KEYS))
+            CollectCheck.Rejected(I18n.format("key_watch_limit", KeyId.MAX_CUSTOM_KEYS))
         }
 
         else -> {
@@ -328,11 +317,6 @@ private fun SettingsPage.addKey(
     KeyWatchState.select(key.id)
     // 回执照发即可：提示条现在挂在**浮层槽、弹窗宿主之后**（见 `PageContent`），
     //  自己就压在弹窗之上；`onDismiss()` 紧跟其后把弹窗收走，两句谁先谁后都看得见
-    hint(
-        I18n.get(Strings.COMBO_ADDED),
-        slot = HINT_SLOT_BINDING,
-        chips = listOf(name),
-    )
     return true
 }
 
@@ -355,7 +339,7 @@ private fun SettingsPage.claimableNow(code: Int): Boolean =
 
         is CollectCheck.Rejected -> {
             XLog.w("添加按键：$code 此刻不能收（${again.message ?: "内部原因"}），不写")
-            again.message?.let { hint(it, slot = HINT_SLOT_BINDING) }
+            again.message?.let { }
             false
         }
     }
@@ -376,8 +360,8 @@ private fun SettingsPage.claimableNow(code: Int): Boolean =
 private fun CollectKeyBody(secondsLeft: Int) {
     Column(Modifier.fillMaxWidth()) {
         Text(
-            text = I18n.get(Strings.KEY_WATCH_WAITING),
-            style = COUITheme.textStyles.body2,
+            text = I18n.get("key_watch_waiting"),
+            style = COUITheme.textStyles.bodyM,
             color = COUITheme.colorScheme.primary,
             textAlign = TextAlign.Center,
             modifier =
@@ -387,9 +371,9 @@ private fun CollectKeyBody(secondsLeft: Int) {
                     .padding(bottom = 2.dp),
         )
         Text(
-            text = I18n.format(Strings.KEY_WATCH_COUNTDOWN, secondsLeft),
-            style = COUITheme.textStyles.body2,
-            color = COUITheme.colorScheme.onSurfaceSecondary,
+            text = I18n.format("key_watch_countdown", secondsLeft),
+            style = COUITheme.textStyles.bodyM,
+            color = COUITheme.colorScheme.labelSecondary,
             textAlign = TextAlign.Center,
             modifier =
                 Modifier

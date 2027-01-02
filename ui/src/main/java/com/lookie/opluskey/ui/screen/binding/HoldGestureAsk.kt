@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
@@ -83,15 +82,6 @@ internal object ComboModeAsk {
     /** 新加的那一档是否按顺序判定。 */
     val ordered: Boolean get() = pending.pending?.ordered == true
 
-    /** 改**已有的一档**的方式。 */
-    fun ask(
-        keys: List<KeyId>,
-        comboId: String,
-        mode: Int,
-    ) {
-        pending.set(Payload(keys = keys, mode = mode, comboId = comboId))
-    }
-
     /** **添加**一档按住组合（还没写进配置，确认之后才写）。 */
     fun askAdd(
         starter: List<KeyId>,
@@ -103,41 +93,6 @@ internal object ComboModeAsk {
     }
 
     fun clear() = pending.clear()
-}
-
-/**
- * 切**已有那一档**的触发方式 —— 按住那两档要先看**起点键**是不是「松手时触发」：
- * 是就直接写；不是就先问一句（[ComboModeAsk]），确认后同一次落盘（改它的长按时机 + 切方式）。
- *
- *  **眼下界面没有调用点**：加了「按住组合两档各自独立」之后，一档只认一种触发方式，
- * 想两种按法就在两列里各建一档 —— 没有「在这一档上改方式」这条路（见 `ComboActions` 的
- * `addCombo`）。留着它是那条语义的唯一实现，将来真要有入口（比如列表 ⋮ 菜单）直接接上即可，
- * 判据不会散成两份。
- */
-internal fun SettingsPage.setComboMode(
-    combo: ComboKey,
-    mode: Int,
-) {
-    //  三颗及以上只有等窗口：`modeFor` 是唯一判据，界面这一层不再各写一遍
-    val target = ComboKey.modeFor(mode, combo.keys.size)
-    if (target == ComboKey.MODE_WAIT) {
-        writeComboMode(emptyList(), combo.id, target)
-        return
-    }
-    val starter = combo.starterKey?.let { configState.config.value.keyIdOf(it) }
-    if (starter == null) {
-        XLog.w("触发方式：这一档的起点键认不出（配置被手改过），不改")
-        return
-    }
-    if (configState.config.value
-            .key(starter)
-            .longFireOnRelease
-    ) {
-        writeComboMode(emptyList(), combo.id, target)
-        return
-    }
-    XLog.w("触发方式：${starter.label} 还不是「松手时触发」，先问一次（${combo.id} / mode $target）")
-    ComboModeAsk.ask(listOf(starter), combo.id, target)
 }
 
 /**
@@ -174,7 +129,7 @@ private fun SettingsPage.writeComboMode(
         }
     val combo = next.combos.firstOrNull { it.id == comboId }
     writeAndNotice(next, what, slot = HINT_SLOT_COMBO, chips = { modeNames(next, combo) }) {
-        I18n.get(Strings.COMBO_MODE_SWITCHED) + modeText(mode, combo)
+        I18n.get("combo_mode_switched") + modeText(mode, combo)
     }
 }
 
@@ -221,14 +176,14 @@ internal fun SettingsPage.ComboModeAskDialog() {
             ?.label
     if (live != null) last.value = live
     val label = live ?: last.value ?: return
-    //  正文那两档：与 `DialogBody` 里 `EmphasisText` 同一份（body2 + onBackgroundVariant），
+    //  正文那两档：与 `DialogBody` 里 `EmphasisText` 同一份（bodyM + labelSecondary），
     //  否则同一张窗里句子与名字两种字号（与 `FireReleaseOffDialog` 同一处口径）
-    val textStyle = COUITheme.textStyles.body2
-    val textColor = COUITheme.colorScheme.onBackgroundVariant
+    val textStyle = COUITheme.textStyles.bodyM
+    val textColor = COUITheme.colorScheme.labelSecondary
     ConfirmDialog(
         show = mine,
-        title = I18n.get(Strings.COMBO_MODE_ASK_TITLE),
-        action = I18n.get(Strings.COMBO_MODE_ASK_ACTION),
+        title = I18n.get("combo_mode_ask_title"),
+        action = I18n.get("combo_mode_ask_action"),
         //  不是破坏性动作：这一步是把长按挪到抬手执行，好让「按住久一点再补一颗」成立
         positiveDanger = false,
         onDismiss = { ComboModeAsk.clear() },
@@ -254,13 +209,13 @@ internal fun SettingsPage.ComboModeAskDialog() {
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(FIRE_OFF_PARAGRAPH_GAP)) {
                 ChipSentence(
-                    template = I18n.get(Strings.COMBO_MODE_ASK_LEAD),
+                    template = I18n.get("combo_mode_ask_lead"),
                     names = listOf(label),
                     style = textStyle,
                     color = textColor,
                 )
                 EmphasisText(
-                    text = I18n.get(Strings.COMBO_MODE_ASK_TAIL),
+                    text = I18n.get("combo_mode_ask_tail"),
                     textAlign = TextAlign.Start,
                 )
             }
@@ -287,8 +242,6 @@ internal object FireReleaseOffAsk {
     )
 
     private val pending = PendingAsk<Payload>()
-
-    val asking: Boolean get() = pending.asking
 
     /** 待确认的那颗键（`null` = 没有待确认的事）。 */
     val key: KeyId? get() = pending.pending?.key
@@ -366,8 +319,8 @@ private fun SettingsPage.writeFireOnRelease(
     writeAndNotice(next, what, slot = HINT_SLOT_COMBO) {
         I18n
             .get(
-                if (on) Strings.TOAST_SWITCH_ON else Strings.TOAST_SWITCH_OFF,
-            ).format(I18n.get(Strings.BINDING_LONG_PRESS_FIRE_ON_RELEASE_TITLE))
+                if (on) "toast_switch_on" else "toast_switch_off",
+            ).format(I18n.get("binding_long_press_fire_on_release_title"))
     }
 }
 
@@ -394,8 +347,6 @@ internal object ComboStarterBlocked {
     }
 
     private val pending = PendingAsk<KeyId>()
-
-    val asking: Boolean get() = pending.asking
 
     /** 阻挡这一档的那颗起点键（`null` = 没有待说明的事）。 */
     val key: KeyId? get() = pending.pending
@@ -428,17 +379,17 @@ internal fun SettingsPage.ComboStarterBlockedDialog() {
     if (live != null) last.value = live.label
     //  从没开过时整支不画；开着、或正在退场时照那一份画（见 [LastBlocked]）
     val label = live?.label ?: last.value ?: return
-    val textStyle = COUITheme.textStyles.body2
-    val textColor = COUITheme.colorScheme.onBackgroundVariant
+    val textStyle = COUITheme.textStyles.bodyM
+    val textColor = COUITheme.colorScheme.labelSecondary
     ConfirmDialog(
         show = live != null,
         title =
             if (ComboStarterBlocked.reason == ComboStarterBlocked.Reason.WAIT_MEMBER) {
-                I18n.get(Strings.COMBO_MEMBER_BLOCKED_TITLE)
+                I18n.get("combo_member_blocked_title")
             } else {
-                I18n.get(Strings.COMBO_STARTER_BLOCKED_TITLE)
+                I18n.get("combo_starter_blocked_title")
             },
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { ComboStarterBlocked.clear() },
@@ -447,9 +398,9 @@ internal fun SettingsPage.ComboStarterBlockedDialog() {
             ChipSentence(
                 template =
                     if (ComboStarterBlocked.reason == ComboStarterBlocked.Reason.WAIT_MEMBER) {
-                        I18n.get(Strings.COMBO_MEMBER_BLOCKED_BODY)
+                        I18n.get("combo_member_blocked_body")
                     } else {
-                        I18n.get(Strings.COMBO_STARTER_BLOCKED_BODY)
+                        I18n.get("combo_starter_blocked_body")
                     },
                 names = listOf(label),
                 style = textStyle,
@@ -498,8 +449,6 @@ internal object ComboOnlyBlocked {
     )
 
     private val pending = PendingAsk<Payload>()
-
-    val asking: Boolean get() = pending.asking
 
     /** 拦下这一下的那颗键（`null` = 没有待说明的事）。 */
     val key: KeyId? get() = pending.pending?.key
@@ -552,12 +501,12 @@ internal fun SettingsPage.ComboOnlyBlockedDialog() {
     val shownCombos = if (live != null) ComboOnlyBlocked.combos else last.combos
     val label = shownKey.label
     val cfg = configState.config.value
-    val textStyle = COUITheme.textStyles.body2
-    val textColor = COUITheme.colorScheme.onBackgroundVariant
+    val textStyle = COUITheme.textStyles.bodyM
+    val textColor = COUITheme.colorScheme.labelSecondary
     ConfirmDialog(
         show = live != null,
-        title = I18n.get(Strings.COMBO_ONLY_BLOCKED_TITLE),
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        title = I18n.get("combo_combo_only_blocked_title"),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         //  这一条没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { ComboOnlyBlocked.clear() },
@@ -568,9 +517,9 @@ internal fun SettingsPage.ComboOnlyBlockedDialog() {
                 ChipSentence(
                     template =
                         if (waitMember) {
-                            I18n.get(Strings.COMBO_ONLY_BLOCKED_WAIT_BODY)
+                            I18n.get("combo_combo_only_blocked_wait_body")
                         } else {
-                            I18n.get(Strings.COMBO_ONLY_BLOCKED_BODY)
+                            I18n.get("combo_combo_only_blocked_body")
                         },
                     names = listOf(label),
                     style = textStyle,
@@ -584,9 +533,9 @@ internal fun SettingsPage.ComboOnlyBlockedDialog() {
                         if (waitMember) {
                             //  等待组合的成员没有「改一档」这条路：它就是这一档的一颗成员，
                             //  要么删掉那一档、要么把它换成别的键
-                            I18n.get(Strings.COMBO_ONLY_BLOCKED_WAIT_TAIL)
+                            I18n.get("combo_combo_only_blocked_wait_tail")
                         } else {
-                            I18n.get(Strings.COMBO_ONLY_BLOCKED_TAIL)
+                            I18n.get("combo_combo_only_blocked_tail")
                         },
                     style = textStyle,
                     color = textColor,
@@ -639,18 +588,18 @@ internal fun SettingsPage.FireReleaseOffDialog() {
     if (shownKey == null) return
     val shownCombos = if (target != null) combos else last.combos
     val cfg = configState.config.value
-    //  退场那两百毫秒不再派发（与 `PickerRow` 的 `interactive` 同一条）
+    //  退场那两百毫秒不再派发（与其它浮层退场时同一条）
     val live = target != null
-    //  正文那几段文字的样式：与 `DialogBody` 里 `EmphasisText` 同一档（body2 + onBackgroundVariant），
+    //  正文那几段文字的样式：与 `DialogBody` 里 `EmphasisText` 同一档（bodyM + labelSecondary），
     //  否则同一张窗里两种正文两种字号。
-    val textStyle = COUITheme.textStyles.body2
-    val textColor = COUITheme.colorScheme.onBackgroundVariant
+    val textStyle = COUITheme.textStyles.bodyM
+    val textColor = COUITheme.colorScheme.labelSecondary
     ConfirmDialog(
         show = live,
-        title = I18n.get(Strings.BINDING_FIRE_OFF_TITLE),
+        title = I18n.get("binding_fire_off_title"),
         //  **动作项报个数**：这一步真正发生的是那几档按住组合被停用（不换触发方式），
         //  数目比「停用」这个动词更直接。
-        action = I18n.format(Strings.BINDING_FIRE_OFF_ACTION, shownCombos.size),
+        action = I18n.format("binding_fire_off_action", shownCombos.size),
         positiveDanger = true,
         onDismiss = { FireReleaseOffAsk.clear() },
         onConfirm = {
@@ -662,7 +611,7 @@ internal fun SettingsPage.FireReleaseOffDialog() {
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(FIRE_OFF_PARAGRAPH_GAP)) {
                 ChipSentence(
-                    template = I18n.get(Strings.BINDING_FIRE_OFF_LEAD),
+                    template = I18n.get("binding_fire_off_lead"),
                     names = listOf(shownKey.label),
                     style = textStyle,
                     color = textColor,
@@ -671,7 +620,7 @@ internal fun SettingsPage.FireReleaseOffDialog() {
                 //  那一档的判据就是「谁先按住」，只念成员名读不出来）
                 ComboNameLines(cfg = cfg, combos = shownCombos, style = textStyle, color = textColor)
                 EmphasisText(
-                    text = I18n.get(Strings.BINDING_FIRE_OFF_TAIL),
+                    text = I18n.get("binding_fire_off_tail"),
                     textAlign = TextAlign.Start,
                 )
             }

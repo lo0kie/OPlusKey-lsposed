@@ -1,12 +1,12 @@
 package com.lookie.opluskey.ui.screen.binding
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.KeyId
@@ -14,16 +14,15 @@ import com.lookie.opluskey.core.model.fixedWindowStart
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.actionIcon
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.text.releaseActionTitle
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.row.SliderRow
 import com.lookie.opluskey.ui.row.SliderSpec
+import com.lookie.opluskey.ui.screen.command.ActionPickerFilter
+import com.lookie.opluskey.ui.screen.command.ActionPickerPreference
 import com.lookie.opluskey.ui.screen.command.StepPickerPage
-import com.lookie.opluskey.ui.screen.command.StepPickerSheet
-import com.lookie.opluskey.ui.screen.command.StepSheetFilter
-import com.lookie.opluskey.ui.screen.command.StepSheetSpec
 import com.lookie.opluskey.ui.screen.command.branchDraftNow
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.wire.appNameOf
 import com.lookie.opluskey.ui.write.BindingTarget
 import com.lookie.opluskey.ui.write.openAppPickerForRelease
@@ -32,6 +31,11 @@ import com.lookie.opluskey.ui.write.setGlobalClickWindow
 import com.lookie.opluskey.ui.write.setGlobalWaitMultiWindow
 import com.lookie.opluskey.ui.write.setWaitMultiWindow
 import com.lookie.opluskey.ui.write.updateKey
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.LocalCardListPosition
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「单击」那张卡 —— **公共设置页与「独立设置」页（单键）用的是同一份**。
 //
@@ -56,17 +60,15 @@ import com.lookie.opluskey.ui.write.updateKey
  * @param windowMs 等待窗口滑杆**显示**的值（按当前判定时机取那一位；`multiWaitMs` 为 0 时回落
  *   到单击延迟 —— 老配置就长这样，滑杆要显示一个具体值）。
  * @param enabled 前两行能不能动。
- * @param disabledHint 灰着被点一下时的说法（`null` = 用整页那句）。
  * @param onCollect 写判定时机。`false` = 没写进去（与开关自身的回执一致）。
  * @param onWindow 写窗口那个数，返回「写盘成没成」：滑杆失败时要拨回原值（见 `SliderRow` 的 `commit`）。
  * @param delay 第三行那根「单击和多击和长按延迟」的来源 —— 它与前两行**不是同一条闸**
- *   （公共页一直可调、独立页还要开着一档后长按），所以各自带 `enabled` / 提示（见 [DelayParamSource]）。
+ *   （公共页一直可调、独立页还要开着一档后长按），所以各自带 `enabled`。
  */
 internal class ClickParamSource(
     val collect: Boolean,
     val windowMs: Int,
     val enabled: Boolean,
-    val disabledHint: String? = null,
     val onCollect: (Boolean) -> Unit,
     val onWindow: (Int) -> Boolean,
     val delay: DelayParamSource,
@@ -91,86 +93,91 @@ internal class ClickParamSource(
  */
 @Composable
 internal fun SettingsPage.ClickDelayCard(source: ClickParamSource) {
-    CardList(
-        rows =
-            listOf(
-                CardRow.Switch(
-                    title = I18n.get(Strings.COMBO_MULTI_FIXED_WINDOW_TITLE),
-                    summaryOn =
-                        I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW_ON),
-                    summaryOff =
-                        I18n.get(Strings.BINDING_WAIT_MULTI_WINDOW_OFF),
-                    icon = PageIcons.CollectWindow,
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SwitchPreference(
                     checked = source.collect,
-                    enabled = source.enabled,
-                    disabledHint = source.disabledHint,
                     onCheckedChange = source.onCollect,
-                ),
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                //  标题恒为「连击等待窗口」（不带「双击 / 多击」那种前缀）：这一根在两种
-                                //  判定时机下写的值不同，但问的是同一件事 —— 「连击按下去之后等多久」；
-                                //  时机那一档由上面那颗开关自己标（它的副标题说清了）。
-                                //  **不画副标题**：两种时机的差别在上面那颗开关的副标题里说清了。
-                                title = I18n.get(Strings.BINDING_WAIT_WINDOW),
-                                icon = PageIcons.ComboWait,
-                                //  上限**按当前那一格取**：固定窗口起点开 = `doubleClickMs` 1000
-                                //  （整串一次预算）/ 关 = `multiWaitMs` 500（相邻两击，人类两击间隔
-                                //  超过约 500 就不再像连击）。两根上限不同 ⇒ 切换时机那一下右端会跳。
-                                min = KeyConfig.MIN_DOUBLE_CLICK_MS,
-                                max =
-                                    if (source.collect) {
-                                        KeyConfig.MAX_DOUBLE_CLICK_MS
-                                    } else {
-                                        KeyConfig.MAX_MULTI_WAIT_MS
-                                    },
-                                value = source.windowMs,
-                                //  双击滑杆的回落值跟着**当前那一格**走：固定窗口起点开 = `doubleClickMs`
-                                //  350、关 = `multiWaitMs` 250（两位的取值口径见 `KeyConfig.clickWindowMs`）
-                                default =
-                                    if (source.collect) {
-                                        KeyConfig.DEFAULT_DOUBLE_CLICK_MS
-                                    } else {
-                                        KeyConfig.DEFAULT_MULTI_WAIT_MS
-                                    },
-                                enabled = source.enabled,
-                                disabledHint = source.disabledHint,
-                            ),
-                        onCommit = source.onWindow,
-                    )
-                },
-                //  —— 单击和多击和长按延迟 ——
-                //  三档「后长按」（单击后长按 / 双击后长按 / 三击后长按）共用那一个按住时长：
-                //  先点了几下不影响手按下去的节奏，所以三档只有这一根滑杆（`click_then_long_press_ms`）。
-                //  刻度与长按那一档同一套（10ms 取值 / 50ms 粗拖，见 `LongPressDelayRow`）——
-                //  同一件事在两处不该有两种手感。
-                CardRow.Custom { position ->
-                    SliderRow(
-                        position = position,
-                        spec =
-                            SliderSpec(
-                                //  **这一段就是滑杆的主标题**：单击后 / 双击后 / 三击后那几档共用这一个
-                                //  按住时长（`click_then_long_press_ms` 只有一位），标题用「连击后长按」
-                                //  这一族名把它们一起说，不逐档列、也不再起一个小标题。
-                                title = I18n.get(Strings.BINDING_LONG_PRESS_DELAY_MULTI_TITLE),
-                                icon = PageIcons.DelayHold,
-                                min = KeyConfig.MIN_LONG_PRESS_MS,
-                                max = KeyConfig.MAX_LONG_PRESS_MS,
-                                value = source.delay.value,
-                                default = KeyConfig.DEFAULT_LONG_PRESS_MS,
-                                step = 10,
-                                dragStep = 50,
-                                enabled = source.delay.enabled,
-                                disabledHint = source.delay.disabledHint,
-                            ),
-                        onCommit = source.delay.onCommit,
-                    )
-                },
-            ),
-    )
+                    title = I18n.get("combo_multi_fixed_window_title"),
+                    //  开关讲这一行在判什么；两种时机的差别由下面那根滑杆的副标题说清
+                    summary = I18n.get("combo_multi_judge_desc"),
+                    enabled = source.enabled,
+                    startAction = rowStartIcon(PageIcons.CollectWindow),
+                )
+            }
+            item {
+                SliderRow(
+                    position = LocalCardListPosition.current,
+                    spec =
+                        SliderSpec(
+                            //  标题恒为「连击等待窗口」（不带「双击 / 多击」那种前缀）：这一根在两种
+                            //  判定时机下写的值不同，但问的是同一件事 —— 「连击按下去之后等多久」；
+                            //  两种时机的差别写在这一根滑杆的副标题上：开 = 从首次按下起算一个整串，
+                            //  关 = 每按一下重新等这个时长
+                            title = I18n.get("binding_wait_window"),
+                            summary =
+                                if (source.collect) {
+                                    I18n.get("combo_window_desc_fixed")
+                                } else {
+                                    I18n.get("combo_window_desc_restart")
+                                },
+                            icon = PageIcons.ComboWait,
+                            //  上限**按当前那一格取**：固定窗口起点开 = `doubleClickMs` 1000
+                            //  （整串一次预算）/ 关 = `multiWaitMs` 500（相邻两击，人类两击间隔
+                            //  超过约 500 就不再像连击）。两根上限不同 ⇒ 切换时机那一下右端会跳。
+                            min = KeyConfig.MIN_DOUBLE_CLICK_MS,
+                            max =
+                                if (source.collect) {
+                                    KeyConfig.MAX_DOUBLE_CLICK_MS
+                                } else {
+                                    KeyConfig.MAX_MULTI_WAIT_MS
+                                },
+                            value = source.windowMs,
+                            //  双击滑杆的回落值跟着**当前那一格**走：固定窗口起点开 = `doubleClickMs`
+                            //  350、关 = `multiWaitMs` 250（两位的取值口径见 `KeyConfig.clickWindowMs`）
+                            default =
+                                if (source.collect) {
+                                    KeyConfig.DEFAULT_DOUBLE_CLICK_MS
+                                } else {
+                                    KeyConfig.DEFAULT_MULTI_WAIT_MS
+                                },
+                            enabled = source.enabled,
+                        ),
+                    onCommit = source.onWindow,
+                )
+            }
+            //  —— 单击和多击和长按延迟 ——
+            //  三档「后长按」（单击后长按 / 双击后长按 / 三击后长按）共用那一个按住时长：
+            //  先点了几下不影响手按下去的节奏，所以三档只有这一根滑杆（`click_then_long_press_ms`）。
+            //  刻度与长按那一档同一套（10ms 取值 / 50ms 粗拖，见 `LongPressDelayRow`）——
+            //  同一件事在两处不该有两种手感。
+            item {
+                SliderRow(
+                    position = LocalCardListPosition.current,
+                    spec =
+                        SliderSpec(
+                            //  **这一段就是滑杆的主标题**：单击后 / 双击后 / 三击后那几档共用这一个
+                            //  按住时长（`click_then_long_press_ms` 只有一位），标题用「连击后长按」
+                            //  这一族名把它们一起说，不逐档列、也不再起一个小标题。
+                            title = I18n.get("binding_long_press_delay_multi_title"),
+                            icon = PageIcons.DelayHold,
+                            min = KeyConfig.MIN_LONG_PRESS_MS,
+                            max = KeyConfig.MAX_LONG_PRESS_MS,
+                            value = source.delay.value,
+                            default = KeyConfig.DEFAULT_LONG_PRESS_MS,
+                            step = 10,
+                            dragStep = 50,
+                            enabled = source.delay.enabled,
+                        ),
+                    onCommit = source.delay.onCommit,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -215,34 +222,24 @@ internal fun SettingsPage.clickGlobalParams(enabled: Boolean): ClickParamSource 
  *  `doubleClickOn || extraClicksOn…`：那样页面说「能调」、判定却按另一个数决定「等不等」，
  *  两处迟早对不上。
  *
- *  三道闸的提示按**更根本的那一条**给：没开独立设置 → 没开多击 → 整页那句。
- *
  * @param pageEnabled 整页闸门（调用方已经算好的，含「只参与非首键的按住组合」那一道）。
- * @param pageDisabledHint 整页给的那句原因（`null` = 用整页那句）。
  */
 internal fun SettingsPage.clickKeyParams(
     keyId: KeyId,
     pageEnabled: Boolean,
-    pageDisabledHint: String? = null,
 ): ClickParamSource {
     val key = configState.config.value.key(keyId)
     val noMulti = key.judgeCap <= 1
     //  这一颗键有没有开「使用独立设置」—— 关着时这两项跟随公共设置（那一份在公共设置页改），
     //  这一页只是把生效值摆出来、灰着。
     val own = key.useOwnSettings
-    val hint =
-        when {
-            !own -> I18n.get(Strings.KEY_SETTINGS_NEED_OWN)
-            pageEnabled && noMulti -> I18n.get(Strings.BINDING_NO_MULTI_GESTURE)
-            else -> pageDisabledHint
-        }
     //  **不是 [key.multiWaitMs] 的原值**：0 表示「跟随单击延迟」（老配置就长这样），
     //  滑杆要显示一个具体值；「用户没动过就不写」这条靠 `SliderRow` 只在拖动时回调。
     //  判定时机那边读的是正向说法 `fixedWindowStart`（存储位 `waitMultiWindow` 是它的反面，
     //  翻的那一次在 core 里，见 `ClickChainParams.fixedWindowStart`）。
     //
-    //  **只看判定时机，不看「有没有开多击」**：`noMulti` 只决定这一行能不能拖（`enabled` 与那句
-    //  提示）。带上它的话，关掉最后那档多击手势（双击默认开着）会让 `judgeCap` 掉回 1 ⇒ 这里
+    //  **只看判定时机，不看「有没有开多击」**：`noMulti` 只决定这一行能不能拖（`enabled`）。
+    //  带上它的话，关掉最后那档多击手势（双击默认开着）会让 `judgeCap` 掉回 1 ⇒ 这里
     //  改去读 `doubleClickMs`，滑杆数字当场从「多击窗口」跳到「单击延迟」——用户口径
     //  「切换多击手势时等待窗口的值不该跳」。而且那样显示的还是错的：判定侧用的是
     //  `clickWindowMs`（`waitMultiWindow` 为真时优先取 `multiWaitMs`），与开没开多击无关。
@@ -264,7 +261,6 @@ internal fun SettingsPage.clickKeyParams(
         collect = fixedStart,
         windowMs = windowValue,
         enabled = pageEnabled && own && !noMulti,
-        disabledHint = hint,
         onCollect = { collect -> setWaitMultiWindow(keyId, !collect) },
         onWindow = { v ->
             //  **写哪一位要现读一次配置**，不能用上面那个 `multi` 快照：用户刚拨完判定时机、
@@ -280,12 +276,6 @@ internal fun SettingsPage.clickKeyParams(
                 //  **显示的是生效值**：没开独立设置时就是公共那一份（与判定侧同一个取法）
                 value = if (own) key.clickThenLongPressMs else configState.config.value.global.clickThenLongPressMs,
                 enabled = pageEnabled && own && thenLongOn,
-                disabledHint =
-                    when {
-                        !own -> I18n.get(Strings.KEY_SETTINGS_NEED_OWN)
-                        pageEnabled && !thenLongOn -> I18n.get(Strings.BINDING_NO_THEN_LONG_GESTURE)
-                        else -> pageDisabledHint
-                    },
                 onCommit = { v -> writeClickThenLongPressMs(keyId, v) },
             ),
     )
@@ -322,13 +312,11 @@ internal fun SettingsPage.writeMultiWaitMs(
  *
  * @param value 这一根滑杆显示的按住时长（毫秒）
  * @param enabled 这一根能不能拖
- * @param disabledHint 灰着被拖一下时的说法（`null` = 用整页那句）
  * @param onCommit 写这个数，返回「写盘成没成」：滑杆失败时要拨回原值
  */
 internal class DelayParamSource(
     val value: Int,
     val enabled: Boolean,
-    val disabledHint: String? = null,
     val onCommit: (Int) -> Boolean,
 )
 
@@ -351,68 +339,61 @@ internal fun SettingsPage.writeClickThenLongPressMs(
  *  提前落盘等于替用户按了那颗「确认」。
  *
  * @param enabled 这一页能不能改（整页闸门 × 这一块的「跟随默认」）
- * @param disabledReason 灰着被点一下时说的那句（`null` = 用整页那句）
  */
 @Composable
 internal fun SettingsPage.SceneChainReleaseCard(
     target: BindingTarget.Scene,
     enabled: Boolean,
-    disabledReason: String? = null,
 ) {
     val block = branchDraftNow().scenes.getOrNull(target.sceneAt) ?: return
     val action = block.chainRelease.takeUnless { it is Action.Follow } ?: Action.None
-    var picking by remember { mutableStateOf(false) }
-    CardList(
-        rows =
-            listOf(
-                CardRow.Switch(
-                    title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_TITLE),
-                    summaryOn = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_DESC_ON),
-                    summaryOff = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_DESC_OFF),
-                    icon = PageIcons.LongRelease,
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SwitchPreference(
                     checked = block.chainReleaseOn,
+                    onCheckedChange = { on -> target.bindChainRelease(on = on) },
+                    title = I18n.get("binding_long_press_release_title"),
+                    //  副标题真假各一句：按 checked 取那一句（与旧开关行的口径一致）。
+                    summary =
+                        if (block.chainReleaseOn) {
+                            I18n.get("binding_long_press_release_desc_on")
+                        } else {
+                            I18n.get("binding_long_press_release_desc_off")
+                        },
                     enabled = enabled,
-                    disabledHint = disabledReason,
-                ) { on ->
-                    target.bindChainRelease(on = on)
-                },
-                CardRow.Item(
-                    title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_ACTION),
-                    summary = releaseActionTitle(action.token) { appNameOf(it) },
-                    icon = actionIcon(action.token),
-                    arrow = true,
-                    enabled = enabled,
-                    disabledHint = disabledReason,
-                    onClick = { picking = true },
-                    visible = block.chainReleaseOn,
-                ),
-            ),
-    )
-    //  挑动作：与长按那一族**同一个抽屉**，`chain = true` + `sceneAt` 决定落到草稿的哪一格
-    StepPickerSheet(
-        show = picking,
-        sheet =
-            StepSheetSpec(
-                title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_TITLE),
-                current = action,
-                onOpenPicker = { page ->
-                    picking = false
-                    when (page) {
-                        StepPickerPage.App -> {
-                            openAppPickerForRelease(chain = true, combo = target.comboId, sceneAt = target.sceneAt)
-                        }
+                    startAction = rowStartIcon(PageIcons.LongRelease),
+                )
+            }
+            //  动作那一行只在「松手」开着时出现（旧 `visible = block.chainReleaseOn`）：关着时没有可挑的东西。
+            if (block.chainReleaseOn) {
+                item {
+                    ActionPickerPreference(
+                        title = I18n.get("binding_long_press_release_action"),
+                        summary = releaseActionTitle(action.token) { appNameOf(it) },
+                        current = action,
+                        onPick = { token -> target.bindChainRelease(action = Action.parse(token)) },
+                        onOpenPicker = { page ->
+                            when (page) {
+                                StepPickerPage.App -> {
+                                    openAppPickerForRelease(chain = true, combo = target.comboId, sceneAt = target.sceneAt)
+                                }
 
-                        StepPickerPage.AppStop -> {
-                            openAppPickerForRelease(stop = true, chain = true, combo = target.comboId, sceneAt = target.sceneAt)
-                        }
-
-                        //  变量那一格这一趟不列（`StepSheetFilter.excludeTiles`），走不到这里
-                        StepPickerPage.Vars -> {}
-                    }
-                },
-                onPick = { token -> target.bindChainRelease(action = Action.parse(token)) },
-                onDismiss = { picking = false },
-                filter = StepSheetFilter(excludeTiles = true, includeNone = true),
-            ),
-    )
+                                StepPickerPage.AppStop -> {
+                                    openAppPickerForRelease(stop = true, chain = true, combo = target.comboId, sceneAt = target.sceneAt)
+                                }
+                            }
+                        },
+                        dialogTitle = I18n.get("binding_long_press_release_title"),
+                        enabled = enabled,
+                        startAction = rowStartIcon(actionIcon(action.token)),
+                        filter = ActionPickerFilter(includeNone = true),
+                    )
+                }
+            }
+        }
+    }
 }

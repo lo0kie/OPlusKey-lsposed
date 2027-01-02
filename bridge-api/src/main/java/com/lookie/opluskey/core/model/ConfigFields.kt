@@ -280,11 +280,7 @@ object ConfigFields {
     const val KEY_VIBRATE_STRENGTH_EXTRA = "key_vibrate_strength"
     const val KEY_TOAST_ON_RUN_EXTRA = "key_toast_on_run"
     const val KEY_TOAST_FLUID_EXTRA = "key_toast_fluid"
-    const val KEY_TOAST_NOTIFY_EXTRA = "key_toast_notify"
     const val KEY_TOAST_TEMPLATE_EXTRA = "key_toast_template"
-
-    /** 「多条命令逐条提示」的逐键那一格（`KeyConfig.stepNotice`）。 */
-    const val KEY_STEP_NOTICE_EXTRA = "key_step_notice"
 
     const val LANGUAGE_EXTRA = "language"
     const val COLOR_OS_API_EXTRA = "color_os_api"
@@ -947,6 +943,9 @@ object ConfigFields {
      */
     val F_REDUCE_ICONS = Field(null, Kind.Bool(GlobalConfig.DEFAULT_REDUCE_ICONS))
 
+    /** 「使用悬浮底栏」—— 纯显示偏好，判定与执行都不读。 */
+    val F_FLOATING_BOTTOM_BAR = Field(null, Kind.Bool(GlobalConfig.DEFAULT_FLOATING_BOTTOM_BAR))
+
     /**
      * 组合两列的排列次序（`GlobalConfig.waitComboSort` / `holdComboSort`）—— **只有落盘那一列**：
      * 那是页面自己的显示偏好，判定与执行都不读。
@@ -1096,9 +1095,6 @@ object ConfigFields {
         fun number(f: Field): kotlin.Int = map[f] as? kotlin.Int ?: (f.kind as? Kind.Number)?.default ?: 0
 
         fun text(f: Field): String = map[f] as? String ?: (f.kind as? Kind.Text)?.default.orEmpty()
-
-        /** 建这份取值表的原始映射（写方按字段表遍历时用）。 */
-        fun raw(): Map<Field, Any> = map
     }
 
     /**
@@ -1330,8 +1326,7 @@ fun Config.mapActions(transform: (Action) -> Action): Config =
 /**
  * 配置里**所有**动作的 token（顺序无关，可能有重复）—— 与 [mapActions] 同一份清单。
  *
- *  删除变量前的反查（`VariableRefs`）用它，免得那一边再抄一份「六处」的清单：
- *  抄一份的下场是「删命令认得组合规则、删变量不认得」，而两边都自称是唯一的遍历点。
+ *  面板清单、图标扫描与配置操作都用它，免得各处再抄一份「六处」的清单。
  */
 fun Config.actionTokens(): List<String> =
     buildList {

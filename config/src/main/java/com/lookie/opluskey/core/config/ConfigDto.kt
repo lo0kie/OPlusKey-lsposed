@@ -688,6 +688,7 @@ internal data class GlobalDto(
     /** 「减少界面图标」—— 老文件没有这一项，退回默认（画）。 */
     @SerialName("reduce_icons")
     val reduceIcons: Boolean = GlobalConfig.DEFAULT_REDUCE_ICONS,
+    val floatingBottomBar: Boolean = GlobalConfig.DEFAULT_FLOATING_BOTTOM_BAR,
     /**
      * 组合两列的排列次序（文本 id，取值见 `GlobalConfig.SORT_BY_CREATED` 那一组）。
      *
@@ -749,6 +750,7 @@ internal data class GlobalDto(
                 ConfigFields.F_ICON_TINT_SEED to iconTintSeed,
                 ConfigFields.F_SHOW_COMMON_COMMANDS to showCommonCommands,
                 ConfigFields.F_REDUCE_ICONS to reduceIcons,
+                ConfigFields.F_FLOATING_BOTTOM_BAR to floatingBottomBar,
                 ConfigFields.F_WAIT_COMBO_SORT to waitComboSort,
                 ConfigFields.F_HOLD_COMBO_SORT to holdComboSort,
                 //  公共设置里的「单击」三项：老文件缺项按默认读（见各自字段的 KDoc）
@@ -797,6 +799,7 @@ internal data class GlobalDto(
                 iconTintSeed = g.iconTintSeed,
                 showCommonCommands = g.showCommonCommands,
                 reduceIcons = g.reduceIcons,
+                floatingBottomBar = g.floatingBottomBar,
                 waitComboSort = g.waitComboSort,
                 holdComboSort = g.holdComboSort,
                 //  公共设置里的「单击」三项（v65 起是活字段，不再是 `null`）

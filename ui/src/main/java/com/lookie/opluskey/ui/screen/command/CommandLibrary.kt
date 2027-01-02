@@ -1,14 +1,8 @@
 package com.lookie.opluskey.ui.screen.command
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import com.lookie.opluskey.command.ActionRunner
 import com.lookie.opluskey.core.config.CommandLibrary
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
@@ -19,15 +13,11 @@ import com.lookie.opluskey.core.model.bindsToken
 import com.lookie.opluskey.core.model.clearCommandBehavior
 import com.lookie.opluskey.core.model.mapActions
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMMAND
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.tickNow
-import com.lookie.opluskey.ui.model.page.GRID_GAP
 import com.lookie.opluskey.ui.model.text.isTypingCommandPrefix
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.write.saveCommands
 import com.lookie.opluskey.ui.write.write
-import kotlin.math.roundToInt
 
 internal fun SettingsPage.testCommand(cmd: Command) {
     XLog.w("测试命令：${cmd.name}（${cmd.kind.id}）—— 在设置页进程里直接执行")
@@ -38,7 +28,6 @@ internal fun SettingsPage.testCommand(cmd: Command) {
     //  先派发再报错，读起来像「试过了，没反应」。
     if (!cmd.hasContent) {
         XLog.w("测试命令：这条命令是空的，不派发")
-        hint(I18n.get(Strings.COMMAND_FAILURE_EMPTY), slot = HINT_SLOT_COMMAND)
         return
     }
     //  **格式不支持的同样拦在派发之前**（用户口径：不支持的命令也不允许测试）：那种正文解析出来
@@ -50,14 +39,12 @@ internal fun SettingsPage.testCommand(cmd: Command) {
     if (cmd.kind == CommandKind.SINGLE && !Action.hasSupportedFormat(cmd.single) && !isTypingCommandPrefix(cmd.single)) {
         //  正文可能内嵌令牌 / 密码（`shell:` 那一类）：走与执行侧同一套脱敏，不再截前 32 字符
         XLog.w("测试命令：正文格式不支持，不派发（${XLog.redactCommand(cmd.single)}）")
-        hint(I18n.get(Strings.COMMAND_FORMAT_REQUIRED), slot = HINT_SLOT_COMMAND)
         return
     }
     //  **只写了前缀也不算有内容**（`shell:` 后面空着、或只有空格）：它过了格式闸，
     //  派下去却是一条空命令 —— 与「空命令」同一个症状（点了测试、什么都没发生）。
     if (cmd.kind == CommandKind.SINGLE && !Action.hasBody(cmd.single)) {
         XLog.w("测试命令：只有前缀、没有正文，不派发（${XLog.redactCommand(cmd.single)}）")
-        hint(I18n.get(Strings.COMMAND_FAILURE_EMPTY), slot = HINT_SLOT_COMMAND)
         return
     }
     // 页面动作失败绝不外抛（本文件里其它入口都是这条纪律）：测试命令直接跑在点击回调上，
@@ -66,7 +53,6 @@ internal fun SettingsPage.testCommand(cmd: Command) {
         testRunner(context).runTest(cmd, configState.config.value)
     } catch (e: Throwable) {
         XLog.w("测试命令失败（已忽略）：${cmd.name}", e)
-        hint(I18n.get(Strings.TOAST_COMMAND_TEST_FAILED), slot = HINT_SLOT_COMMAND)
         return
     }
     //  注意：这里只能保证「**已派发**」，不是「已完成」：单条 `keyevent:` 是
@@ -74,7 +60,6 @@ internal fun SettingsPage.testCommand(cmd: Command) {
     //  （`postDelayed` 续步）的**完成**晚于这一行 —— 说「已执行」是把派发说成了完成。
     //  命令可能一点可见动静都没有，没有这句分不清「发了」和「没反应」，所以保留提示、改口径
     //  （失败仍会由 `CommandFailure` 那条另弹一句）。
-    hint(I18n.get(Strings.TOAST_COMMAND_TRIGGERED), slot = HINT_SLOT_COMMAND)
 }
 
 /**
@@ -141,80 +126,11 @@ internal fun SettingsPage.commandNameDuplicated(
 }
 
 /**
- * 一行命令卡的**布局参数** —— 从签名里挪出来的一格。
- *
- *  这几个值本来就是**一起**定的：卡数与列数由同一个
- *  `chunked(columns)` 与分宽共用，两个上下限由「这一行里有没有多条命令」一起算
- *  （见 `SavedCommands`）。散成四个参数时，调用点读起来像四件互不相干的事。
- *
- * @param tileCount 这一行的卡数（不足 [columns] 时右侧留空）
- * @param columns 这一行按几列分宽度 —— 由调用点用 `gridColumnCount` 算好传进来，
- *   与它 `chunked` 用的是**同一个**数（分块与分宽各算一遍会在宽度卡在临界点时让最后一行错位）。
- * @param minHeightRatio 行高下限 = 卡宽 × 本值（单条给 [SINGLE_CARD_MIN_HEIGHT_RATIO]，多条给 `1f`）。
- * @param maxHeightRatio 行高上限 = 卡宽 × 本值；`0f` 表示不封顶。
- *
- *   现在两条都封在 `1f`（正方形）：一条命令的摘要 / 步骤长短差得很远，长的那几条能把卡片撑到
- *   两三个正方形高，一列里只剩它一张，网格看着像断了。放不下的内容由**卡片自己**收
- *   （单条摘要在 `maxLines` 上封顶、多条把装不下的步骤换成一行「…」，见 `SavedCommands`）——
- *   不靠这一层硬裁：硬裁是从某一行中间断开的，连省略号都没有。
- *   `0f` 这一档仍然留着：封顶是调用点的口径，不是这个布局的能力。
- */
-internal class TileRowSpec(
-    val tileCount: Int,
-    val columns: Int,
-    val minHeightRatio: Float,
-    val maxHeightRatio: Float = 0f,
-)
-
-/**
- * 命令卡片的一行：宽度平分、同行等高、且不矮于正方形。
- *
- * `Row` 做不到（`weight` 只分宽度、`IntrinsicSize.Min` 量不出正方形下限），所以自己量
- * 两趟：先按宽度平分量各卡自然高度，行高取「最高那张」与卡宽的较大者，再按行高重量。
- *
- * 布局参数收在 [TileRowSpec] 里（理由见那边）。
- */
-@Composable
-internal fun CommandTileRow(
-    spec: TileRowSpec,
-    modifier: Modifier = Modifier,
-    tile: @Composable (Int) -> Unit,
-) {
-    Layout(
-        content = { repeat(spec.tileCount) { index -> tile(index) } },
-        modifier = modifier,
-    ) { measurables, constraints ->
-        val columns = spec.columns
-        val gapPx = GRID_GAP.roundToPx()
-        // 宽度平分：可用宽 − (列数−1) 个列距，除以列数 —— 与这行有几张卡无关。
-        val tileWidth = (constraints.maxWidth - gapPx * (columns - 1)) / columns
-        // 各卡自然高度用固有测量（`minIntrinsicHeight`）拿，不能 `measure()` 两次 —— 真机 R8 包会
-        // `IllegalStateException` 崩掉宿主进程；固有测量不占那次唯一的 measure 配额。
-        val contentHeights = measurables.map { it.minIntrinsicHeight(tileWidth) }
-        val natural = maxOf((tileWidth * spec.minHeightRatio).roundToInt(), contentHeights.max())
-        val rowHeight =
-            if (spec.maxHeightRatio > 0f) {
-                minOf(natural, (tileWidth * spec.maxHeightRatio).roundToInt())
-            } else {
-                natural
-            }
-        // 唯一一次 measure：按行高定量 —— 同行等高、不矮于下限
-        val placeables =
-            measurables.map {
-                it.measure(Constraints.fixed(tileWidth, rowHeight))
-            }
-        layout(constraints.maxWidth, rowHeight) {
-            placeables.forEachIndexed { index, p -> p.place(index * (tileWidth + gapPx), 0) }
-        }
-    }
-}
-
-/**
  * 删一条命令 —— 绑定上那一处要清，否则留下的是指向空处的东西：
  *  绑到手势上的 `cmd:<名字>` → 改成「无操作」（不然按下去永远解析不到）。
  *
  *  **别的命令里那一步引用不在这里清**：多条命令的步骤可以引用单条（见
- *  `StepSheetFilter.singleCommandsOnly`），删掉被引用的那条之后，那一步会在展开时找不到目标、
+ *  `ActionPickerFilter.singleCommandsOnly`），删掉被引用的那条之后，那一步会在展开时找不到目标、
  * 跳过并报 `NOT_FOUND`（`CustomCommandRunner.resolveStep`）。清它得再扫一遍整个命令库并整份重写，
  * 而结果只是把「跳过 + 一句提示」换成「这一步凭空少掉」—— 后者更难看出发生过什么。
  */
@@ -230,7 +146,6 @@ internal fun SettingsPage.removeCommand(cmd: Command) {
     when (saveCommands(next, "删除命令：${cmd.name}")) {
         CommandsSave.Ok -> {
             clearDeletedCommandFromDrafts(cmd)
-            hint(I18n.get(Strings.TOAST_COMMAND_DELETED).format(cmd.name), slot = HINT_SLOT_COMMAND)
         }
 
         // 库已经删掉了（只是没通知到注入侧，提示由 saveCommands 给）——草稿该清还是清，

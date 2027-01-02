@@ -6,42 +6,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.HeaderIconButton
-import com.lookie.opluskey.ui.feedback.DisabledHint
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.kit.rememberRowIconColor
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.state.page.SettingsTarget
 import com.lookie.opluskey.ui.state.page.SettingsTargetState
-import com.lookie.opluskey.ui.wire.disabledClickReason
 import com.lookie.opluskey.ui.write.write
 import io.github.suqi8.coui.kmp.basic.Icon
 
-// 三页顶栏那颗「重置」（`eraser`）：更多选项 / 按键设置 / 独立设置。
+// 三页顶栏那颗「重置」（`restore`）：按键设置 / 独立设置 / 命令级按键行为。
 //
 //  一颗按钮 + 一张确认窗，**重置范围按页面各算一份**（[ResetScope]）：重置的是「这一页上的
 //  那几项」，不碰按键、组合、命令与别的页的设置 —— 那一档正门在首页 ⋮ 的「重置模块」，
 //  两者不该被同一颗按钮混为一谈。
 //
-//  放在这一层而不是各页各写一颗：三处的位置（顶栏最右）、禁用判据（整页只读）、确认窗形状
-//  必须一样，各写一遍迟早有三套。
+//  放在这一层而不是各页各写一颗：两处的位置（顶栏最右）、禁用判据（整页只读）、确认窗形状
+//  必须一样，各写一遍迟早有两套。
 
 /** 这颗「重置」管哪一页 —— 决定确认窗正文与写回范围。 */
 internal enum class ResetScope {
-    /** 「更多选项」：语言、主题、配色与「显示更详细的按键设置」。 */
-    ABOUT,
-
     /** 「按键设置」（公共设置）：接口、振动、提示、单击与组合参数。 */
     GENERAL,
 
     /** 「独立设置」：关掉主开关，并把**这一档**这一页上所有项写回默认值。 */
     KEY_SETTINGS,
+
+    /** 「命令级按键行为」：清空所有命令的行为覆盖，全部回到跟随默认。 */
+    COMMAND_BEHAVIOR,
 }
 
 /**
@@ -56,34 +53,46 @@ internal fun SettingsPage.HeaderReset(scope: ResetScope) {
     val writable = pageWritable()
     //  顶栏按钮不给图标上色 ⇒ 禁用态自己给：取全项目那一份两色（启用 / 禁用 + 统一过渡）
     val resetTint by rememberRowIconColor(enabled = writable, label = "HeaderResetIcon")
-    DisabledHint(if (writable) null else disabledClickReason()) {
-        HeaderIconButton(onClick = { asking = true }, enabled = writable) {
-            Icon(
-                PageIcons.MenuReset,
-                contentDescription = I18n.get(Strings.COMMON_RESET),
-                tint = resetTint,
-            )
-        }
+
+    HeaderIconButton(onClick = { asking = true }, enabled = writable) {
+        Icon(
+            PageIcons.MenuReset,
+            contentDescription = I18n.get("common_reset"),
+            tint = resetTint,
+        )
     }
+
+    ResetConfirmDialog(scope, asking) { asking = false }
+}
+
+/**
+ * 重置确认窗 —— 子页顶栏那颗（`GENERAL` / `KEY_SETTINGS`）共用同一份。
+ */
+@Composable
+internal fun SettingsPage.ResetConfirmDialog(
+    scope: ResetScope,
+    show: Boolean,
+    onDismiss: () -> Unit,
+) {
     ConfirmDialog(
-        show = asking,
-        title = I18n.get(Strings.COMMON_RESET),
+        show = show,
+        title = I18n.get("common_reset"),
         summary = I18n.get(messageOf(scope)),
-        action = I18n.get(Strings.COMMON_RESET),
-        onDismiss = { asking = false },
+        action = I18n.get("common_reset"),
+        onDismiss = onDismiss,
         onConfirm = {
-            asking = false
+            onDismiss()
             applyReset(scope)
         },
     )
 }
 
-/** 三页各自的正文 —— 说清「这一下会动什么、不会动什么」。 */
+/** 两页各自的正文 —— 说清「这一下会动什么、不会动什么」。 */
 private fun messageOf(scope: ResetScope): String =
     when (scope) {
-        ResetScope.ABOUT -> Strings.RESET_ABOUT_MESSAGE
-        ResetScope.GENERAL -> Strings.RESET_GENERAL_MESSAGE
-        ResetScope.KEY_SETTINGS -> Strings.RESET_KEY_SETTINGS_MESSAGE
+        ResetScope.GENERAL -> "reset_general_message"
+        ResetScope.KEY_SETTINGS -> "reset_key_settings_message"
+        ResetScope.COMMAND_BEHAVIOR -> "reset_command_behavior_message"
     }
 
 /**
@@ -96,18 +105,6 @@ private fun SettingsPage.applyReset(scope: ResetScope) {
     val cfg = configState.config.value
     val next =
         when (scope) {
-            ResetScope.ABOUT -> {
-                cfg.copy(
-                    global =
-                        cfg.global.copy(
-                            language = GlobalConfig.DEFAULT_LANGUAGE,
-                            theme = GlobalConfig.DEFAULT_THEME,
-                            palette = GlobalConfig.DEFAULT_PALETTE,
-                            detailedKeySettings = GlobalConfig.DEFAULT_DETAILED_KEY_SETTINGS,
-                        ),
-                )
-            }
-
             ResetScope.GENERAL -> {
                 cfg.copy(
                     commandBehaviors = emptyMap(),
@@ -155,6 +152,10 @@ private fun SettingsPage.applyReset(scope: ResetScope) {
 
             ResetScope.KEY_SETTINGS -> {
                 resetKeySettings(cfg)
+            }
+
+            ResetScope.COMMAND_BEHAVIOR -> {
+                cfg.copy(commandBehaviors = emptyMap())
             }
         }
     write(next, "reset=${scope.name.lowercase()}")

@@ -1,44 +1,27 @@
 package com.lookie.opluskey.ui.screen.binding
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
-import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.core.present.ActionCatalog
 import com.lookie.opluskey.core.present.commandExecIdentity
-import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.dialog.ModeMenuPopups
 import com.lookie.opluskey.ui.dialog.ModeMenuTarget
-import com.lookie.opluskey.ui.feedback.tickNow
 import com.lookie.opluskey.ui.kit.SectionTitle
+import com.lookie.opluskey.ui.kit.TileResponsiveGrid
 import com.lookie.opluskey.ui.kit.titleWithCount
-import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.tileIcon
-import com.lookie.opluskey.ui.model.page.GRID_GAP
-import com.lookie.opluskey.ui.model.page.GRID_ROW_GAP
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.model.page.gridColumnCount
 import com.lookie.opluskey.ui.model.text.actionRowView
 import com.lookie.opluskey.ui.model.text.durationText
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.wire.boundAppName
 import com.lookie.opluskey.ui.wire.linkReady
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
@@ -89,37 +72,15 @@ internal fun SettingsPage.BuiltInGrid(
             //  条数直接拼进标题（`系统操作 (12)`），不在行尾另起一格。
             SectionTitle(titleWithCount(ActionCatalog.groupTitleLabel(groupTitle), group.size))
 
-            // 这一段用一个**内层 Column** 单独带 `PAGE_MARGIN` 横向 padding，
-            // 标题在外层不受影响。
-            //
-            //  **列数按可用宽度算**（`gridColumnCount`）：最少一列，横屏 / 平板 / 大字模式下
-            //  宽过一档就自动多一列 —— 固定两列时右边会空出一大片，格子里那点字却还是被挤着。
-            BoxWithConstraints(
-                Modifier.padding(horizontal = PAGE_MARGIN),
+            //  布局、列数与左右边距全交给 COUI 响应式栅格（`TileResponsiveGrid`）；
+            //  横向格距仍保持 16dp（见 `TileResponsiveGrid`）。
+            TileResponsiveGrid(
+                //  写成 `LaunchedEffect`（在网格里）而不是组合期直接赋值 —— 组合期只读不写是本项目的纪律。
+                onColumnsChanged = { st.columns = it },
             ) {
-                val columns = gridColumnCount(maxWidth)
-                //  把真实列数告诉状态：方向键的分行表按它算（见 `BindingGridState.columns`）。
-                //  写成 `LaunchedEffect` 而不是组合期直接赋值 —— 组合期只读不写是本项目的纪律。
-                LaunchedEffect(columns) { st.columns = columns }
                 val base = groupBases[groupIndex]
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(GRID_ROW_GAP),
-                ) {
-                    for (rowIndices in (base until base + group.size).chunked(columns)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            // 上下左右间距保持一致；不再给焦点圈留补偿（见 `GRID_GAP` 的注释）
-                            horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
-                        ) {
-                            rowIndices.forEach { index ->
-                                BuiltInTile(st, index, enabled, Modifier.weight(1f))
-                            }
-                            // 最后一行不满时补空位：不补的话剩下那格会被 weight 撑到整行宽
-                            repeat(columns - rowIndices.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
+                for (index in base until base + group.size) {
+                    BuiltInTile(st, index, enabled, Modifier)
                 }
             }
         }
@@ -192,81 +153,27 @@ private fun SettingsPage.BuiltInTile(
     }
 }
 
-/**
- * 「自定义命令」那一段 —— **始终在**：没有命令时给一行「去创建自定义命令」
- * （整段不出现的话，网格里就看不出这块地方是干什么的）。样式与网格同一套纵向节奏。
- */
+/** 「自定义命令」那一段 —— 只在命令库非空时出现，样式与网格同一套纵向节奏。 */
 @Composable
 internal fun SettingsPage.CustomCommandsGrid(
     st: BindingGridState,
     enabled: Boolean,
-    onCreateCommand: () -> Unit,
 ) {
     val commandsByToken =
         remember(configState.commands.value) {
             configState.commands.value.associateBy { it.token }
         }
-    //  与内置网格同一条规则：列数按可用宽度算（`gridColumnCount`），最少一列。
-    BoxWithConstraints(
-        Modifier.padding(horizontal = PAGE_MARGIN),
-    ) {
-        val columns = gridColumnCount(maxWidth)
-        //  与内置网格同一个值（同一页、同一段横向边距）；这里再写一次是为了「自定义命令多到
+    //  与内置网格同一条规则：布局、列数与左右边距都走 COUI 响应式栅格（`TileResponsiveGrid`）。
+    TileResponsiveGrid(
+        //  与内置网格同一个值（同一页、同一份 COUI 栅格）。这里再写一次是为了「自定义命令多到
         //  内置网格被折叠」的那种布局下也一定被设过。
-        LaunchedEffect(columns) { st.columns = columns }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(GRID_ROW_GAP),
-        ) {
-            if (st.specs.size <= st.builtInCount) {
-                CreateCommandRow(enabled, onCreateCommand)
-            } else {
-                // 焦点索引 `[builtInCount, totalCount)` —— 与 `specs` 下标一一对应
-                for (rowIndices in (st.builtInCount until st.totalCount).chunked(columns)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
-                    ) {
-                        rowIndices.forEach { index ->
-                            CustomTile(st, index, enabled, commandsByToken, Modifier.weight(1f))
-                        }
-                        repeat(columns - rowIndices.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
+        onColumnsChanged = { st.columns = it },
+    ) {
+        // 焦点索引 `[builtInCount, totalCount)` —— 与 `specs` 下标一一对应
+        for (index in st.builtInCount until st.totalCount) {
+            CustomTile(st, index, enabled, commandsByToken, Modifier)
         }
     }
-}
-
-/**
- * 还没保存过任何命令时那一行 —— 整行可点，进「自定义命令」页新增一条（与 FAB 同一个去处）。
- *
- *  **不画副标题**（用户口径）：原先下面那句「一条命令或多个动作」在标题已经把这一格说清之后
- *  只是重复一遍；同页其它格子的小字写的是「这一格现在绑着谁」，这一格没有那个东西可说。
- */
-@Composable
-private fun SettingsPage.CreateCommandRow(
-    enabled: Boolean,
-    onCreateCommand: () -> Unit,
-) {
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = I18n.get(Strings.BINDING_CREATE_CUSTOM_COMMAND),
-                    icon = PageIcons.CommandCode,
-                    // 行尾箭头：「这一行后面还有一页」（它不是弹浮层的入口格，所以不画那颗选择器字形）
-                    arrow = true,
-                    enabled = enabled,
-                    onClick = {
-                        onCreateCommand()
-                    },
-                ),
-            ),
-        // 这张卡在**已经带左右边距的网格段**里，所以自己不再加一档
-        margin = 0.dp,
-    )
 }
 
 /** 自定义命令网格里的一格。 */
@@ -292,28 +199,6 @@ private fun SettingsPage.CustomTile(
         val cmd = commandsByToken[spec.token]
         val current = st.target.actionIn(configState.config.value)
         val selected = ActionCatalog.isSelected(spec, current)
-        // 「进这条命令的编辑页」—— **已选中时再点一次**就是唯一入口（长按不接，见 `ActionTile`）。
-        //
-        //  走 `draft.load` 而**不是** FAB 那条 `navigateToCommands` —— 后者会先 `draft.reset()`
-        //  （那是「新增」的入口），这里要的正是「把这条命令灌进表单」，
-        //  与「自定义命令」页里轻点已保存命令同一个入口。
-        val openEditor = {
-            if (cmd != null) {
-                // 自定义命令这一格不是 `CardRow`（它是网格里的一格），振动仍自己叫一声；
-                // 走页面那条通用通道（`tickNow`），判据与列表行完全同一份。
-                tickNow()
-                XLog.w("手势页打开自定义命令编辑：${cmd.name}")
-                // 这里直接 `load`、不走 `loadDraft` 那个「先问一句」：草稿脏了必然还在
-                // 「自定义命令」页 —— 退出那一页时 `goBack` 已经问过并 `draft.reset()`。
-                //  走 `loadDraft` 反而更糟：它会把确认窗挂起，而那个窗画在「自定义命令」页上、
-                //  此刻根本没组合 ⇒ 按下去什么都不发生。
-                commandDraft.draft.load(cmd)
-                navTo(Screen.COMMANDS)
-            } else {
-                //  静默 return 的话「点不动」在日志里没有凭据 —— 至少说清是找不到那条命令
-                XLog.w("手势页打开自定义命令编辑：这条绑定不是 `cmd:`（${spec.token}），跳过")
-            }
-        }
         ActionTile(
             spec = spec,
             icon = tileIcon(spec),
@@ -331,15 +216,12 @@ private fun SettingsPage.CustomTile(
             subtitle =
                 cmd?.let { c ->
                     if (c.kind == CommandKind.SERIAL) {
-                        if (c.parallel) I18n.get(Strings.COMMAND_PARALLEL_TITLE) else durationText(c.stepDelayMs)
+                        if (c.parallel) I18n.get("command_parallel_title") else durationText(c.stepDelayMs)
                     } else {
                         commandExecIdentity(c)
                     }
                 },
-            // **已经选中的再点一次 = 「我要改它」**，不是「重新绑一遍」，
-            // 所以走编辑；没选中时才是「选中绑定」。这一格不再接长按 ——
-            // 「选中 → 再点一次」两步本来就走得通，长按只是同一件事的第二个入口。
-            onClick = { if (selected) openEditor() else bindingSelect(st, spec, enabled) },
+            onClick = { bindingSelect(st, spec, enabled) },
         )
     }
 }

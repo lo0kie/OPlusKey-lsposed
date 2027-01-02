@@ -15,14 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
-import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.GestureTrigger
-import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.SceneRule
 import com.lookie.opluskey.core.model.TimeRange
-import com.lookie.opluskey.core.present.comboKeyNames
 import com.lookie.opluskey.core.present.comboLabel
 import com.lookie.opluskey.core.present.comboLabelOf
 import com.lookie.opluskey.ui.Screen
@@ -81,7 +77,7 @@ internal fun SettingsPage.BranchTimeRangeDialog(
 
     FrostedDialog(
         show = show,
-        title = I18n.get(Strings.COMMAND_COND_TIME_NAME),
+        title = I18n.get("command_cond_time_name"),
         onDismiss = onDismiss,
         // 没有输入框，弹窗照常把键盘收掉
         hideImeOnShow = true,
@@ -111,7 +107,7 @@ internal fun SettingsPage.BranchTimeRangeDialog(
             TimeWheel(
                 spec =
                     TimeWheelSpec(
-                        label = I18n.get(Strings.COMMAND_COND_TIME_START),
+                        label = I18n.get("command_cond_time_start"),
                         hour = startHour,
                         minute = startMinute,
                         onHourChange = { startHour = it },
@@ -122,7 +118,7 @@ internal fun SettingsPage.BranchTimeRangeDialog(
             TimeWheel(
                 spec =
                     TimeWheelSpec(
-                        label = I18n.get(Strings.COMMAND_COND_TIME_END),
+                        label = I18n.get("command_cond_time_end"),
                         hour = endHour,
                         minute = endMinute,
                         onHourChange = { endHour = it },
@@ -166,8 +162,8 @@ private fun TimeWheel(
     ) {
         Text(
             text = spec.label,
-            style = COUITheme.textStyles.footnote1,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            style = COUITheme.textStyles.bodyS,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
         )
         TimePicker(
@@ -290,15 +286,6 @@ internal class BranchMenuState {
     var exitingCond: CondRef? by mutableStateOf(null)
 
     /**
-     * **刚插入**的那一条条件；`null` = 没有。
-     *
-     *  新插的行要先以「不可见」组合一帧、再显出来，否则 `AnimatedVisibility` 首帧就可见、
-     *  不会播进场（与 `BranchRow` 里 `MutableTransitionState(!spec.fresh)` 同一个道理）。
-     *  播完由 `rememberFreshRow` 清掉：不清的话页面一重建，这一行会再播一遍进场。
-     */
-    var freshCond: CondRef? by mutableStateOf(null)
-
-    /**
      * 收起条件菜单（并抹掉「改第几条」）—— 两处归一次，末尾谁都不许漏掉下标：
      * 留着上一位的话，下次打开会先落在「上次改的那一条」上。
      */
@@ -314,51 +301,17 @@ internal data class CondRef(
     val index: Int,
 )
 
-// 「这一档配了系统场景」那句常驻提示的文案 —— 从 `CommandBranches.kt` 拆出来：
-//  那边是条件表本身（一行一条规则的编辑区），这一支只回答「这一档会不会被场景先拦下」。
-
 /**
- * 这一档配了「系统场景」时该说的那句话；null = 没配（或那几条全停用了）。
- *
- *  消费方是页面里那条**常驻**提示（按键绑定页 / 组合键编辑页）：场景先判、命中就轮不到
- *  这一档绑的动作。不说一句，改完绑定按下去走的不是它。
- *  只算**启用中**的规则 —— 停用的拦不住任何东西，提它只会误导。
- */
-internal fun SettingsPage.branchScenarioNotice(key: KeyId): String? =
-    scenarioNotice(
-        configState.config.value
-            .key(key)
-            .scenes,
-    )
-
-/** 组合键那一侧的同一句话（规则挂在 combos 上，不在 keys 上）。 */
-internal fun SettingsPage.comboScenarioNotice(comboId: String): String? {
-    val combo =
-        configState.config.value.combos
-            .firstOrNull { it.id == comboId } ?: return null
-    return scenarioNotice(combo.scenes)
-}
-
-/** 规则表里有启用中的那几条，就报出条数；一条都没有 / 全停用 → null（整段不画）。 */
-private fun scenarioNotice(rules: List<SceneRule>): String? {
-    val count = rules.count { it.enabled }
-    if (count == 0) return null
-    return I18n.format(Strings.COMMAND_BRANCH_SCENARIO_COUNT, count)
-}
-
-/**
- * 菜单里「系统场景」那一行的**子标题** —— 与 [scenarioNotice] 同一条判据（只数启用中的），
- * 差别只在一条都没有时**不返回 null**：菜单里那一行始终在，子标题得有个说法
- * （「没有添加系统场景」），空着会读成「这一行没有说明」。
+ * 菜单里「系统场景」那一行的**子标题**
  *
  *  措辞比页面横幅短一档（不带「当前手势」）：菜单行的子标题窄，带上那四个字会折行。
  */
 internal fun scenarioMenuSummary(rules: List<SceneRule>): String {
     val count = rules.count { it.enabled }
     return if (count == 0) {
-        I18n.get(Strings.COMMAND_BRANCH_SCENARIO_NONE_MENU)
+        I18n.get("command_branch_scenario_none_menu")
     } else {
-        I18n.format(Strings.COMMAND_BRANCH_SCENARIO_COUNT_MENU, count)
+        I18n.format("command_branch_scenario_count_menu", count)
     }
 }
 
@@ -388,9 +341,6 @@ internal fun SettingsPage.branchDraftNow(): BranchDraft = branchDraft.now()
 /**
  * 「这一趟在编哪一颗键 / 哪一组组合键」—— 顶栏那行小标题与表尾注脚共用这一句。
  *
- *  **成员名字由 [branchOwnerNames] 给**，这里只负责压成一串（单键不套框、多颗各套一对 `[ ]`）：
- *  顶栏副标题要的是**逐个上样式的名单**（每颗画一枚圆角框），拼好的句子只能给纯文字的地方用。
- *
  *  **单键不套**（用户口径：只有一个键名时不要方框）：这一行本来就只装一个名字，
  *  套上 `[ ]` 只是多一层噪声 —— 而 `快捷键` 三个字旁边还有副标题的位置说明它是什么。
  */
@@ -404,26 +354,6 @@ internal fun SettingsPage.branchOwnerLabel(): String {
     }
     return comboLabelOf(listOf(editingKeyName()))
 }
-
-/**
- * 同一个「在编谁」的**成员键名**（一档组合有几颗就是几个名字）—— 顶栏副标题按名单画框。
- *
- *  「单键叫什么、组合的成员是谁」只有这一份实现：[branchOwnerLabel] 由它压成一串，
- *  两个读者（顶栏、表尾注脚）不会长出不同叫法。
- *
- *  三样都由调用点给（而不是收成 `SettingsPage` 的扩展）：这一支是纯取名、不碰页面状态，
- *  于是「页面扩展成员」那本账不会因为多一个读者就涨一格。
- */
-internal fun branchOwnerNames(
-    cfg: Config,
-    comboId: String?,
-    keyLabel: String,
-): List<String> =
-    if (comboId != null) {
-        cfg.combos.firstOrNull { it.id == comboId }?.let { comboKeyNames(cfg, it) } ?: listOf(comboId)
-    } else {
-        listOf(keyLabel)
-    }
 
 /**
  * 点场景块里**某一档的动作行** → 进「场景动作」页编那一档（用户口径：不再是弹抽屉）。
@@ -478,11 +408,3 @@ internal fun SettingsPage.sceneGesturePages(): List<GestureTrigger> {
  *  页号的含义会变，手势不会。
  */
 internal fun SettingsPage.sceneGesturePage(): Int = sceneGesturePages().indexOf(sceneBinding.gesture).coerceAtLeast(0)
-
-/**
- * 第 [at] 块自己**开没开** —— 停用的场景块命中也不会执行（判定侧只认启用的块），界面上整片灰。
- *
- *  找不到那块时回 `true`：那一帧这一页正在往下退（见 `BindingPagerScreen` 的「不在了」那一支），
- *  再压暗一次只会看到闪一下。
- */
-internal fun SettingsPage.sceneBlockEnabled(at: Int): Boolean = branchDraftNow().scenes.getOrNull(at)?.enabled != false

@@ -33,14 +33,16 @@ object CommandBehaviorCatalog {
     private const val BUILTIN_PREFIX = "builtin:"
     private const val TYPE_PREFIX = "builtin:type:"
 
-    /** 内置命令目录；状态变体只出现一次。 */
-    val builtInChoices: List<Choice> by lazy {
-        buildList {
-            ActionCatalog.GROUPS.forEach { (_, group) ->
-                group.forEach { appendTopLevel(it, this) }
-            }
-        }
+    /** 内置命令目录，按动作目录的小标题分组；状态变体只出现一次。 */
+    val builtInChoiceGroups: List<Pair<String, List<Choice>>> by lazy {
+        ActionCatalog.GROUPS
+            .map { (title, group) ->
+                title to buildList { group.forEach { appendTopLevel(it, this) } }
+            }.filter { it.second.isNotEmpty() }
     }
+
+    /** 内置命令目录；状态变体只出现一次。 */
+    val builtInChoices: List<Choice> by lazy { builtInChoiceGroups.flatMap { it.second } }
 
     /** 每条已保存的自定义命令各自一档。 */
     fun customChoices(commands: List<Command>): List<Choice> =

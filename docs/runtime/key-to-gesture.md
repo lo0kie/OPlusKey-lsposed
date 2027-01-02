@@ -702,3 +702,21 @@ UP    → 结掉组合那笔账；补发过 DOWN 的补一条 UP，否则跟着�
 
 与两种相邻语义的分界：**停用**（`enabled = false`）是整颗键不归模块（组合一起失效）；
 **主开关**是全部键不归模块。这一位是唯一「组合还算数、单键不归模块」的那一档。
+
+### ROM 原生「电源 + 音量」组合与模块的边界
+
+ROM 在输入层先判 `电源 + 音量±`（`KeyCombinationManager` → `KeyGestureController.handleKeyGesture`）。
+模块在两条线上与它交界，判据都收在 `contract` 的 `core/intercept/ChordPolicy.kt`（单测 `ChordPolicyTest`，
+CI 的 `gate` 会跑）：
+
+| 情形 | `romChordVerdict`（吞不吞 ROM 的截图判定） | `keepRomConsumed`（音量键还走不走系统） | 结果 |
+|---|---|---|---|
+| 模块组合已成立并覆盖这组键 | `SWALLOW` | 维持已消费 | 只执行组合动作；不截图、不调系统音量 |
+| 这组键里有非 `comboOnly` 的已接管键（例：电源普通接管 + 音量减只参与组合） | `SWALLOW` | 交回系统（`false`） | 不截图；原生音量减；电源键走自己的手势 |
+| 全是 `comboOnly` 且没有组合成立 | `PASS` | 不介入 | 系统原生截图照常 |
+| 任一成员被场景整键交还 | `PASS` | 不介入 | 交还系统 |
+
+- `ChordGuard`（`handleKeyGesture`）只读 `romChordVerdict`；`KeyHooks.comboConsumed`
+  （`KeyCombinationManager.isKeyConsumed`）只读 `keepRomConsumed`。
+- 「交回系统」那一格靠的是把 ROM 的「已消费」位改回 `false`：不改它，`isKeyGestureTriggered`
+  一置位，音量键的原生处理整条被跳过。

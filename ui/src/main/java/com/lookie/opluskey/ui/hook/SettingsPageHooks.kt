@@ -100,14 +100,6 @@ object SettingsPageHooks {
     @Volatile
     internal var stockRevealed = false
 
-    /**
-     * 顶栏标题：宿主的原文（首页用）。
-     *
-     * 顶栏自绘后，标题由模块页面自己渲染；这里只负责把宿主 Activity
-     * 的标题读出来交给页面（子页标题「按键绑定」也归页面管）。
-     */
-    private var hostTitle: String = ""
-
     // 按键绑定子页的标题挪进了页面（`SettingsPage.BINDING_TITLE`）——
     // 顶栏自绘后标题归页面自己渲染。
 
@@ -372,7 +364,6 @@ object SettingsPageHooks {
         if (stale != null) {
             XLog.w("换页：这个容器里已经有模块页（第二次进页）⇒ 先摘掉旧的再铺")
             (stale.parent as? android.view.ViewGroup)?.removeView(stale)
-            HostSession.page?.hints?.dispose()
             HostSession.page?.viewTree?.release()
             HostSession.page?.releasePreviewRunner()
             HostSession.page = null
@@ -509,16 +500,6 @@ object SettingsPageHooks {
             // 挡在模块控制之外 —— 顶栏的模糊在那儿断了、浮层的 dim 也到不了。
             // 现在只剩「露出宿主原版页面」时才盖（那一档模块页面是 GONE 的，没人画那一条）。
 
-            // 首页标题交给页面（子页标题「按键绑定」在页面里）
-            hostTitle =
-                try {
-                    activity.title?.toString().orEmpty()
-                } catch (e: Throwable) {
-                    XLog.d("读宿主标题失败（忽略）：${e.message}")
-                    ""
-                }
-            page.hooks.homeTitle = hostTitle
-
             // 返回：子页（按键绑定）→ 首页，首页 → 关页面。
             // (1) 页面顶栏自己的返回键（页面内部处理）；
             // (2) 系统返回 / 返回手势（终点是 `Activity#finish`，见 [BackInterception.installBackInterception]）。
@@ -530,7 +511,6 @@ object SettingsPageHooks {
                 //  旧页的**两样**都要收：提示队列（轮询）与 ViewTree 兜底 owner。
                 //  只收前者会让旧页的 FallbackOwners / ViewModelStore 一直挂到进程结束 ——
                 //  `clearPageRefs` 那条路收不了它：新实例先建、旧实例后销毁时它在那儿会早退。
-                HostSession.page?.hints?.dispose()
                 HostSession.page?.viewTree?.release()
             }
             HostSession.page = page
@@ -634,7 +614,6 @@ object SettingsPageHooks {
         BackInterception.unregisterBackCallback()
         HostSession.activity = null
         //  提示那几条协程也一起收掉：它们还挂在旧页面的作用域上，留着只会在没人看的时候醒一次
-        HostSession.page?.hints?.dispose()
         //  这一页自建的 ViewTree 兜底 owner 同样要放（换页那条路走 `attachOne`，关页没有下一页）
         HostSession.page?.viewTree?.release()
         HostSession.page?.releasePreviewRunner()

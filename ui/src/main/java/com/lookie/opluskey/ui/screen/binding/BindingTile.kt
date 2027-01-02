@@ -29,14 +29,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.lookie.opluskey.core.i18n.I18n
 import com.lookie.opluskey.core.present.ActionCatalog
+import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
-import com.lookie.opluskey.ui.kit.SECTION_TITLE_PAD_TOP
 import com.lookie.opluskey.ui.kit.TILE_HEIGHT
 import com.lookie.opluskey.ui.kit.TILE_SIDE_PADDING
 import com.lookie.opluskey.ui.kit.TileFocusRing
@@ -47,22 +46,24 @@ import com.lookie.opluskey.ui.model.page.ROW_ICON_SIZE
 import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.scenarioEntry
 import com.lookie.opluskey.ui.style.AnimatedFade
 import com.lookie.opluskey.ui.style.LocalMonetColors
 import com.lookie.opluskey.ui.style.appCardColors
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.BindingTarget
 import com.lookie.opluskey.ui.write.openBranchesFor
 import io.github.suqi8.coui.kmp.basic.Badge
 import io.github.suqi8.coui.kmp.basic.BadgeColors
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.CardListPosition
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import io.github.suqi8.coui.kmp.utils.PressFeedbackType
 
 /**
@@ -72,9 +73,8 @@ import io.github.suqi8.coui.kmp.utils.PressFeedbackType
  *  它会和标题抢横向空间（真机反馈「格子行尾的图标偏大」）。行尾那几种指示器（箭头 / 选择器 /
  *  勾选框 / 选中圆点）在同一位置四选一，必须同尺寸，否则格子里的内容会跟着挪。
  *
- *  **不并进 [com.lookie.opluskey.ui.model.ROW_END_ICON_SIZE]（24dp）**：那一档是行尾箭头 /
- *  选中圈的通用尺寸（首页、选择应用、关于页都用它），而那些行的可用宽度比两列的格子宽得多 ——
- *  这一档只属于网格。
+ *  **不并进行尾箭头 / 选中圈那一档通用尺寸（24dp）**：那一档给首页、选择应用、关于页那些行用，
+ *  它们的可用宽度比两列的格子宽得多 —— 这一档只属于网格。
  */
 internal val ENTRY_INDICATOR_SIZE = 20.dp
 
@@ -139,9 +139,8 @@ internal fun SettingsPage.ActionTile(
     // `contentColor`（标题 / 图标那一整片都吃它）⇒ 一次过渡整格同步。
     //
     //  选中那一档取 `primary`（强调色），与行尾指示字形、焦点圈同源 —— 全页「选中」只有这一个色。
-    //  **不能用 `onTertiaryContainer`**：那是压在三段容器（`tertiaryContainer`）底上的前景色，
-    //  而这张卡的底始终是 `surfaceContainer`，两者不是一对；Monet 那一档它还是三级色相
-    //  （与主色不是一个色族），选中格的标题会变成别的颜色（真机反馈「选中后标题取色不对」）。
+    //  **不能改用其他容器前景色**：卡片底是 `cardBackground`，两者不是一对；Monet 下三级色相
+    //  还与主色不是一个色族，选中格的标题会变成别的颜色（真机反馈「选中后标题取色不对」）。
     //  两档色（+ 选中那一档）取全项目那一份：禁用优先于选中，选中走 `primary`，
     //  过渡参数统一 —— 不在这一格再抄一遍三档判据。
     val contentColor by rememberRowIconColor(
@@ -152,21 +151,21 @@ internal fun SettingsPage.ActionTile(
     //  标题下面那行**小字**的配色（应用名 / 入口格档位 / 命令间隔），可用/禁用切换带过渡。
     //
     //  **Monet 那一档、且这一格是选中的，才换用强调色**：主题选 Monet 时 COUI 把
-    //  `onSurfaceVariantSummary` 映射到 MD3 的 `onSurfaceVariant`（见库里 `MonetMapping.kt`）——
+    //  `labelSecondaryVariant` 映射到 MD3 的 `onSurfaceVariant`（见库里 `MonetMapping.kt`）——
     //  那是一档「近乎无彩」的灰，整页底色、卡片、边线都被壁纸染过了，只有这行字还是灰的
     //  （真机反馈「格子的小标题没有 monet 配色」）。
     //  **但未选中的格子不能用它**：整片网格里每格的小字都亮着强调色，「强调色」就不再表示
     //  「这一格绑着当前手势」—— 一屏十几格全在喊，选中那格反而看不出来。所以只有选中格取
-    //  70% 的强调色，其余仍是 COUI 的 `onSurfaceVariantSummary`。
+    //  70% 的强调色，其余仍是 COUI 的 `labelSecondaryVariant`。
     //  **选中格还要比标题弱一档**：标题本身已经是 `primary`，小字若也取实色，两行会一模一样
     //  （真机反馈「小标题和主标题在 monet 下一样了」）—— 同一色族、淡一级，主次仍在。
-    //  非 Monet 那几档一律 `onSurfaceVariantSummary`（`0x66000000` / `0x66FFFFFF`）：那一档是压在
+    //  非 Monet 那几档一律 `labelSecondaryVariant`（`0x66000000` / `0x66FFFFFF`）：那一档是压在
     //  中性底子上标定出来的弱化色，换成强调色会在浅色底上糊成一片蓝。
     val mutedBase =
         if (LocalMonetColors.current && selected) {
             scheme.primary.copy(alpha = MONET_MUTED_ALPHA)
         } else {
-            scheme.onSurfaceVariantSummary
+            scheme.labelSecondaryVariant
         }
     val tileMutedColor by animateColorAsState(
         targetValue = if (enabled) mutedBase else contentColor,
@@ -176,7 +175,7 @@ internal fun SettingsPage.ActionTile(
     // 行尾那颗指示字形（选择器 / 勾选框 / 窗口 + 加号）的配色。
     //
     //  可用那两档照 COUI 的 `RadioButtonDefaults.radioButtonColors()`（选中 `primary`、未选中
-    //  `onSurfaceVariantActions`）。**禁用时不再分选中**：原先选中的那一格用 `disabledPrimary`，
+    //  `labelTertiary`）。**禁用时不再分选中**：原先选中的那一格用 `disabledPrimary`，
     //  那是一档带主题色的灰蓝 —— 整片网格都灰了，只有它还在「亮着选中的味道」，读起来像
     //  「这一格依旧被选中」，而这一档真正要说的是「这颗键现在不接管」（真机反馈）。
     //  勾选框的**形状**仍在，看得到绑的是哪一格；只是不再用主题色喊。
@@ -185,7 +184,7 @@ internal fun SettingsPage.ActionTile(
             when {
                 !enabled -> scheme.disabledSecondaryVariant
                 selected -> scheme.primary
-                else -> scheme.onSurfaceVariantActions
+                else -> scheme.labelTertiary
             },
         animationSpec = COLOR_TRANSITION_SPEC,
         label = "TileEntryIndicator",
@@ -204,7 +203,6 @@ internal fun SettingsPage.ActionTile(
             null -> selected
 
             ActionCatalog.ClickKind.PAGE_APP,
-            ActionCatalog.ClickKind.PAGE_VARS,
             ActionCatalog.ClickKind.MENU,
             -> true
 
@@ -302,7 +300,7 @@ internal fun SettingsPage.ActionTile(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = COUITheme.textStyles.body2,
+                            style = COUITheme.textStyles.bodyM,
                             fontWeight = FontWeight.Medium,
                             color = contentColor,
                             maxLines = 1,
@@ -322,11 +320,9 @@ internal fun SettingsPage.ActionTile(
                         //  标题跟着上下动一下）。取当前值之后，只有小字**真的出现 / 消失**时才播。
                         val subtitleShown = remember { MutableTransitionState(!subtitle.isNullOrBlank()) }
                         subtitleShown.targetState = !subtitle.isNullOrBlank()
-                        //  字号 12sp：**主题里没有这一档** —— 小两档是 `footnote1` = 13sp、`footnote2` = 11sp，
-                        //  中间空着。取 `footnote2` 只把字号提到 12sp（行高仍按它那档 1.143em 走，
-                        //  12 × 1.143 ≈ 13.7dp）：11sp 的汉字在这个格子里偏糊，13sp 又太接近标题（14sp）。
-                        //  这一行是补充值，与标题同档时两行争主次，格子一窄还先挤它。
-                        val subtitleStyle = COUITheme.textStyles.footnote2.copy(fontSize = 12.sp)
+                        //  COUI 2 的 `bodyXS` 正好是 12sp（行高约 1.143em）：比 13sp 的 `bodyS` 更小一档，
+                        //  又不会像旧主题的 11sp 小字那样发糊；与 14sp 的标题拉开主次。
+                        val subtitleStyle = COUITheme.textStyles.bodyXS
                         AnimatedVisibility(
                             visibleState = subtitleShown,
                             enter = VISIBILITY_ENTER,
@@ -346,7 +342,7 @@ internal fun SettingsPage.ActionTile(
                     //  入口格不再画单选圈（那读作「这一格是一个可选项」），按**点开去哪**分两种字形：
                     //  · 弹一层菜单（系统导航 / 系统按键 / 媒体控制 / 响铃状态 / 应用控制）→ 选择器字形
                     //    （[PageIcons.Selector]：一个框 + 右下角小三角，读作「点了要选点什么」）；
-                    //  · 进另一个页面（「自定义变量」→ 变量操作）→ **右箭头**（与菜单、列表那几处同一颗）。
+                    //  · 进另一个页面（「应用控制」→ 选择应用）→ **右箭头**（与菜单、列表那几处同一颗）。
                     //  · 第三种（`trailingDot`）是一枚实心圆点，只出现在「常用命令」那一段 ——
                     //    那里要说的是「这一格就是当前绑的」，不是「点了还有一层」。
                     //
@@ -371,7 +367,7 @@ internal fun SettingsPage.ActionTile(
                                         BadgeColors(
                                             containerColor = contentColor,
                                             contentColor = scheme.onPrimary,
-                                            strokeColor = scheme.surfaceContainer,
+                                            strokeColor = scheme.cardBackground,
                                         ),
                                 )
                             }
@@ -380,10 +376,9 @@ internal fun SettingsPage.ActionTile(
                         //  不走圆点就必须给得出 `Spec`：两个参数是同一个契约的两半
                         //  （给不出 `Spec` 的调用方，正是那个传 `trailingDot = true` 的）。
                         when (requireNotNull(clickKind)) {
-                            //  换页的入口（「自定义变量」→ 变量操作、「应用控制」→ 挑应用）
+                            //  换页的入口（「应用控制」→ 挑应用）
                             //  ⇒ 行尾那颗是右箭头（与菜单、列表那几处同一颗）。
                             ActionCatalog.ClickKind.PAGE_APP,
-                            ActionCatalog.ClickKind.PAGE_VARS,
                             -> {
                                 Icon(
                                     PageIcons.EnterArrow,
@@ -418,7 +413,7 @@ internal fun SettingsPage.ActionTile(
                                     modifier = Modifier.size(trailingSize),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    //  淡入淡出与旁边那片底色同源（[COLOR_FADE_SPEC]）
+                                    //  淡入淡出与旁边那片底色同源
                                     AnimatedFade(visible = selected) {
                                         Icon(
                                             PageIcons.TileChecked,
@@ -473,15 +468,14 @@ internal data class BindingPickers(
  *   · 方向键 / 确认键 —— 非当前页不能吃键，否则按键被它抢先消费掉。
  *
  * @param pickers 选择器入口回调（打开应用 / 控制中心磁贴）。
- * @param onCreateCommand 点「已保存的命令」那段里那行「去创建自定义命令」时进「自定义命令」页。
  * @param scroll 本页的滚动骨架（见 [BindingScroll]）。
  */
 @Composable
 internal fun SettingsPage.BindingList(
+    s: Screen,
     target: BindingTarget,
     page: BindingPageState,
     pickers: BindingPickers,
-    onCreateCommand: () -> Unit,
     scroll: BindingScroll,
 ) {
     val st = rememberBindingGridState(target, pickers.onAppControl)
@@ -494,7 +488,6 @@ internal fun SettingsPage.BindingList(
     LaunchedEffect(page.active) {
         if (!page.active) {
             st.tileMenu = null
-            // 「自定义变量」那两层抽屉不在这一页了也得收：它没有锚点，翻回来时会**自己弹出来**。
         }
     }
 
@@ -509,7 +502,7 @@ internal fun SettingsPage.BindingList(
     //  这一档的**系统场景入口卡** —— 场景先判、命中就轮不到下面这些绑定，所以这一页要摆一句；
     //  而它同时是这一页进「系统场景」的入口，于是**一条都没配时也留着这一行**
     //  （用户口径「不管有没有都显示」）：只配过才出现的话，没配过的人找不到这个功能。
-    //  说明 / 闸门 / 灰着那句话全在 [scenarioEntry] 里算 —— 组合页调的是同一支。
+    //  说明 / 闸门就地按同一个口径算（同一个字符串键、同一条判据）—— 组合页那一支见 [scenarioEntry]。
 
     //  滚动状态用**外面递进来的**那份（三个手势页共用一份）—— 分段控件在 pager 之外，
     //  要靠它算自己该滑到哪儿；预览阶段的方向键接管挂在链尾（见 `rememberBindingKeyHandler`）。
@@ -521,10 +514,12 @@ internal fun SettingsPage.BindingList(
         state = scroll.state,
         modifier = Modifier.onPreviewKeyEvent(onKey),
     ) {
-        //  顶栏叠在内容上，顶部这一块要自己让出来（动态值）；后面再加 `tabBlock` ——
-        //  那是**分段控件那条固定带**的高度，它**含自己那 8dp 下内边距**，
-        //  所以「带子与内容之间」那一档已经在里面了，这里不再另加 `PAGE_TOP_PADDING`。
-        Spacer(Modifier.height(currentHeaderHeight(scroll.behavior) + scroll.tabBlock))
+        //  顶栏叠在内容上，顶部让出「顶栏 + 手势标签带」（三页的手势带回顶栏 `bottomContent`）。
+        //  按**这一页自己的** `s` 取带高：切页转场时 `screen` 已翻到目标页，读它会让本页顶部
+        //  占位瞬间缩掉一截、内容上移到 tab 下面。
+        Spacer(Modifier.height(currentHeaderHeight(scroll.behavior) + bands[s].dp()))
+        //  首屏内容与手势标签带之间的留白 —— 摆在这一层，有没有「系统场景」入口卡都一样。
+        Spacer(Modifier.height(BINDING_FIRST_CARD_PAD_TOP))
         //  组合那一页的「触发方式」**不在内容里**：它是 ⋮ 菜单里那一行加一个单选窗
         //  （见 `ComboEditMenu`）—— 那条换的是这一档的判据，与页面里那些格子不是一回事。
         //  单键 / 场景没有这个维度。
@@ -537,41 +532,54 @@ internal fun SettingsPage.BindingList(
             //  这一份自己被停用（键 / 组合）时，这一条跟着「独立设置」一起灰 —— 用户口径：
             //  绑定禁用时系统场景入口也禁用。灰着点一下说的是同一句停用原因。
             val stopped = bindingTargetStopped(target)
-            CardList(
-                //  上边距取小标题那一档（这一张上面没有小标题，不让位就会贴着分段带）
-                modifier = Modifier.padding(top = SECTION_TITLE_PAD_TOP),
-                rows =
-                    listOf(
+            //  这一行的说明：规则表里有启用中的那几条就报条数，一条都没有 / 全停用用「还没有」那一句
+            //  （与 `scenarioEntry` 同一个口径：同一个字符串键、同一条判据）。
+            val enabledScenes = target.rulesIn(configState.config.value).count { it.enabled }
+            val sceneEntryTitle =
+                if (enabledScenes == 0) {
+                    I18n.get("command_branch_scenario_none")
+                } else {
+                    I18n.format("command_branch_scenario_count", enabledScenes)
+                }
+            Card(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+                cornerRadius = CARD_CORNER,
+            ) {
+                CardListGroup {
+                    item {
                         //  点这一行进「系统场景」的**这一档**（档位与「为谁编」都由 target 给 ——
                         //  单键清掉组合目标、组合带上它自己的 id，写成一处就不必两页各记一遍）。
-                        scenarioEntry(
-                            target = target,
+                        ArrowPreference(
+                            title = sceneEntryTitle,
+                            onClick = { openBranchesFor(target) },
                             enabled = stopped == null,
-                            disabledReason = stopped,
-                        ) {
-                            openBranchesFor(target)
-                        },
-                    ),
-            )
+                            startAction = rowStartIcon(PageIcons.CommandBranch),
+                        )
+                    }
+                }
+            }
         }
-        BindingGroups(target, page.enabled, st, onCreateCommand)
+        BindingGroups(target, page.enabled, st)
     }
 }
 
 /**
- * 一页手势绑定的滚动骨架 —— 三样东西在整条链路上是**一起动**的，收成一个参数免得每次往下传三份。
+ * 一页手势绑定的滚动骨架 —— 两样东西在整条链路上是**一起动**的，收成一个参数免得每次往下传。
  *
  *  @param state 本页的滚动状态 —— **每个手势页各持一份**（由 `BindingPagerScreen` 建）。
  *    注意：不能写「三个手势页共用同一个实例」：`ScrollState` 内部只有一个 `scrollableState`，
  *    而 pager 滑动时相邻两页同时在场、互相打架 ⇒「切回来就滚不动」。
- *  @param tabBlock 内容顶上要给分段控件留出的那一块（= 分段控件自己的高度，含它的上下内边距）。
- *    **必须与顶栏里那条分段控件一样高**：它让首屏第一行不被钉住的分段控件压住。
  */
 internal class BindingScroll(
     val behavior: ScrollBehavior,
     val state: ScrollState,
-    val tabBlock: Dp,
 )
+
+/** 首屏第一张卡到顶栏手势标签带下沿的留白 —— 含 `ChipTab` 带高测量的那一点差值。 */
+private val BINDING_FIRST_CARD_PAD_TOP = 28.dp
 
 /**
  * 这一页此刻的状态 —— 主开关开着吗、是不是 pager 的**当前页**。

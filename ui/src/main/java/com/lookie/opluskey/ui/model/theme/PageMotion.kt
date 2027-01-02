@@ -11,17 +11,20 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.fastRoundToInt
 import com.lookie.opluskey.core.model.GlobalConfig
-import com.lookie.opluskey.ui.kit.popupSurfaceColor
 import io.github.suqi8.coui.kmp.anim.AccelerateEasing
 import io.github.suqi8.coui.kmp.anim.DecelerateEasing
 import io.github.suqi8.coui.kmp.nav.runtime.NavProgrammaticEasing
 import io.github.suqi8.coui.kmp.nav.transition.NavMotion
 import io.github.suqi8.coui.kmp.nav.transition.NavSettleSpec
+import io.github.suqi8.coui.kmp.nav.transition.NavSwipeEdge
 import io.github.suqi8.coui.kmp.nav.transition.NavTransition
 import io.github.suqi8.coui.kmp.nav.transition.NavTransitions
+import io.github.suqi8.coui.kmp.nav.transition.navDirectionalTransition
+import io.github.suqi8.coui.kmp.nav.transition.navGraphicsTransition
 import io.github.suqi8.coui.kmp.theme.Colors
 import io.github.suqi8.coui.kmp.theme.darkColorScheme
 import io.github.suqi8.coui.kmp.theme.lightColorScheme
@@ -36,26 +39,16 @@ import io.github.suqi8.coui.kmp.theme.lightColorScheme
 //  分档只有两条，别再加第三档（加了就又出现「同一个页面上两种节奏」）：
 //   · **进 / 涨**（淡入、展开、淡入式位移）→ [DecelerateEasing]（t² 的镜像，起步快、收尾缓）；
 //   · **出 / 缩**（淡出、收缩、离场位移）→ [AccelerateEasing]（t²，起步缓、收尾快）。
+//
+//  根壳的一级页切换 / 底栏显隐走 `EaseInOut` + `tween(300)` / `tween(180)`，
+//  对齐 OEnhance 的 `AppRootShell` / `AppBottomBar`。
 
-/** 状态色 / 状态字形那一条过渡的时长 —— [COLOR_TRANSITION_SPEC] 与 [COLOR_FADE_SPEC] 共用这一个数。 */
+/** 状态色那一条过渡的时长。 */
 private const val COLOR_TRANSITION_MS = 200
 
 /** 全局统一颜色过渡曲线与时长（200ms 柔和减速，供全仓状态颜色切换）。 */
 internal val COLOR_TRANSITION_SPEC =
     tween<Color>(
-        durationMillis = COLOR_TRANSITION_MS,
-        easing = DecelerateEasing(),
-    )
-
-/**
- * 同一条曲线的**浮点版** —— 字形 / 图标那种「不是颜色、又要和颜色同时到位」的切换用它。
- *
- *  典型用法是 `Crossfade(animationSpec = COLOR_FADE_SPEC)`：形状没法插值，只能换字形，
- *  而换字形那一淡必须与旁边那片底色同一条曲线、同一个时长，否则同一次点击看着是「先亮后换」。
- *  两档共用 [COLOR_TRANSITION_MS]，别再各自写一份 `tween<Float>(200, …)`。
- */
-internal val COLOR_FADE_SPEC =
-    tween<Float>(
         durationMillis = COLOR_TRANSITION_MS,
         easing = DecelerateEasing(),
     )
@@ -192,7 +185,48 @@ internal const val PAGE_TRANSITION_MS = 350
 internal const val PAGE_SETTLE_STIFFNESS = 293f
 
 /**
- * 整页转场 —— 几何直接用库的 [NavTransitions.COUIDefault]，只把 settle 换成真机核对过的规格。
+ * 整页转场的 settle 规格：程序切换走 350ms + 库的 programmatic 曲线，手势提交 / 取消走弹簧。
+ *
+ * 带速度的 settle 不吃 `programmatic` 曲线、退回弹簧，刚度过低会让「点返回 350ms、手势松手 ~500ms」；阻尼仍是临界。
+ */
+private val PAGE_MOTION: NavMotion =
+    NavMotion(
+        programmatic =
+            NavSettleSpec.Tween(
+                durationMillis = PAGE_TRANSITION_MS,
+                easing = NavProgrammaticEasing,
+            ),
+        commit = NavSettleSpec.Spring(stiffness = PAGE_SETTLE_STIFFNESS),
+        cancel = NavSettleSpec.Spring(stiffness = PAGE_SETTLE_STIFFNESS),
+    )
+
+/**
+ * 单条 COUI 整页滑动的几何：顶层页整幅平移、被盖页视差 [coveredShift]。
+ *
+ * `COUIDefault` 的横向方向只按布局方向镜像；这里再叠加滑动边缘：右缘返回（手指向左滑）时
+ * 返回页朝左退场，左缘返回时朝右退场，让返回动画始终跟着手指方向走。`swipeEdge` 只在
+ * `graphicsLayer` 里读取，逐帧手势更新只重绘、不触发重组。
+ */
+private fun pageSlide(coveredShift: Float): NavTransition =
+    navGraphicsTransition(opaqueDepth = 1f, motion = PAGE_MOTION) { scope ->
+        val depth = scope.relativeDepth
+        val width = scope.layoutSize.width.toFloat()
+        val rtl =
+            when (scope.gesture?.swipeEdge) {
+                NavSwipeEdge.Right -> true
+                NavSwipeEdge.Left -> false
+                NavSwipeEdge.None, null -> scope.layoutDirection == LayoutDirection.Rtl
+            }
+        translationX =
+            if (depth <= 0f) {
+                ((if (rtl) -1f else 1f) * (-depth).coerceIn(0f, 1f) * width).fastRoundToInt().toFloat()
+            } else {
+                (if (rtl) 1f else -1f) * depth.coerceIn(0f, 1f) * width * coveredShift
+            }
+    }
+
+/**
+ * 整页转场 —— 几何同库的 `NavTransitions.COUIDefault`，只换 settle 规格并让返回方向跟随滑动边缘。
  *
  * `COUIDefault` 的 `relativeDepth -> translationX` 是「d ≤ 0（顶层之上）整幅 -d·width，d > 0（被盖页）视差 -d·width/4」，
  * 并把 d 钳在 `[-1, 0]`、位移吸附整像素。settle 不用库默认的 500ms，改用 350ms + 库自己那条
@@ -204,33 +238,20 @@ internal const val PAGE_SETTLE_STIFFNESS = 293f
  * 但具体落点不同 —— 统一到库那条之后，页面推拉与库自己的导航（菜单 / 弹窗的进出）走同一条曲线。
  */
 internal val PAGE_TRANSITION: NavTransition by lazy {
-    object : NavTransition by NavTransitions.COUIDefault {
-        override val motion: NavMotion =
-            NavMotion(
-                programmatic =
-                    NavSettleSpec.Tween(
-                        durationMillis = PAGE_TRANSITION_MS,
-                        easing = NavProgrammaticEasing,
-                    ),
-                //  手势提交 / 取消必须是弹簧：带速度的 settle 不吃 programmatic 曲线（Tween 带不上速度，库退回默认弹簧 ≈500ms）；
-                // 刚度抬到 [PAGE_SETTLE_STIFFNESS]，让点返回与手势松手都收敛在 ~350ms。
-                commit = NavSettleSpec.Spring(stiffness = PAGE_SETTLE_STIFFNESS),
-                cancel = NavSettleSpec.Spring(stiffness = PAGE_SETTLE_STIFFNESS),
-            )
-    }
+    navDirectionalTransition(
+        push = pageSlide(NavTransitions.COUI_COVERED_SHIFT_FRACTION),
+        predictivePop = pageSlide(NavTransitions.COUI_GESTURE_COVERED_SHIFT_FRACTION),
+    )
 }
 
 /**
  * 当前这套配色是不是暗色。
  *
- *  判据取 `background` 的亮度，不读系统设置：配色档可以被强制成浅色 / 深色 / Monet，
+ *  直接使用 COUI 2 配色对象自带的标记，不读系统设置：配色档可以被强制成浅色 / 深色 / Monet，
  *  系统那一位和实际画出来的颜色不一定一致。
- *
- *  **只有这一处判据**：菜单、抽屉、应用格子里那些「暗色要换一档色」的分支都读它 ——
- *  各自写一遍 `luminance() < 0.5f` 时，改动阈值就得把每个调用点翻一遍。
  */
 internal val Colors.isDarkScheme: Boolean
-    get() = background.luminance() < 0.5f
+    get() = isDark
 
 // 与宿主打交道的键名与节拍。 —— 从 PageConst.kt 拆出（同包搬迁，调用点不变）。
 
@@ -299,87 +320,13 @@ internal enum class AppTheme(
     }
 }
 
-// 页面上的颜色与透明度：磨砂 / 浮层 / 菜单分隔 / 主题色板。 —— 从 PageConst.kt 拆出（同包搬迁，调用点不变）。
-
-/**
- * 磨砂面上给不透明底色降 alpha 用的那一档（顶栏 + 底部工具条）。
- *
- *  注意：右下角那颗 FAB **不参与这一档** —— 它把底色调成**主题原色**（`colorScheme.primary`），
- *  乘这一档会掺进底下的糊里、显得发白，与主题色对不上。别再照着顶栏 / 工具条给它乘回去。
- *
- *  一律**按比例缩**（`color.alpha * 这一档`），不要 `copy(alpha = …)` 整个换 —— 深浅两套色板里
- *  同名色可能一个是实色、一个是半透（库深色板的 `surfaceContainer` 就是半透白），替换会把后者顶成亮色。
- */
-internal const val FROSTED_SURFACE_ALPHA = 0.67f
-
-/**
- * 浮层面板的本色 —— 浅色照搬库 `ListPopupContent` 那一对常量（COUI 的 `couiColorSurfaceTop`：
- * `coui_color_surface_top` 浅色 `#FFFFFF` / 夜间 `#333333`，库内是 private，只能照抄一份）；
- * 夜间那一档见 [POPUP_SURFACE_DARK]（比库原生的亮，与 [POPUP_FROSTED_ALPHA] 配套）。
- *
- *  为什么不能拿主题里那几档 `surface*` 顶替：面板要**比页面亮一档**——暗色下页面是纯黑
- *（实测 `#000000`）、卡片是 `#1a1a1a`，而 `surfaceContainerHighest` 只有 `#252525`，
- *  拿它当磨砂底色会比库原生面板还暗（真机反馈「暗色下底色太暗」）。
- */
-internal val POPUP_SURFACE_LIGHT = Color.White
-
-/**
- * [POPUP_SURFACE_LIGHT] 的夜间那一档 —— `#333333` 是库原生的值，这里取到 `#3d3d3d`、
- *  **亮一档**：面板底色降到半透（见 [POPUP_FROSTED_ALPHA]）之后，底下的糊会透过一部分，
- *  本色不抬这一档，落定后的面板就比库原生面板暗（真机反馈过「暗色下底色太暗」）。
- *  两笔账合起来是把**落定亮度**钉在库原生那一档，透上来的糊才有得看。
- */
-internal val POPUP_SURFACE_DARK = Color(0xFF3D3D3D)
-
-/**
- * 浮层磨砂底色的 alpha（**只给浮层菜单用**）—— 这一档就是「底下的糊能透上来多少」：
- *  越小糊越明显。它是**和 [POPUP_SURFACE_DARK] 一起调的**：糊的是底下的页面，暗色下页面接近纯黑，
- *  透得越多面板越黑 —— 所以本色抬亮一档，把落定亮度钉在库原生面板（`#333333`）那一档上。
- *  0.72 是比顶栏（[FROSTED_SURFACE_ALPHA]）略保一点、又明显看得见糊的位置；顶栏可以更低，
- *  是因为它背后恒是页面自己的滚动内容，而浮层可能压在任意画面上。
- *
- *  消费方只有浮层菜单（`ui/dialog/MenuPopup.kt` 里 `MenuPopup` 那层）。确认弹窗的面板走**另一档**
- *  [DIALOG_FROSTED_ALPHA]：同一门账，只是它面板大、底下更平，要更透才看得见糊。
- */
-internal const val POPUP_FROSTED_ALPHA = 0.72f
-
-/**
- * 确认弹窗面板底色的 alpha —— 比浮层菜单那一档（[POPUP_FROSTED_ALPHA]）**更透**。
- *
- *  这一档就是「底下的糊能透上来多少」：0.72 时糊只占 28%，而弹窗面板比菜单大得多、底下的页面又平
- *（一张卡片加一片空白），同一档看下来只剩一层底色、看不出背后糊过（真机反馈「生效了但不太明显」）。
- *  0.6 把糊的占比提到 40%，面板底下是糊过的内容一眼能认出来；再低正文压在花底上就发虚，到头了。
- *
- *  底色本色与浮层菜单共用（[popupSurfaceColor]），只有这一档分家。
- */
-internal const val DIALOG_FROSTED_ALPHA = 0.6f
-
-/**
- * 「按键绑定」主开关为关时分段控件的不透明度 —— 0.4。
- *
- * 只有分段控件需要这一手：它没有 `enabled` 参数；网格格子 / 长按卡都走 COUI 自己的
- * `enabled = false` 通道（用 `disabledColor`，不是把颜色整体调淡）。
- */
-internal const val DISABLED_ALPHA = 0.4f
-
-/**
- * 「加深带」那一档的 alpha（`ui/style/Dividers.kt` 的 `AppHeavyDivider` 读它）。
- *
- *  **组间那条槽**暗色要压得更重（`#333` 面板上压到 `#1f` 才看得出是一道槽）。
- *  细线那两条（0.14 / 0.10）随「所有分隔线统一出口」一起删掉了 —— 细线现在只认
- *  `AppDivider` 里那一档颜色。
- */
-internal const val MENU_GROUP_LINE_DARK_ALPHA = 0.32f
-
-internal const val MENU_GROUP_LINE_LIGHT_ALPHA = 0.08f
-
 internal const val APP_KIND_TAG_BG_ALPHA = 0.10f
 
 /**
  * 应用种类标签里「模块」那一档的颜色 —— 紫，两套主题各一值。
  *
  *  为什么不取库的色板：COUI 那套只有蓝（`primary`）与红（`error`）两个色相 —— 蓝给了「系统」、
- *  红是「不可打开」的警告档，第三个色相只能自己定一份。判据同 `popupSurfaceColor`（按 `background`
+ *  红是「不可打开」的警告档，第三个色相只能自己定一份。判据同主题背景（按 `background`
  *  亮度切），两档都取中等亮度：标签底是它自己的 10% 透明版，太深太浅都压不住。
  */
 internal val APP_KIND_MODULE_LIGHT = Color(0xFF7C4DFF)
@@ -402,11 +349,3 @@ internal val CLONE_TAG_DARK = Color(0xFF4DD0B1)
 internal val LIGHT_SCHEME = lightColorScheme()
 
 internal val DARK_SCHEME = darkColorScheme()
-
-/**
- * 栈顶之下那一页的压暗程度 —— 取 0.25（黑的 alpha）。
- *
- * 库在被盖页底下垫一层全屏黑，alpha = [PAGE_COVER_DIM] × 该页相对深度，静止时恒定压暗、推入渐深、弹出渐亮；
- * 再小压不住，再大暗得发灰。
- */
-internal const val PAGE_COVER_DIM = 0.25f

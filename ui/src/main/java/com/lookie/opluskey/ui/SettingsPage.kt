@@ -37,16 +37,27 @@ import com.lookie.opluskey.ui.state.command.TestRunnerCache
 import com.lookie.opluskey.ui.state.common.CommonCommandsEditState
 import com.lookie.opluskey.ui.state.page.ConfigState
 import com.lookie.opluskey.ui.state.page.HostLinkState
+import com.lookie.opluskey.ui.state.picker.ActionPickerRouteState
 import com.lookie.opluskey.ui.state.picker.AppPickerState
 import com.lookie.opluskey.ui.state.picker.AppPickerUiState
+import com.lookie.opluskey.ui.state.picker.ConditionPickerRouteState
 import com.lookie.opluskey.ui.state.signal.BandHeight
 import com.lookie.opluskey.ui.state.signal.BandHeights
-import com.lookie.opluskey.ui.state.signal.HintCenter
 import com.lookie.opluskey.ui.wire.clearAppLabelCache
 import com.lookie.opluskey.ui.wire.computeLinkFacts
 import io.github.suqi8.coui.kmp.nav.core.NavBackStack
 import io.github.suqi8.coui.kmp.nav.core.NavKey
 import io.github.suqi8.coui.kmp.nav.core.navBackStackOf
+
+/**
+ * 根壳在 `NavDisplay` 页面栈里的稳定键。
+ *
+ *  四个一级页共用一个壳（页面内容 + 底栏），壳本身永远是栈底第 0 项；
+ *  切一级页只换 [SettingsPage.rootTabState]，不替换栈底 entry ——
+ *  底栏因此不会被销毁重建，点击时的按压回弹能完整播完。
+ *  二级页仍按 [Screen] 压在根壳之上，转场时根壳连同底栏一起被自然盖住。
+ */
+internal data object RootShellKey : NavKey
 
 /**
  * 模块自己的侧键设置页 —— **整套用 COUI（Compose）渲染，不再依赖宿主的任何样式**。
@@ -115,10 +126,20 @@ internal class SettingsPage(
      *  注意：这个 `SnapshotStateList` 建在**类的初始化**里（不在组合里）：[SettingsPage] 实例的存活
      *  期就是「这一次进设置页」，与原来那个 `mutableStateOf(Screen.SHORTCUTS)` 完全等价。
      */
-    internal val navStack: NavBackStack = navBackStackOf(Screen.SHORTCUTS)
+    internal val navStack: NavBackStack = navBackStackOf(RootShellKey)
 
-    /** 当前在哪一级页面（栈顶）。 */
-    internal val screen: Screen get() = navStack.last() as Screen
+    /**
+     * 当前选中的一级页。
+     *
+     *  一级页不再是 `navStack` 的某一项：栈底固定是 [RootShellKey]，这里只记壳里显示哪一页。
+     *  切一级页因此是一次壳内内容替换，不会重建根壳与底栏。
+     */
+    internal var rootTabState: RootTab by mutableStateOf(RootTab.HOME)
+        private set
+
+    /** 当前在哪一级页面（栈顶；栈里只剩根壳时取选中一级页）。 */
+    internal val screen: Screen
+        get() = if (navStack.size == 1) rootTabState.screen else navStack.last() as Screen
 
     /**
      * 往 [target] 走一步。
@@ -134,7 +155,22 @@ internal class SettingsPage(
      *  `_appPickerReturn` 另外记一笔（已删）。
      */
     internal fun navTo(target: Screen) {
-        if (navStack.lastOrNull() == target) return
+        if (screen == target) return
+        //  四个一级页都住在根壳里、不能压在子页上面。当前根就是目标页时把子页弹回根壳
+        //  （命令页挑完应用回来走的正是这一支, 草稿要原样留着）；否则换选中的一级页。
+        val targetTab = RootTab.of(target)
+        if (targetTab != null) {
+            if (rootTabState == targetTab) {
+                dismissIme()
+                while (navStack.size > 1) {
+                    val leaving = navStack.removeAt(navStack.lastIndex) as Screen
+                    discardAfterExit(leaving)
+                }
+            } else {
+                switchRootTab(targetTab)
+            }
+            return
+        }
         // 换页就把软键盘收掉（理由见 [dismissIme]）
         dismissIme()
         val index = navStack.indexOf(target)
@@ -150,6 +186,61 @@ internal class SettingsPage(
             val leaving = navStack.removeAt(navStack.lastIndex) as Screen
             discardAfterExit(leaving)
         }
+    }
+
+    /**
+     * 点底栏换一级页。
+     *
+     *  一级页是**替换根页**, 不是往栈里再压一页: 否则来回点几个 tab 会把历史越堆越长,
+     *  返回也变成按「上次去过哪个 tab」倒序退。子页仍走 [navTo], 保留原来的返回栈。
+     *
+     *  命令草稿属于「正在编辑」: 切 tab 前先走与返回相同的确认, 确认后由
+     *  [confirmDiscardAndLeave] 切到用户刚点的 tab, 不静默丢内容。
+     */
+    internal fun selectRootTab(tab: RootTab) {
+        //  转场中途（或子页还压在上面时）不接受底栏切换：底栏跟着根页留在下层,
+        //  此刻切根页会把栈清空, 正在进行的 push / pop 转场会被硬截断。
+        if (navStack.size > 1) return
+        if (rootTabState == tab) return
+        if (inKeysEdit() || inCommandsEdit()) return
+        val current = screen
+        if (hasUnsavedDraft(current)) {
+            overlays.pendingRootTab = tab
+            blockForDraftConfirm(current)
+            return
+        }
+        //  从底栏进「自定义命令」固定落在命令列表: 这一格回答的是「看有哪些命令 / 改一条」,
+        //  不是直接打开一张空白表单。内部导航(载入某条命令 / 挑完应用回来)不走这一支。
+        switchRootTab(tab, resetCommands = tab == RootTab.COMMANDS)
+    }
+
+    /**
+     * 真的替换根页, 不做草稿检查 —— 调用方必须已经问过或确认不丢内容。
+     *
+     *  @param resetCommands 仅底栏主动点进「自定义命令」时清掉旧草稿并落到列表页;
+     *  从别处带着刚载入 / 新建的草稿切过来时必须为 `false`。
+     */
+    internal fun switchRootTab(
+        tab: RootTab,
+        resetCommands: Boolean = false,
+    ) {
+        if (navStack.size == 1 && rootTabState == tab) return
+        dismissIme()
+        val leaving = navStack.toList().filterIsInstance<Screen>()
+        val previousRoot = rootTabState
+        if (resetCommands && tab == RootTab.COMMANDS) {
+            //  底栏重新进命令页是一次新会话: 两页表单与步骤动画状态一并归位, 不能只清当前那页
+            //  (否则 350ms 离栈收尾还没跑就切回来时, 另一页会留下上一次的输入)。
+            commandDraft.discard()
+            commandDraft.openListPage = true
+        }
+        //  清掉压在根壳上的二级页；栈底的根壳原地保留（底栏不销毁, 点击回弹不被打断）。
+        while (navStack.size > 1) {
+            navStack.removeAt(navStack.lastIndex)
+        }
+        rootTabState = tab
+        leaving.forEach { discardAfterExit(it) }
+        if (previousRoot != tab) discardAfterExit(previousRoot.screen)
     }
 
     /**
@@ -241,11 +332,6 @@ internal class SettingsPage(
      *     页面先滑走、栈却没弹，页面停在滑出去的位置回不来。判据与 [goBack] 那条**同一份**，一起改。
      */
     internal fun wouldConsumeBack(): Boolean {
-        //  抽屉（自己接返回的浮层）开着：这一退**一定**归页面 —— 喂进 dispatcher 之后是它先接
-        //  （跟手下滑、松手收起），弹栈那条轮不到它。所以草稿脏不脏、`openCount` 几都不影响这一档：
-        //  「草稿脏 ⇒ 先弹问话」那条闸是给 `goBack` 的，而这一退根本走不到 `goBack`
-        //  —— 条件执行页草稿一脏就走不到那一档。
-        if (overlays.backCapturing.intValue > 0) return true
         //  「按键功能」页的编辑态：这一退**根本不弹栈**（[goBack] 把它收成「退出编辑态」，
         //  勾了东西时先弹一句问话），所以**不**喂进预测返回 —— 接管了就是页面跟着手指滑出去半截、
         //  提交时又被确认窗拦住，停在滑出去的位置回不来（用户口径「预测手势停在一半」）。
@@ -308,7 +394,14 @@ internal class SettingsPage(
      *   · 键盘开着那一档这里**不用管**：能露键盘的输入框都在子页与浮层里（首页没有输入框），上面两种
      *     情况已经覆盖 —— `BackInterception.consumeBackByIme` 仍在回调里做兜底。
      */
-    internal fun needsBackInterception(): Boolean = hasOpenOverlays() || navStack.size > 1
+    internal fun needsBackInterception(): Boolean =
+        hasOpenOverlays() ||
+            navStack.size > 1 ||
+            inKeysEdit() ||
+            inCommandsEdit() ||
+            inCommonCommandsEdit() ||
+            hasUnsavedDraft(screen) ||
+            hasUnconfirmedPick(screen)
 
     /**
      * 「使用预测返回手势」拨完之后**按新配置重挂返回回调** —— 由 `ui/hook` 在换页时注入。
@@ -351,6 +444,12 @@ internal class SettingsPage(
      *  各字段为什么提到页面对象上（而不是留在页面里 `remember`）写在各自那里。
      */
     internal val picker = AppPickerState()
+
+    /** 「挑一个动作」路由页这一趟的状态（标题 / 当前值 / 落点回调 / 后续选择器）。 */
+    internal val actionPickerRoute = ActionPickerRouteState()
+
+    /** 「挑一条场景条件」路由页这一趟的状态（落点 / 当前种类 / 后续选择窗）。 */
+    internal val conditionPickerRoute = ConditionPickerRouteState()
 
     /**
      * 「选择应用」页那一趟的加载与选择状态 —— **页面级**，不随页面组合销毁。
@@ -548,6 +647,12 @@ internal class SettingsPage(
     /** hook 侧塞进来的那条标题与六个回调（见 [PageHooks]）。 */
     internal val hooks = PageHooks()
 
+    /** 「导出日志」跨进程收集期间的全屏 loading（`ConfigTransfer.exportLog` 置位与回收）。 */
+    internal var logExportLoading by mutableStateOf(false)
+
+    /** 手动「检查更新」跑一趟期间的全屏 loading（`AboutHomeContent` 置位与回收）。 */
+    internal var updateCheckLoading by mutableStateOf(false)
+
     /**
      * 导入配置「读文件 → 校验通过 → 挑目标」里，**待挑目标**的那份内容 —— `null` = 没有待处理的导入。
      *
@@ -597,9 +702,18 @@ internal class SettingsPage(
         //  这一趟挑的整个丢掉。判据见 [hasUnconfirmedPick]（进页看一眼就回来的那一趟拦不住）。
         //  两支并成一处判：这两张窗本来就只差「哪一张」。
         return when {
-            hasUnsavedDraft(current) -> blockForDraftConfirm(current)
-            hasUnconfirmedPick(current) -> blockForPickConfirm()
-            else -> popBackStack()
+            hasUnsavedDraft(current) -> {
+                overlays.pendingRootTab = null
+                blockForDraftConfirm(current)
+            }
+
+            hasUnconfirmedPick(current) -> {
+                blockForPickConfirm()
+            }
+
+            else -> {
+                popBackStack()
+            }
         }
     }
 
@@ -623,6 +737,33 @@ internal class SettingsPage(
             overlays.confirmLeavePick = true
         }
         return true
+    }
+
+    /** 关掉「放弃未保存内容」的确认窗, 同时取消这次待切换的 tab。 */
+    internal fun cancelLeaveDiscard() {
+        overlays.confirmLeaveCommands = false
+        overlays.pendingRootTab = null
+    }
+
+    /**
+     * 确认放弃未保存内容后继续离开。
+     *
+     *  三种终点: 切到用户刚点的 tab / 弹掉当前子页 / 已在一级页则关掉整页。
+     *  最后一种以前不会出现 —— 自定义命令页总是压在别的页上; 它成为一级页后必须自己收尾,
+     *  否则确认之后人还停在原页, 草稿却被清掉, 看起来像点了「放弃」没反应。
+     */
+    internal fun confirmDiscardAndLeave() {
+        overlays.confirmLeaveCommands = false
+        val tab = overlays.pendingRootTab
+        overlays.pendingRootTab = null
+        if (tab != null) {
+            switchRootTab(tab)
+            return
+        }
+        if (popBackStack()) return
+        discardPageStateOf(screen)
+        closeOverlays("放弃未保存内容后关页")
+        activity?.finish()
     }
 
     /**
@@ -699,8 +840,8 @@ internal class SettingsPage(
      *  的残留回到下一次。
      *
      *  **只处理真的离栈的页**：push 新页（如命令页压一层「选择应用」）时草稿必须原样留着，
-     *  所以三处调用点（[popBackStack] / [navTo] 的批量回退 / [onHostReentered] 的清栈）
-     *  都只对**被弹掉的那些**调它。
+     *  所以各条离栈路径（[popBackStack] / [navTo] 的批量回退 / [switchRootTab] 换根页 /
+     *  [onHostReentered] 清栈 / 关页）都只对**真的离栈的那些**调它。
      *
      *  不在这里的两类：
      *   · **落盘的偏好**（「显示系统应用」）是**意图**不是页面状态 —— 进页读一次、
@@ -722,8 +863,6 @@ internal class SettingsPage(
             Screen.COMMANDS -> {
                 //  草稿与 tab 镜像一起归位（`kind` 的例外说在 `CommandDraftState.discard` 那边）
                 commandDraft.discard()
-                //  「挑完应用回来要把抽屉支起来」是这一趟的账，命令页走了就该作废
-                picker.cancelResume()
                 //  **列表编辑态也是这一趟的账**：勾着几条命令退出去，回来还留着旧勾选 ——
                 //  下一次进编辑态再点「删除」就把上次勾的那些一起删了（跨次误删）。
                 CommandListEditState.resetForLeave()
@@ -737,7 +876,6 @@ internal class SettingsPage(
                 //  （`BindingPagerScreen` 里那条 `LaunchedEffect(s, page)`）**不会重跑**
                 //  （tab 没变，key 没变），于是一整趟都停在错的档上。
                 //  离开按键绑定页时那一条照样清（见上一个分支），那一档才有意义。
-                picker.cancelResume()
             }
 
             Screen.SCENE_BINDING -> {
@@ -746,19 +884,25 @@ internal class SettingsPage(
                 //  改动由窗自己按 `sceneBinding.baseline` 还原（见 `BindingPagerScreen`）。
                 sceneBinding = SceneBinding.NONE
                 bindingScrolls.remove(Screen.SCENE_BINDING)
-                picker.cancelResume()
             }
 
             Screen.COMBO_EDIT -> {
                 //  滚动位置属于「这一次停留」：换一组组合再进来该从头看，不能接着上一组的偏移
                 bindingScrolls.remove(Screen.COMBO_EDIT)
-                picker.cancelResume()
             }
 
             Screen.COMMON_COMMANDS -> {
                 //  **编辑态也是这一趟的账**：勾着几条退出去，回来还留着旧勾选 —— 下一次进编辑态
                 //  再点「删除」就把上次勾的那些一起删了（跨次误删，与命令列表那一页同一条）。
                 CommonCommandsEditState.resetForLeave()
+            }
+
+            Screen.ACTION_PICKER -> {
+                actionPickerRoute.clear()
+            }
+
+            Screen.CONDITION_PICKER -> {
+                conditionPickerRoute.clear()
             }
 
             Screen.APP_PICKER -> {
@@ -772,15 +916,10 @@ internal class SettingsPage(
                 //  单退这一页时**不能动** `activityTarget`：挑完界面退回「选择应用」还得按它写回，
                 //  而退场动画期间用户可能已经点了下一个应用（见 `AppPickerState.activityTarget`）。
                 //  整趟结束的清理归上面那条 `APP_PICKER` 分支。
-                //
-                //  **「回来要开抽屉」这笔账在这一页退掉**（用户口径：从「应用组件」页不选直接返回，
-                //  不该再弹出抽屉）：那一趟用户已经进到二级页看过、也决定不选，回去再把抽屉
-                //  支起来只是打断他。没进过二级页（在选择应用页直接返回）仍按原样恢复。
-                picker.cancelResume()
             }
 
             else -> {
-                //  SHORTCUTS（栈底，永远不出栈）/ ABOUT / DONATE_LIST / GENERAL：
+                //  SHORTCUTS（栈底，永远不出栈）/ DONATE_LIST / GENERAL：
                 //  这几页没有页面级状态，页里的东西都是 `remember`，随组合注销自然销毁。
             }
         }
@@ -813,7 +952,7 @@ internal class SettingsPage(
      */
     private fun discardAfterExit(leaving: Screen) {
         Handler(Looper.getMainLooper()).postDelayed(
-            { if (leaving !in navStack) discardPageStateOf(leaving) },
+            { if (leaving !in navStack && rootTabState.screen != leaving) discardPageStateOf(leaving) },
             PAGE_TRANSITION_MS + PAGE_STATE_DISCARD_MARGIN_MS,
         )
     }
@@ -963,13 +1102,6 @@ internal class SettingsPage(
     internal val linkFactsCache = derivedStateOf { computeLinkFacts() }
 
     /**
-     * 页面上那两条提示条（常驻结论 + 操作回执）—— 见 [HintCenter]。
-     *
-     *  与 [link] 分开：提示条有生命周期（关页要收作用域），链路诊断状态没有。
-     */
-    internal val hints = HintCenter()
-
-    /**
      * 从设置页重进模块时（`SettingsPageHooks`）—— 把页面栈清回首页。
      */
     fun onHostReentered() {
@@ -984,20 +1116,22 @@ internal class SettingsPage(
         // 栈顶没变时下面的 LaunchedEffect 不触发，浮窗要在这里主动收：
         // 首页开着 ⋮ 菜单按 Home / 熄屏再回来，菜单不能还盖在页面上。
         closeOverlays("从设置重进模块")
-        if (navStack.size > 1) {
-            val previous = navStack.last()
+        overlays.pendingRootTab = null
+        if (navStack.size > 1 || rootTabState != RootTab.HOME) {
+            val previous = screen
             XLog.w("从设置重进模块：页面栈清回首页（原 $previous）")
-            // 一次删到底 —— 库把它当**一次多级 pop** 处理：整叠一起滑回首页，而不是
-            // 「一串页面依次滑过去」。所以不需要那个「跳过转场直落」的开关
-            // （手写那套只能播一条跨级的长滑页，才必须直落；见 [PAGE_TRANSITION]）。
             // 这一趟停留到此结束：每一页都走一遍离栈收尾（命令表单页的草稿出栈即销）。
             //  **与另两条离栈路径（popBackStack / navTo 的批量回退）同一时机**：都交给
             //  `discardAfterExit` 推迟到转场结束 —— 转场那 350ms 里这几页还在画，
             //  就地清掉的话表单会先变成空白再滑走（真机上看得见）。
+            val leaving = navStack.toList().filterIsInstance<Screen>()
+            val previousRoot = rootTabState
             while (navStack.size > 1) {
-                val leaving = navStack.removeAt(navStack.lastIndex) as Screen
-                discardAfterExit(leaving)
+                navStack.removeAt(navStack.lastIndex)
             }
+            rootTabState = RootTab.HOME
+            leaving.forEach { discardAfterExit(it) }
+            if (previousRoot != RootTab.HOME) discardAfterExit(previousRoot.screen)
         }
     }
 
@@ -1120,6 +1254,22 @@ internal data class ImportOverwrite(
  */
 internal enum class Screen : NavKey {
     SHORTCUTS,
+
+    /**
+     * 「设置」一级页 —— 底栏第四个 tab。
+     *
+     *  原先「更多选项」整页的内容（运行状态 / 外观 / 配置 / 关于）直接平铺。
+     *  按键设置在「按键」页顶栏；捐赠打赏在首页。
+     */
+    SETTINGS,
+
+    /**
+     * 「帮助」页 —— 从首页「关于」卡里版本下方的「帮助」行进来（唯一入口）。
+     *
+     *  正文是模块自带的使用说明（目前为占位文档，按 Markdown 渲染，见 `HelpScreen`）。
+     */
+    HELP,
+
     BINDING,
 
     /**
@@ -1172,6 +1322,30 @@ internal enum class Screen : NavKey {
     SCENE_BINDING,
 
     /**
+     * 「挑一个动作」——整页动作选择的路由页。
+     *
+     *  原先用 `ActivityDialogPreference` 整页浮层，后续选择器（系统开关等）叠在浮层上弹不出来；
+     *  改成普通路由页后由页面内的 COUI 选择器继续选择。
+     */
+    ACTION_PICKER,
+
+    /**
+     * 「挑一条场景条件」——场景页条件行的整页选择路由页。
+     *
+     *  原先用 `ActivityDialogPreference` 整页浮层，时间区间 / 电量阈值等后续窗叠在浮层上
+     *  弹不出来；改成普通路由页后直接叠在页面内继续选。
+     */
+    CONDITION_PICKER,
+
+    /**
+     * 「命令级按键行为」——公共设置里挑一条命令覆盖按键行为的整页列表。
+     *
+     *  原先用 `ActivityDialogPreference` 整页浮层挑命令；改成路由页后按动作目录分组展示，
+     *  点一条后设置窗直接叠在本页上。
+     */
+    COMMAND_BEHAVIOR,
+
+    /**
      * 「打开应用」——挑本机应用
      *
      *  它**有两个入口**：「按键绑定」页的入口格（挑中的应用绑给**当前手势**）、
@@ -1190,17 +1364,10 @@ internal enum class Screen : NavKey {
     ACTIVITY_PICKER,
 
     /**
-     * 「更多选项」——从首页「其他 → 更多选项」那一行进来（**唯一入口**，⋮ 里那一项已删）。
-     *
-     * 版本、仓库地址那几行从首页搬到了这里；运行状态与配置导入导出也都在这一页。
-     */
-    ABOUT,
-
-    /**
      * 「捐赠列表」——从首页「其他 → 捐赠打赏」那层菜单里「捐赠列表」那一项进来（唯一入口）。
      *
      *  它跟那三个收款码去处**不是一类**（那边是「怎么给」、这边是「谢谢谁」），
-     *  所以菜单里用一条**加深分隔**把它们分成两组，这一项单独在第二组。
+     *  所以菜单里用一条分隔线把它们分成两组，这一项单独在第二组。
      */
     DONATE_LIST,
 
@@ -1233,18 +1400,23 @@ internal enum class Screen : NavKey {
      *  参数走 `Screen` 枚举带不进去。
      */
     COMBO_EDIT,
+}
 
-    /**
-     * 「自定义变量」列表 —— 管清单的那一页（新建 / 删除 / 改值）。
-     *
-     *  两个入口都进去：首页「其他」卡里那一行，以及绑定页变量那格弹出的抽屉**右上角那颗 +**
-     *  （那一格本身是「挑一步操作绑上去」，不是进页 —— 见 `ActionCatalog.VARS_TILE`）。
-     *
-     *  它单独一页而不是塞进「按键设置」：变量是**一份清单**（可能好几十条），要点进去改值、
-     *  要能新建；做成设置页里的几行，长起来就没有地方放了。
-     *
-     *  这一页只读写 `opluskey_vars.conf`（见 `VariableStore`），与主配置无关 ——
-     *  所以它不参与配置广播，也不受主开关那一层闸门管。
-     */
-    VARIABLES,
+/**
+ * 底部一级导航的四个入口 —— 顺序就是 tab 从左到右的顺序。
+ *
+ *  [screen] 是每个 tab 的根页; 其余页面一律作为子页压在当前根页之上, 不在这四个里。
+ */
+internal enum class RootTab(
+    val screen: Screen,
+) {
+    HOME(Screen.SHORTCUTS),
+    KEYS(Screen.KEYS),
+    COMMANDS(Screen.COMMANDS),
+    SETTINGS(Screen.SETTINGS),
+    ;
+
+    companion object {
+        fun of(screen: Screen): RootTab? = entries.firstOrNull { it.screen == screen }
+    }
 }

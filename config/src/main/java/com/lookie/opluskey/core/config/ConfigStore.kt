@@ -39,14 +39,6 @@ object ConfigStore {
     /** 界面状态（`ui/state/UiState`）的槽名，**不是用户配置**（只有「显示系统应用」这类界面偏好）。 */
     const val SLOT_UI: String = "ui"
 
-    /**
-     * 自定义变量的槽名（`opluskey_vars.conf`，见 [VariableStore]）。
-     *
-     *  与主配置 / 命令库分开一份：变量的值会被命令频繁改写，混进主配置等于每按一次就整份重写 +
-     *  发一次配置广播。
-     */
-    const val SLOT_VARS: String = "vars"
-
     /** 本模块的文件句柄 —— 多模块那一层留出的唯一入口。 */
     fun files(): ModuleFiles = ModuleFiles.of(MODULE_ID)
 
@@ -58,9 +50,6 @@ object ConfigStore {
 
     /** 自定义命令库文件。 */
     fun commandFile() = files().file(SLOT_COMMANDS)
-
-    /** 界面状态文件。 */
-    fun uiFile() = files().file(SLOT_UI)
 
     /** 主配置的读取结果 —— 「还没写过」与「读不懂」必须分开，理由见 [load]。 */
     sealed interface Load {
@@ -293,13 +282,13 @@ object ConfigStore {
 /**
  * 一份文件的读缓存指纹 —— 修改时间 / 长度 / inode，**一次 `stat` 取齐**。
  *
- *  这三项原先在三处各写一遍（主配置 [ConfigStore]、命令库 `CommandLibrary`、变量表
- *  `VariableStore`），每处都是 `File.lastModified()` + `File.length()` + 一次 `Os.stat`：
- *  那是**三次**系统调用。而 `ConfigStore.read()` 在宿主进程的按键路径上每条按键要被问好几次
- *  （执行、定键身份、报活各一次），三次变一次是这条路径上唯一还剩下的固定开销。
+ *  主配置 [ConfigStore] 与命令库 `CommandLibrary` 原先各写一遍 `File.lastModified()` +
+ *  `File.length()` + 一次 `Os.stat`：那是三次系统调用。`ConfigStore.read()` 在宿主进程的按键
+ *  路径上每条按键要被问好几次（执行、定键身份、报活各一次），三次变一次是这条路径上唯一还
+ *  剩下的固定开销。
  *
- *  `Os.stat` 的返回结构里本来就有这三项，所以收成这一处、一次取齐。三处共用一份实现也顺带
- *  保证「什么算命中」只有一条判据 —— 原先三份各自演进过一次，其中一份没跟上 inode。
+ *  `Os.stat` 的返回结构里本来就有这三项，所以收成这一处、一次取齐。两处共用一份实现也顺带
+ *  保证「什么算命中」只有一条判据 —— 原先两份各自演进过一次，其中一份没跟上 inode。
  *
  *  ## 精度
  *
@@ -368,7 +357,7 @@ internal fun fileStamp(f: java.io.File): FileStamp =
  *  只有 [read] / [save]（导出、导入要用到内容）才真的过 [CommandLibrary]。
  *
  *  对调那套「读不懂 ≠ 没有 / 第二步失败要还原 / 老配置只搬当前」的规矩收在
- *  [ProfileSlotFile] 一处 —— 与变量表共用同一份实现，别在这里再写一遍。
+ *  [ProfileSlotFile] 一处，别在这里再写一遍。
  */
 object ProfileCommands {
     /** 命令库这一层：槽名前缀 = 当前生效那份的槽名；口径与 [CommandLibrary.save] 同一份常量。 */

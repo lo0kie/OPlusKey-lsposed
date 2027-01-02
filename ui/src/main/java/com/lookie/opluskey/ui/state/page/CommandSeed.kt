@@ -1,7 +1,6 @@
 package com.lookie.opluskey.ui.state.page
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
@@ -32,25 +31,25 @@ internal class CommandSeed(
 internal fun builtInCommandSeeds(): List<CommandSeed> =
     listOf(
         seed(
-            Strings.COMMON_COMMAND_WECHAT_SCAN,
+            "common_command_wechat_scan",
             icon = "brandwechat",
             root = true,
             command = "am start -n com.tencent.mm/.plugin.scanner.ui.BaseScanUI",
         ),
         seed(
-            Strings.COMMON_COMMAND_WECHAT_PAY,
+            "common_command_wechat_pay",
             icon = "brandwechat",
             root = true,
             command = "am start -n com.tencent.mm/.plugin.offline.ui.WalletOfflineCoinPurseUI",
         ),
         seed(
-            Strings.COMMON_COMMAND_ALIPAY_SCAN,
+            "common_command_alipay_scan",
             icon = "brandalipay",
             root = false,
             command = "am start -a android.intent.action.VIEW -d 'alipays://platformapi/startapp?appId=10000007'",
         ),
         seed(
-            Strings.COMMON_COMMAND_ALIPAY_PAY,
+            "common_command_alipay_pay",
             icon = "brandalipay",
             root = false,
             command = "am start -a android.intent.action.VIEW -d 'alipays://platformapi/startapp?appId=20000056'",

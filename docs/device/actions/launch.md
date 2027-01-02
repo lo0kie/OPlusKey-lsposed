@@ -502,3 +502,45 @@ python tools/dexdump.py <classes.dex> method 'com.oplus.gesture.remote.transitio
   `extension=Bundle[{… flexibleTaskState=0 …}]`。
 - 该列表的 `windowingMode` 由 `isFlexibleTaskAndHasCaption ? 100 : task.getWindowingMode()` 算出，所以
   **收起态小窗可能仍报 `1`（全屏）**；只按 `windowingMode == 100` 过滤会在收起态误选小窗。
+
+## 五十一、ColorOS 17.0.2 上原版启动控制器整体改名（反编译，2026-12-30，PLK110 / 17.0.2.301）
+
+`OplusGestureUI.apk` 换了包：sha256 `23f2590738d9eb662da886d9d08ebf50d90b2041b29badc2817cba6d509240bc`
+（§47 / §49 那份是 `95b5434d…`）。原版启动链路还在，但 R8 把名字整体重排了 —— 模块按 17.0.0
+写的 `remote.transition.d#m` 在 17.0.2 上直接 `ClassNotFoundException`，`OriginalLaunch.launch`
+返回 `false` 改由模块自己起界面 ⇒ 用户看到的正是「使用原版动画失效」。
+
+| 角色 | 17.0.0 / 17.0.1 | 17.0.2 |
+| ---- | ---- | ---- |
+| 控制器（单例） | `com.oplus.gesture.remote.transition.d` | `ta.q` |
+| 启动入口 | `d#m(Context, Intent, int, boolean)` | `ta.q#e(Context, Intent, int, boolean)` |
+| 类型分支 | `d#k(Context, int)`（独立方法） | 内联在 `e` 里：`type==2` 时 `e9.c.c()` 为真走 `ia.a`、否则 `d2.q`；**没有** `k` 的对应物 |
+| 单例字段 | `d.f` | `ta.q.f` |
+| 懒建入口 | `d$a#b()` | `ta.o#a()`（双检锁建 `ta.q` 并写回 `ta.q.f`） |
+| COE 状态字段 | `d` 的实例字段 | `ta.q.b` / `ta.q.c` / `ta.q.d`（同一组：`COESysEffect` / `mCoeAnimName` / 标记） |
+| 动画总控 | `ActivityTransitionAnimator` | `ta.h`（`RemoteAnimationAdapter` 仍是 883 / 733，`debugName=SpruceLauncher` 没变） |
+| 转场回调 | `ActivityTransitionAnimator$a#w` 取 `d$a#b()` | `ta.c#d` 取 `ta.o#a()` |
+
+- 入口参数与行为不变：宿主自己的 `ActionRemoteStartContentProvider` 里就是
+  `ta.o.a()` → `ta.q.e(ctx, intent, 2, false)`（`type=2` 仍是打开应用 / 打开设置页）。
+- **§49 的坑同样成立**：`e` 把 COE 状态写在 `this` 上，开播后回调 `ta.c#d` 读的是 `ta.o.a()`
+  那份单例 —— 控制器仍然必须取宿主自己那一份（`ta.q.f` 空就走 `ta.o.a()`），不能自己 new。
+- 17.0.2 的 `e` 没有可单独探测「认不认 type」的方法；模块把旧版的 `k` 探测留成可选
+  （`OriginalLaunch.CANDIDATES` 每档自带 `probe`，17.0.2 填 `null`，入口方法在就认它）。
+- **候选按版本隔离**（与流体云同口径）：17.0.0 / 17.0.1 的 `d#m` / `d#k` 原样保留，17.0.2 走
+  `ta.q#e`，两档不共用类名或方法名；按「类在不在 + 入口方法在不在」逐档命中，全部落空才退回
+  模块自己起界面。
+
+复核路径（`adb pull /system_ext/app/OplusGestureUI/OplusGestureUI.apk` 解出 `classes.dex`）：
+
+```
+python tools/dexdump.py <classes.dex> class ta.q
+python tools/dexdump.py <classes.dex> method ta.q e
+python tools/dexdump.py <classes.dex> method ta.o a
+python tools/dexdump.py <classes.dex> method ta.c d
+python tools/dexdump.py <classes.dex> method 'com.oplus.gesture.actionbuttonkey.ActionRemoteStartContentProvider' 'call$lambda$3$lambda$2$lambda$1'
+```
+
+判据行与 §48 相同（`打开应用：已转交原版启动链路（由宿主建 RemoteTransition）`，随后 logcat
+出现 `SpruceLauncher` / `RemoteTransition`）；17.0.2 的 `e` 里 `SpruceLauncher` 日志与 17.0.0
+同形（`startActivityWithRemoteAnim: threadId:`）。

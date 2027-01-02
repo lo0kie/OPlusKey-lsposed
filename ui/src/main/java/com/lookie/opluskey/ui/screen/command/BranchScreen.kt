@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
@@ -24,10 +23,7 @@ import com.lookie.opluskey.ui.chrome.PageFabButton
 import com.lookie.opluskey.ui.chrome.PageFabIcon
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
-import com.lookie.opluskey.ui.feedback.Feedback
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_PAGE
-import com.lookie.opluskey.ui.feedback.hint
+import com.lookie.opluskey.ui.feedback.EmptyStateGlyph
 import com.lookie.opluskey.ui.feedback.rememberTick
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.model.icon.PageIcons
@@ -39,7 +35,7 @@ import com.lookie.opluskey.ui.state.picker.AppPickerState
 import com.lookie.opluskey.ui.style.visibleAreaHeight
 import com.lookie.opluskey.ui.wire.disabledClickReason
 import com.lookie.opluskey.ui.write.branchKeyNow
-import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 
 // 「系统场景」页 —— 从「按键绑定」页顶栏 ⋮ 菜单进来。
@@ -104,7 +100,7 @@ internal fun SettingsPage.BranchScreen(scrollBehavior: ScrollBehavior) {
         PageCornerFab(visible = draft.dirty) { BranchSaveFab() }
     }
     // 改了还没保存就按返回时，`goBack` 会先置这一位 —— 这个窗必须挂上，否则返回被拦住却**没有窗**
-    LeaveDiscardDialog(I18n.get(Strings.DIALOG_DISCARD_CONDITION_TITLE))
+    LeaveDiscardDialog(I18n.get("dialog_discard_condition_title"))
 }
 
 /**
@@ -143,21 +139,13 @@ private fun SettingsPage.BranchSaveFab() {
         onClick = {
             tick()
             //  整页闸门先判：只读 / 未就绪时草稿本来就不该有改动，走到这里只能是脏状态残留
-            val blocked = branchRulesBlockedReason()
-            branchWritableHint()?.let { reason ->
-                hint(reason, slot = HINT_SLOT_DISABLED)
-                return@PageFabButton
-            }
-            if (blocked != null) {
-                hint(blocked, slot = HINT_SLOT_DISABLED)
-            } else if (saveScenes()) {
-                hint(I18n.get(Strings.COMMAND_BRANCH_SAVED), slot = HINT_SLOT_PAGE)
-            }
+            if (branchRulesBlockedReason() != null || branchWritableHint() != null) return@PageFabButton
+            saveScenes()
         },
     ) {
         PageFabIcon(
             PageIcons.Confirm,
-            contentDescription = I18n.get(Strings.DIALOG_CONFIRM),
+            contentDescription = I18n.get("dialog_confirm"),
         )
     }
 }
@@ -200,9 +188,9 @@ internal fun SettingsPage.BranchDeleteDialog(menus: BranchMenuState) {
     val at = menus.deleteAt
     ConfirmDialog(
         show = at >= 0,
-        title = I18n.get(Strings.DIALOG_DELETE_CONDITION_TITLE),
-        summary = I18n.get(Strings.DIALOG_DELETE_CONDITION_MESSAGE),
-        action = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("dialog_delete_condition_title"),
+        summary = I18n.get("dialog_delete_condition_message"),
+        action = I18n.get("common_delete"),
         onDismiss = { menus.deleteAt = -1 },
         onConfirm = {
             menus.deleteAt = -1
@@ -235,8 +223,8 @@ internal fun SettingsPage.BranchToggleDialog(
     //  场景已经不在了（这一趟里删过）⇒ 窗不显示
     ConfirmDialog(
         show = scene != null,
-        title = I18n.get(Strings.COMMAND_BRANCH_DISABLE),
-        action = I18n.get(Strings.COMMON_DISABLE),
+        title = I18n.get("command_branch_disable"),
+        action = I18n.get("common_disable"),
         onDismiss = { menus.toggleAt = -1 },
         onConfirm = {
             menus.toggleAt = -1
@@ -259,8 +247,8 @@ internal fun SettingsPage.BranchConditionDeleteDialog(menus: BranchMenuState) {
     val target = menus.deletingCond
     ConfirmDialog(
         show = target != null,
-        title = I18n.get(Strings.DIALOG_DELETE_ONE_CONDITION_TITLE),
-        action = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("dialog_delete_one_condition_title"),
+        action = I18n.get("common_delete"),
         onDismiss = { menus.deletingCond = null },
         onConfirm = {
             //  只**标出来**，不在这里删：那一行要先播完收起（与删整块同一个做法，见
@@ -324,14 +312,12 @@ private fun SettingsPage.scenesToWrite(draft: BranchDraft): List<SceneRule> = dr
  */
 @Composable
 internal fun SettingsPage.BranchEmptyHint() {
-    Feedback(
-        glyph = { tint ->
-            Icon(PageIcons.NoMatch, contentDescription = null, modifier = Modifier.fillMaxSize(), tint = tint)
-        },
+    EmptyState(
         //  上面一句说**状态**，下面一句说**现在会发生什么** —— 只有下面那句时，
         //  用户得先读完整句才知道这块是空的。
-        title = I18n.get(Strings.COMMAND_BRANCH_EMPTY_TITLE),
-        text = branchEmptyText(),
+        title = I18n.get("command_branch_empty_title"),
+        subtitle = branchEmptyText(),
+        illustration = { EmptyStateGlyph(PageIcons.NoMatch) },
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -358,17 +344,17 @@ internal fun SettingsPage.branchRulesBlockedReason(): String? {
     val scenes = branchDraftNow().scenes
     return when {
         scenes.any { !it.isReady } -> {
-            I18n.get(Strings.COMMAND_BRANCH_CONDITION_PENDING)
+            I18n.get("command_branch_condition_pending")
         }
 
         //  时间区间两两不许重叠 —— 选的时候已经拦过一次，这里兜手改 / 导入来的配置：
         //  那种表里两条重叠的区间，后一条永远轮不到，界面上却看不出来。
         branchTimesOverlap() -> {
-            I18n.get(Strings.COMMAND_COND_TIME_OVERLAP)
+            I18n.get("command_cond_time_overlap")
         }
 
         duplicateBlockIndexes(scenes).isNotEmpty() -> {
-            I18n.get(Strings.COMMAND_BRANCH_SAME_SCENE_SAVE)
+            I18n.get("command_branch_same_scene_save")
         }
 
         else -> {
@@ -383,7 +369,7 @@ internal fun SettingsPage.branchRulesBlockedReason(): String? {
  *  文案本身就是完整的一句（不带占位符）：三档都在同一页里，点名其中一档反而误导，
  *  所以这句话里不出现「键名 - 手势」。
  */
-internal fun SettingsPage.branchEmptyText(): String = I18n.get(Strings.COMMAND_BRANCH_EMPTY)
+internal fun SettingsPage.branchEmptyText(): String = I18n.get("command_branch_empty")
 
 // 「条件执行」页与「选择应用」页之间的往返 —— 进去挑应用、挑完写回哪一处。
 //
@@ -526,5 +512,8 @@ internal fun SettingsPage.writeBranchCondition(
     }
     picker.clearTarget()
     popBackStack()
+    //  从「条件种类」路由页压进来的：应用选完是整趟条件选择结束，把那一页一起收掉，
+    //  直接回命令编辑页；取消应用页只退一层，仍回到条件种类页可以改选。
+    if (navStack.lastOrNull() == Screen.CONDITION_PICKER) popBackStack()
     return true
 }

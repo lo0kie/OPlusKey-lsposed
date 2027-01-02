@@ -240,18 +240,6 @@ object KsuCompat {
      */
     const val SCREENSHOT_CMD_PREFIX = "service call color_screenshot"
 
-    /**
-     * 「截图」那条命令的**完整写法**（KSU 预设原文）—— 清单里的取值就是它。
-     *
-     *  **新清单已不再写这一串**：内置「屏幕截取」用 `screenshot:full` / `screenshot:area`
-     *  （见 `Action.Screenshot`）。这里保留原文只为认老配置与文档对照。
-     *
-     *  执行时**不走 shell、也不要 root**：请注入侧（`system_server`）注入 `KEYCODE_SYSRQ` ——
-     *  宿主自己注入的那一下 ColorOS 不处理（返回成功、屏幕没反应），
-     *  而注入侧的身份就是系统本身（见 `host/action/ActionRunner.requestSystemInject`）。
-     */
-    const val SCREENSHOT_CMD = "$SCREENSHOT_CMD_PREFIX 1"
-
     /** KSU 预设里「小布识屏」那条命令里的 service action。 */
     const val SIDEBAR_SERVICE = "oplus.intent.action.DIRECT_SIDEBAR_SERVICE"
 
@@ -785,17 +773,6 @@ fun sceneIndexOf(
     trigger: GestureTrigger,
     matches: (BranchCondition) -> Boolean,
 ): Int? = scenes.indexOfFirst { it.matches(trigger, matches) }.takeIf { it >= 0 }
-
-/**
- * 这一档**有没有被某个场景块接管** —— 松手那一档要判「长按那一档命中系统场景就让位」。
- *
- *  与 [pickAction] 同一条判据（条件成立 + 这一档有值），只是不要动作、只要一个是非。
- */
-internal fun sceneTakes(
-    scenes: List<SceneRule>,
-    trigger: GestureTrigger,
-    matches: (BranchCondition) -> Boolean,
-): Boolean = scenes.any { it.matches(trigger, matches) }
 
 /**
  * 「松手」那一档该执行什么 —— 全项目唯一实现（[pickAction] 的松手版）。

@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.OwnSettings
@@ -15,7 +14,6 @@ import com.lookie.opluskey.core.present.comboKeyNames
 import com.lookie.opluskey.core.present.comboMemberSeparator
 import com.lookie.opluskey.core.present.keyName
 import com.lookie.opluskey.ui.feedback.HintText
-import com.lookie.opluskey.ui.model.text.LinkNotice
 import com.lookie.opluskey.ui.state.host.InjectStatus
 import kotlin.math.abs
 
@@ -61,7 +59,7 @@ internal object HostLinkState {
      * 才允许再问（见 [needsLinkCheck]）。
      *
      *  收成一个不可变值，是为了让「问通了」与「问空了」各自只有**一次**赋值：
-     *  原先这三个字段散在 `injectChecked` / `checkedHostStart` / `silentRetryAt` 三处，
+     *  原先这三个字段散在多处，
      *  由调用方按顺序写两三次 —— 少写一处就得到「跑完了、但宿主进程记的是 0」这种半截账。
      */
     private class CheckLedger(
@@ -105,6 +103,15 @@ internal object HostLinkState {
     var hostServiceUp by mutableStateOf(true)
 
     /**
+     * YukiHook 的模块激活判据 —— `YukiHook.Status.isModuleActive` 的最近一次采样。
+     *
+     *  初值取 `true`：建页时还没采样，先按「正常」画（与 [hostServiceUp] 同一个理由）；
+     *  建页快照在页面组合出来之前写入真实结果（见 `ui/chrome/PageTabBand.kt` 的 `applyPageLoad`）。
+     *  首页与「运行状态」都经 `LinkFacts` 读这一位，不在渲染层各调一遍 YukiHook。
+     */
+    var yukiActive by mutableStateOf(true)
+
+    /**
      * **调试**：把整条链路当成「所有段都坏了」—— 让「运行状态」那几条一起红，验排版与图标。
      *
      *  只有调试通道会写它（`--es tips broken`，传空串关掉）。读它在 `SettingsPage.linkFacts`
@@ -114,7 +121,7 @@ internal object HostLinkState {
     var debugAllBroken by mutableStateOf(false)
 
     /**
-     * **调试**：「运行状态」的明细把**四段全列出来**。
+     * **调试**：「运行状态」的明细把**所有段全列出来**。
      *
      *  平时明细只列真故障（`LinkCheck.blocking`），正常的段与「主开关已关闭」「使用验证」都不占地方。
      *  打开这一位之后每一段都占一行，且**全部按异常画**（坏字形 + 红 + 行尾换成「坏」那句，
@@ -152,18 +159,6 @@ internal object HostLinkState {
     val injectChecked: Boolean get() = ledger.done
 
     /**
-     * 上一次自检**跑完**时，宿主进程的启动时刻（[hostProcStart]）。
-     *
-     *  自检不便宜：一趟最多 [QUERY_ROUNDS] 轮广播、每轮等一档超时。原先每回首页都重跑一遍，
-     *  从子页退回来、从设置重进模块都要再问 —— 而这段时间里宿主进程根本没换过，问出来的
-     *  必然是同一份结论。所以判据改成「**这一趟宿主进程问过就不再问**」：
-     *  这一位与 [hostProcStart] 相等就说明问过（两者都是 0 也算 —— 那是「问过、但宿主没答」）。
-     *
-     *  宿主换了进程（重启 / 被杀后重起）⇒ [hostProcStart] 变 ⇒ 自动重问一次。
-     */
-    val checkedHostStart: Long get() = ledger.hostStart
-
-    /**
      * 上一趟**问空了**之后，最早什么时候允许再问一次（[SystemClock.elapsedRealtime] 口径，
      * `0` = 不限）。判据见 [needsLinkCheck]，值在 [CheckLedger.retryAt] 里。
      *
@@ -196,25 +191,12 @@ internal object HostLinkState {
     }
 
     /**
-     * 「已经说过的那条提醒」（[noticeReason] 的返回值）—— 进程级，跨页面组合的生死。
-     *
-     *  这条提醒（系统侧 / 宿主侧还跑着旧包）用户口径是「提示一下就好」，不是常驻。
-     *  原先「说过了」这一位放在首页那个 `remember` 里，从子页（如「条件执行」）回来时组合被重建，
-     *  于是每回一次首页就再弹一次。提醒自己消失时（[noticeReason] 变回 `null`）清零，
-     *  下次再出现照说一遍。
-     *
-     *  **比的是身份不是文案**（[LinkNotice]）：比文案的话，切一次语言就换了一串字，
-     *  这一位判不出「已经说过」，同一条提醒会再弹一遍。
-     */
-    var lastNoticeShown: LinkNotice? = null
-
-    /**
-     * 这一趟还要不要再跑自检 —— 判据见 [checkedHostStart]。
+     * 这一趟还要不要再跑自检。
      *
      *  `injectChecked` 也一起看：没跑完的那一趟不算数（否则「问了一半就切页」会被当成问过了）。
      *
      *  比的是「两次记下的进程启动时刻**差在 [PROC_SAME_TOLERANCE_MS] 以内**就当作同一个进程」，
-     *  不是精确相等。原先写的是 `checkedHostStart == hostProcStart`，于是**偶尔回一次首页就会
+     *  不是精确相等。原先写的是精确相等，于是**偶尔回一次首页就会
      *  重跑一趟自检**（用户口径「回到首页还是会偶尔触发模块自检」）：那个时刻是
      *  `ProcClock.startWall()` 算出来的，`currentTimeMillis` 与 `elapsedRealtime` 两个时钟源
      *  更新粒度不同，同一进程里连续两次调用就能差几毫秒；宿主每回一条报活就重算一次，
@@ -434,7 +416,7 @@ internal sealed interface SettingsTarget {
                 null
             } else {
                 HintText(
-                    I18n.get(Strings.KEY_DISABLED_ITEM),
+                    I18n.get("status_key_disabled_item"),
                     listOf(keyName(id)),
                 )
             }
@@ -457,7 +439,7 @@ internal sealed interface SettingsTarget {
             //  用用户认得出的名字（`侧键 和 音量 +`），不是 `cmb1` 那种内部 id ——
             //  组合多颗时压成一串，提示条里念得出来就够（它不按颗分开排）。
             val names = comboKeyNames(config, combo).joinToString(comboMemberSeparator)
-            return HintText(I18n.get(Strings.COMBO_DISABLED_ITEM).format(names))
+            return HintText(I18n.get("status_combo_disabled_item").format(names))
         }
     }
 }

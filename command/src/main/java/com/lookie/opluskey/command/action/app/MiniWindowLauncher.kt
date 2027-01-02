@@ -19,7 +19,6 @@ import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_DURATION
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_FINISH_ALPHA
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_START_ALPHA
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_ANIM_START_SCALE
-import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_SKIP_UNRESIZEABLE
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.MINI_VERIFY_MS
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.OPT_LAUNCH_WINDOWING_MODE
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.OPT_ZOOM_LAUNCH_FLAGS
@@ -37,10 +36,8 @@ import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_EXTENSION_
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_FLEXIBLE_TASK_STATE_KEY
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_TASK_ID_FIELD
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.TOP_APP_WINDOWING_MODE_FIELD
-import com.lookie.opluskey.command.action.app.MiniWindowFacts.USE_FORGED_ANIMATION_ROUTE
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.WINDOWING_MODE_ZOOM
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_ARGS
-import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_CONFIG_WIDTH_MIN_RATIO
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_EXTRA_WINDOW_MODE
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_LAUNCH_FLAG_FULL_TO_MINI
 import com.lookie.opluskey.command.action.app.MiniWindowFacts.ZOOM_LAUNCH_FLAG_USER_POSITION
@@ -348,8 +345,6 @@ internal class MiniWindowLauncher(
      *    **不改显示方向** ⇒ 横屏应用拿到横屏帧的比例）。「前台转小窗时使用动画」打开时，
      *    先走动画档（[animIntoMiniIfEnabled]：框架自己的切换 → 先收再让框架动画器补播），
      *    它没接手才落到 recents 正门。
-     *    另有一条「伪造成柔性全屏态 + `switchState`」的路，窗口只是个半成品，默认关着 ——
-     *    见 [USE_FORGED_ANIMATION_ROUTE]。
      *  · **收起档**：recents 正门配 `mZoomLaunchFlags = 32`（服务端 `fullToMini` 分支）——
      *    直接开成右上角那条最小化窗。这条**不**走 system_server：`switchState` 只会切成
      *    `setUserPositionInfo` 那档（展开），没有收起档的入口。
@@ -379,14 +374,6 @@ internal class MiniWindowLauncher(
             onFailure(CommandFailure.UNKNOWN)
             return
         }
-        // 不可调尺寸的应用要不要直接不试 —— 见 [MINI_SKIP_UNRESIZEABLE]。
-        if (MINI_SKIP_UNRESIZEABLE && !canEnterMiniWindow(taskId)) {
-            XLog.w("zoom:mini → 前台任务 #$taskId 不可调尺寸，按 $MINI_SKIP_UNRESIZEABLE 开关不试")
-            //  **跳过也是一种「按下去什么都没发生」**：这一档默认关着，打开它的用户更该知道
-            //  这一下是被开关挡掉的（与「服务端拒了」同一个提示，屏幕上都是没出小窗）。
-            onFailure(CommandFailure.APP_NO_MINI_WINDOW)
-            return
-        }
         if (collapsed) {
             //  收起档走 recents 正门（`flags = 32`），动画由 [playCollapsedMiniAnim] 补播。
             //  准入闸与展开档同一把 —— 旧 recents 正门那条「服务端自己拒掉不支持的应用」的
@@ -398,24 +385,20 @@ internal class MiniWindowLauncher(
             putInCollapsedMini(taskId)
             return
         }
-        if (!USE_FORGED_ANIMATION_ROUTE) {
-            // 「前台转小窗时使用动画」打开时走动画档（原生切换 → 先转换再补播，见
-            // [animIntoMiniIfEnabled]；准入闸也在那儿）。它没接手（开关关着 / 当前不是竖屏）
-            // 就落到下面的原地收 —— 用户至少还能进小窗。
-            if (animIntoMiniIfEnabled(ctx, taskId)) return
-            // 默认档：**recents 正门原地收**（`startActivityFromRecentsForFlexible` + flags=2）。
-            // 这是「进得去小窗」的那条 —— 它不改显示方向，窗口完整，代价只是没有动画。
-            // 注意：它有一个已知的几何缺陷：目标本身是全屏任务时，服务端会走
-            // `calcDefaultLaunchBounds` 里那条「current is fullscreen task」分支，把全屏那套尺寸
-            // 当成小窗配置矩形，横屏应用会因此**撑出屏幕**（`docs/features/zoom-window/api.md` 附十三）。
-            // 试过换成「launch 配方」主路来修它：能进、几何也在屏内，但那条要
-            // **先回桌面**，而桌面是竖屏 ⇒ 设备被拽回竖屏、横屏应用拿到**竖屏比例**。
-            // 两条路的取舍未收敛，见 `docs/features/zoom-window/notes.md` §13.1；**现在按「进得去」优先**。
-            XLog.w("zoom:mini → 走 recents 正门（原地收、无动画）")
-            retryViaRecents(taskId)
-            return
-        }
-        putInMiniViaForgedAnimation(taskId)
+        // 「前台转小窗时使用动画」打开时走动画档（原生切换 → 先转换再补播，见
+        // [animIntoMiniIfEnabled]；准入闸也在那儿）。它没接手（开关关着 / 当前不是竖屏）
+        // 就落到下面的原地收 —— 用户至少还能进小窗。
+        if (animIntoMiniIfEnabled(ctx, taskId)) return
+        // 默认档：**recents 正门原地收**（`startActivityFromRecentsForFlexible` + flags=2）。
+        // 这是「进得去小窗」的那条 —— 它不改显示方向，窗口完整，代价只是没有动画。
+        // 注意：它有一个已知的几何缺陷：目标本身是全屏任务时，服务端会走
+        // `calcDefaultLaunchBounds` 里那条「current is fullscreen task」分支，把全屏那套尺寸
+        // 当成小窗配置矩形，横屏应用会因此**撑出屏幕**（`docs/features/zoom-window/api.md` 附十三）。
+        // 试过换成「launch 配方」主路来修它：能进、几何也在屏内，但那条要
+        // **先回桌面**，而桌面是竖屏 ⇒ 设备被拽回竖屏、横屏应用拿到**竖屏比例**。
+        // 两条路的取舍未收敛，见 `docs/features/zoom-window/notes.md` §13.1；**现在按「进得去」优先**。
+        XLog.w("zoom:mini → 走 recents 正门（原地收、无动画）")
+        retryViaRecents(taskId)
     }
 
     /**
@@ -452,7 +435,7 @@ internal class MiniWindowLauncher(
         //  真机（com.oplus.gesture 的设置页，任务标 `nonResizable`）上这一档补播动画的表现是
         //  「画面缩一下又弹回全屏」—— 看着就像被强制转成了小窗。所以先判尺寸可调性，
         //  不可调就**只尝试转换、不补播**（返回 false，外层继续走无动画的 recents 正门）。
-        //  注意这里只用来决定「播不播动画」，不是用来决定「试不试」—— 打开 `MINI_SKIP_UNRESIZEABLE`
+        //  注意这里只用来决定「播不播动画」，不是用来决定「试不试」
         //  才是后者（见那个常量的注释：resizeMode=0 的游戏其实也能进小窗）。
         if (!canEnterMiniWindow(taskId)) {
             XLog.w("zoom:mini → 任务 #$taskId 不可调尺寸，这一下只尝试转换、不补播动画")
@@ -511,59 +494,6 @@ internal class MiniWindowLauncher(
     internal fun fullScreenRect(ctx: Context): android.graphics.Rect {
         val dm = ctx.resources.displayMetrics
         return android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
-    }
-
-    /**
-     * 展开档的**伪造态**路：在 `system_server` 里把任务伪装成柔性全屏态，再调框架的 `switchState`。
-     *
-     * 换来的是原生「全屏 → 小窗」动画（§七），代价是窗口只是个**半成品** —— 真机实测：
-     *
-     *  · 几何是对的（落点、尺寸都对），也确实是「展开档」而不是右上角那条；
-     *  · 但**没有圆角**（直角）、**没有操作条 / 没有 ⋮ 菜单**；
-     *  · **点一下会被当成拖动**（整窗跟着手走），而且应用内容叠了两份（同一行标题出现两次）。
-     *
-     * 这四条指向同一件事：**框架的「柔性任务注册」那一步没做**。操作条视图、圆角、
-     * 拖拽与输入处理都是那一步配上去的，而伪造态只捅了三个状态字段 + `switchState` ——
-     * 状态位对了，外围那层壳子没人装。所以默认关掉（见 [USE_FORGED_ANIMATION_ROUTE]）。
-     *
-     * 落点几何一并下发：值在 `core/model/MiniWindowGeometry`（按机型标定），改完 `kill` 掉宿主进程
-     * 就生效 —— 注入侧不用重编，也不用整机重启。
-     */
-    internal fun putInMiniViaForgedAnimation(taskId: Int) {
-        platform.collapseToMini(
-            taskId,
-            bounds = EXPANDED_CONFIG_BOUNDS,
-            scale = EXPANDED_SCALE,
-        )
-        // 验收只看得到两件事，**别越界宣称档位**：
-        //    · 是不是小窗（`windowingMode == 100`）—— 光看它会把「落成了右上角一条」当成成功；
-        //    · 预置几何有没有被吃住（配置宽占比 ≈ 1.0）。
-        //    但「展开 / 收起」是**分不出来的**：两档的配置矩形同为 `1272×2261`，屏幕大小只差在
-        //    scale 上（见 [taskZoomConfigRatio]）。所以这里只报事实，档位一律以截图为准 ——
-        // 那版在这里宣称了「已是展开档」，实际屏幕上只有 817 宽，白放过一个 bug。
-        postDelayedGuarded("zoom:mini 的验收", MINI_VERIFY_MS, fresh = true) {
-            when (val ratio = taskZoomConfigRatio(taskId)) {
-                null -> {
-                    XLog.w("zoom:mini → system_server 那条没走通，退回应用侧 recents 正门")
-                    retryViaRecents(taskId)
-                }
-
-                in 0f..ZOOM_CONFIG_WIDTH_MIN_RATIO -> {
-                    XLog.w(
-                        "zoom:mini → 任务 #$taskId 的预置几何没被吃住（配置宽占比 $ratio，应 ≈1.0），" +
-                            "用 recents 正门重收一次",
-                    )
-                    retryViaRecents(taskId)
-                }
-
-                else -> {
-                    XLog.w(
-                        "zoom:mini → 任务 #$taskId 已是小窗、预置几何被吃住（配置宽占比 $ratio）；" +
-                            "档位以截图为准",
-                    )
-                }
-            }
-        }
     }
 
     /**
@@ -680,6 +610,20 @@ internal class MiniWindowLauncher(
     }
 
     /**
+     * 当前所有小窗任务的 taskId。
+     *
+     * ColorOS 17 可以同时保留两个小窗，不能只取前台那一条；展开态与收起态分别可能落在
+     * `windowingMode` 与 `extension.flexibleTaskState` 两种标记上，统一复用 [isMiniWindowInfo]。
+     */
+    internal fun miniWindowTaskIds(): List<Int> =
+        topAppInfos()
+            .orEmpty()
+            .filter(::isMiniWindowInfo)
+            .map(::idOf)
+            .filter { it > 0 }
+            .distinct()
+
+    /**
      * `getAllTopAppInfos()` 里**最前面**那一项（表按前台顺序排，第 0 项就是前台那个）；
      * 读不到返回 `null`。
      *
@@ -718,8 +662,7 @@ internal class MiniWindowLauncher(
                 return true
             }
             val ok = mode != RESIZE_MODE_UNRESIZEABLE
-            // 只在 D 级记事实 —— 要不要因此拦住由调用方按 [MINI_SKIP_UNRESIZEABLE] 决定，
-            // 这里不能打「不进小窗」那种结论式日志（默认不拦，打了就是骗人的）。
+            // 只在 D 级记事实 —— 这里不能打「不进小窗」那种结论式日志。
             XLog.d("zoom:mini → ${component.flattenToShortString()} resizeMode=$mode（0 = 不可调尺寸）")
             ok
         } catch (e: Throwable) {
@@ -1246,35 +1189,6 @@ internal fun MiniWindowLauncher.windowModeOf(taskId: Int): Int? {
     return Reflect.fieldValue(info, info.javaClass, MiniWindowFacts.TOP_APP_WINDOWING_MODE_FIELD) as? Int
 }
 
-/**
- * 那个任务小窗的**应用配置矩形宽 / 屏宽**（`null` = 它不是小窗 / 读不到）。
- *
- * 注意：这个比值**分不出「展开 / 收起」两档**，别拿它当档位判据 —— 那版就是把它
- * 当成档位判据用的，结果给了假绿灯：小窗两档的**配置矩形是同一个** `1272×2261`
- * （屏幕上的大小再由 scale 决定：展开 `0.8017` → `1020×1812`、收起 `0.2397` → `305×542`），
- * 所以两档读出来都是 `1272/1272 ≈ 1.0`，谁也分不出来。
- *
- * 它能验的是另一件事：**system_server 有没有把我们预置的几何吃住**。配置宽应当 ≈ 满屏宽
- * （见 [MiniWindowFacts.ZOOM_CONFIG_WIDTH_MIN_RATIO]）—— 若读到明显偏小，就是「屏幕矩形被当成配置矩形喂进去、
- * 又被多缩一次」那个 bug 的签名（真机读到过 `1020`，对应屏幕上只剩 `817`）。
- *
- * 读不到时返回 `null` 而**不是**猜一个值 —— 调用方据此走「没走通」那条降级。
- */
-internal fun MiniWindowLauncher.taskZoomConfigRatio(taskId: Int): Float? {
-    val info = zoomInfoOf(taskId) ?: return null
-    val mode = Reflect.fieldValue(info, info.javaClass, MiniWindowFacts.TOP_APP_WINDOWING_MODE_FIELD) as? Int
-    if (mode != MiniWindowFacts.WINDOWING_MODE_ZOOM) return null
-    val bounds =
-        Reflect.fieldValue(info, info.javaClass, MiniWindowFacts.TOP_APP_BOUNDS_FIELD)
-            as? android.graphics.Rect ?: return null
-    val screen =
-        android.content.res.Resources
-            .getSystem()
-            .displayMetrics.widthPixels
-    if (screen <= 0 || bounds.width() <= 0) return null
-    return bounds.width().toFloat() / screen
-}
-
 /** `getAllTopAppInfos()` 里那个 taskId 对应的 `OplusAppInfo`；没有就 null。 */
 internal fun MiniWindowLauncher.zoomInfoOf(taskId: Int): Any? {
     val infos = topAppInfos() ?: return null
@@ -1313,6 +1227,15 @@ internal object MiniWindowFacts {
 
     /** 上面那个方法的形参个数。 */
     const val FLEXIBLE_TOGGLE_ARGS = 4
+
+    /** `notifyFlexibleTaskEvent(int, int, Bundle)` 的方法名。 */
+    val FLEXIBLE_NOTIFY_METHOD = ROM.flexibleNotifyMethod
+
+    /** `notifyFlexibleTaskEvent` 的关闭事件码（`FLEXIBLE_TASK_CLOSE_EVENT`）。 */
+    const val FLEXIBLE_CLOSE_EVENT = 2003
+
+    /** 事件 Bundle 里要求异步派发的 key。 */
+    const val NOTIFY_EVENT_ASYNC = "notify_event_async"
 
     /** `OplusZoomWindowManager#getCurrentZoomWindowState()` → `OplusZoomWindowInfo`。 */
     val CURRENT_ZOOM_STATE_METHOD = ROM.zoomStateMethod
@@ -1375,51 +1298,14 @@ internal object MiniWindowFacts {
     const val RESIZE_MODE_UNRESIZEABLE = 0
 
     /**
-     * 「不可调尺寸（`resizeMode == 0`）的应用**直接不进小窗**」开关 —— **默认关**。
-     *
-     * 注意：真机教训：这条判据**太宽**，`resizeMode == 0` 不只命中
-     * 「转换会失败的 app」，它把**所有游戏**都命中了：
-     *
-     * ```
-     * com.tencent.tmgp.supercell.clashofclans/…GameAppTencent **不可调尺寸**（resizeMode=0）
-     * com.happyelements.AndroidAnimal/…SplashActivity      **不可调尺寸**（resizeMode=0）
-     * ```
-     *
-     * 真机上游戏**是能进小窗的**（只是横屏时尺寸会偏大，见 [animGeometryMatchesOrientation]），
-     * 所以打开这个开关会导致「横屏的游戏一按下去什么都不发生」。
-     *
-     * 想开它的人要清楚代价：**它拦的是"所有 resizeMode=0"，不是"转换会失败的那些"** ——
-     * 后者只能靠「转换完 350ms 复查 `windowingMode`」那条事后判据（[verifyMiniOrFallback]），
-     * 或者把判据换成框架自己的 `FlexibleTaskController` 结论（要改注入侧、要重启）。
-     */
-    const val MINI_SKIP_UNRESIZEABLE = false
-
-    /**
-     * `OplusAppInfo.appBounds` —— 小窗的**应用配置矩形**（不含显示缩放）。
-     *
-     * 两档小窗都是 `1272×2261`，所以它**分不出档位**；它验的是「预置几何有没有被吃住」，
-     * 见 [taskZoomConfigRatio]。
-     */
-    const val TOP_APP_BOUNDS_FIELD = "appBounds"
-
-    /**
-     * 配置宽低于它 × 屏宽，就认为预置几何**没被吃住**（配置矩形被喂小了）。
-     *
-     * 正常值 ≈ `1.0`（配置宽 = 满屏宽 1272）；那个多缩一次的 bug 读到 `0.80`。
-     * 留 5% 余量，免得机型/边距差异误报。
-     */
-    const val ZOOM_CONFIG_WIDTH_MIN_RATIO = 0.95f
-
-    /**
-     * 展开档小窗的**应用配置矩形**与显示缩放 —— 随小窗指令下发给注入侧，供**伪造态**那条路用。
+     * 展开档小窗的**应用配置矩形**与显示缩放 —— 动画路径的终点几何。
      *
      * 注意：默认路径（recents 正门）**不看这两个值** —— 它的落点由 `setUserPositionInfo` 沿用
      * **系统记住的位置**（= 用户上次的落点）。所以别以为改这里能挪默认路径的窗口。
      *
      *
      * 注意：**要调几何去改 `core/model/MiniWindowGeometry`**（按机型标定那张表，宿主与注入两侧
-     * 都从它取）—— 宿主侧改完 `kill` 掉 `com.oplus.gesture` 就生效、**不需要整机重启**，
-     * 这正是把它们从注入侧搬出来的原因（见 `FlexibleWindowBridge.EXTRA_LEFT` 一段的说明）。
+     * 都从它取）—— 宿主侧改完 `kill` 掉 `com.oplus.gesture` 就生效、**不需要整机重启**。
      *
      * 语义（真机实测，`docs/features/zoom-window/api.md` 附七）：
      * 这是**配置矩形**不是屏幕矩形，`屏幕尺寸 = Rect.size × scale`：
@@ -1473,30 +1359,6 @@ internal object MiniWindowFacts {
      * 转换完立刻播是安全的；留这个旋钮只是给「真机上观感不对」时一个不用改注入侧的退路。
      */
     const val MINI_ANIM_AFTER_CONVERT_DELAY_MS = 0L
-
-    /**
-     * 展开档走哪条路：`false`（默认）= 应用侧 **recents 正门**；`true` = `system_server` 伪造态。
-     *
-     * 为什么默认 `false` —— 真机实测，伪造态那条开出来的窗口是**半成品**：
-     * 几何对、档位对，但**没有圆角、没有操作条 / ⋮ 菜单、点一下会被当成拖动**，应用内容还叠两份。
-     * 根因是框架的「柔性任务注册」那一步没做（操作条视图 / 圆角 / 拖拽与输入都配在那里），
-     * 而伪造态只捅了三个状态字段 + `switchState`。
-     *
-     * 留着它是因为它是目前唯一能「看起来」拿到**原生动画**的路 —— 但复测把它也判死了，
-     * 见下面那段。**不要**在没有新证据前打开它。
-     *
-     * 注意：复测结论（`docs/features/zoom-window/api.md` 附十一 / 附十二）：**这条也走不通，而且不是
-     * 「缺几个调用」——它压根没真转换任务**。真机日志：`switchState` 之后
-     * `onTaskInfoChanged taskid 125 … mWindowingMode=fullscreen` **自始至终是全屏**，
-     * 只是把 surface 缩到 `scale=0.8014` 又画了一条操作条 —— 一个「穿着小窗外衣的全屏任务」。
-     * 后果就是历史记录里那三条，且都有根因：
-     *  · `handleButtonRegion = Rect(0,0-0,0)`（柔性任务注册那步没做）→ 框架退化成
-     *    「**整个窗口都是拖拽把手**」→ 点一下就成拖动，一拖就 `exitFlexibleTaskWindowInnerLocked
-     *    exitTo:6` 把小窗甩掉、任务退回全屏；`updateTouchRegion()` 补不上它。
-     *  · 没圆角 / 没菜单，也同源。
-     * 补壳子（`corner` / 操作条）能改善观感，但改不了「它不是真小窗」这个事实。
-     */
-    const val USE_FORGED_ANIMATION_ROUTE = false
 
     /** 「原地收成小窗」那支挂在 AIDL 门面 `OplusActivityTaskManager` 上，不在 `OplusActivityManager`。 */
     val ZOOM_TASK_MANAGER = ROM.zoomTaskManager

@@ -14,10 +14,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,35 +31,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.Feedback
+import com.lookie.opluskey.ui.feedback.EmptyStateGlyph
 import com.lookie.opluskey.ui.feedback.LocalTick
+import com.lookie.opluskey.ui.kit.TileResponsiveGrid
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.commandIcon
 import com.lookie.opluskey.ui.model.page.CARD_CORNER
-import com.lookie.opluskey.ui.model.page.GRID_ROW_GAP
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.page.ROW_ICON_SIZE
 import com.lookie.opluskey.ui.model.page.SUMMARY_REF_GAP
 import com.lookie.opluskey.ui.model.page.SUMMARY_REF_ICON
 import com.lookie.opluskey.ui.model.page.TILE_TITLE_GAP
-import com.lookie.opluskey.ui.model.page.gridColumnCount
 import com.lookie.opluskey.ui.model.text.StepLine
 import com.lookie.opluskey.ui.model.text.durationText
 import com.lookie.opluskey.ui.model.text.serialSummarySteps
 import com.lookie.opluskey.ui.model.text.stepIcon
 import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.model.theme.TAB_PAGE_SWITCH_MS
-import com.lookie.opluskey.ui.row.PickBox
 import com.lookie.opluskey.ui.state.command.CommandListEditState
 import com.lookie.opluskey.ui.state.command.CommandUiState
 import com.lookie.opluskey.ui.state.command.TileMenu
@@ -72,6 +68,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Dots
 import io.github.suqi8.coui.kmp.anim.AccelerateEasing
 import io.github.suqi8.coui.kmp.anim.DecelerateEasing
 import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.Checkbox
+import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.basic.Text
@@ -132,54 +130,29 @@ internal fun SettingsPage.SavedCommandsSection(
         if (list.isEmpty()) {
             SavedCommandEmptyState()
         } else {
-            //  **必须自己套一层 `Column`**：`AnimatedContent` 的内容位是**叠放式**的（所有子项都摆
-            //  在左上角），直接往里发多行网格会让第 2 行起与第 1 行叠在一起 —— 两条命令（一行）时
-            //  看不出来，三条起就糊成一坨（真机反馈「命令列表里超过两条时卡片会叠在一起」）。
-            //  卡片网格：每条命令一张卡，宽度平分、高度下限按类型给（单条 = 半个正方形，
-            //  多条 = 正方形），上限一律是正方形（卡宽）；行 / 列间距用 `GRID_GAP` / [GRID_ROW_GAP]。
+            //  COUI 响应式栅格（`ResponsiveGrid`）本身就是一个布局节点，可以直接放在
+            //  `AnimatedContent` 的内容位里（以前手写 `chunked` 发多行，才必须套一层 `Column`）。
+            //  卡片网格：每条命令一张卡，宽度与列数交给 COUI 响应式栅格（`TileResponsiveGrid`）；
+            //  行高下限按**整个列表**的类型算（全单条 = 半个正方形，含多条 = 正方形），上限一律
+            //  是正方形（卡宽）；行距用 16dp。
             //  注意：画的是 [list]（目标态那份），不是外层的 `saved` —— 过渡期间退场那一侧
             //  拿到的正是旧列表，用 `saved` 会让它渲染成空网格。
-            //  **列数按可用宽度算**（与动作网格同一个 `gridColumnCount`）：窄了落回一列、宽了
-            //  自动多一列；固定两列时横屏 / 平板右边会空出一大片。算列数与分块必须是同一个数。
-            BoxWithConstraints(Modifier.padding(horizontal = PAGE_MARGIN)) {
-                val columns = gridColumnCount(maxWidth)
-                Column {
-                    list.chunked(columns).forEachIndexed { rowIndex, row ->
-                        if (rowIndex > 0) Spacer(Modifier.height(GRID_ROW_GAP))
-                        CommandTileRow(
-                            TileRowSpec(
-                                tileCount = row.size,
-                                columns = columns,
-                                // 行高下限按**这一行里那些命令自己的类型**算，不按「当前正在编辑的草稿」是什么：
-                                //  网格与草稿是两件事 —— 以前取 `commandDraft.draft.kind`，于是翻到「单条」那栏
-                                //  时整片网格的多条命令卡都被压成半个正方形（反过来也一样）。
-                                //  一行里两种类型混着时取高的那一档（`1f`）：宁可单条卡偏高，不能把多条卡压扁。
-                                minHeightRatio =
-                                    if (row.any { it.kind != CommandKind.SINGLE }) {
-                                        1f
-                                    } else {
-                                        SINGLE_CARD_MIN_HEIGHT_RATIO
-                                    },
-                                // 上限**一律**是卡宽（正方形），单条与多条同一档（用户口径）：一列里长短
-                                //  不一时，高的那几张会把同一行撑到两个正方形，网格看着像断了。
-                                //  放不下的内容由卡片自己收 —— 单条摘要在 `maxLines` 上封顶、多条把装不下的
-                                //  步骤换成一行「…」（见 `CommandTileSummary` / `summaryLineRows`），
-                                //  不交给父级硬裁。
-                                maxHeightRatio = 1f,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { tileIndex ->
-                            val cmd = row[tileIndex]
-                            // 每格按 `key(位次, 命令名)` 认身份 —— 与步骤行 `key(item.id)` 同一个理由：
-                            //  这一片是按**位次**排出来的，卡里的 `animateColorAsState` 与卡片槽位都按
-                            //  位次记身份 ⇒ 删一条 / 改名之后后面的格子会继承前一格的位置，强调色从上一格
-                            //  的颜色动画过去（一帧闪色）。
-                            //  **必须带上位次**：命令名不保证唯一（手改 / 导入的同名两条），只按名字给 key
-                            //  会让同一组里出现重复 key，Compose 直接抛异常崩掉宿主。
-                            key(tileIndex, cmd.name) {
-                                CommandTile(cmd, ui, tick, onOpen)
-                            }
-                        }
+            val minHeightRatio =
+                if (list.any { it.kind != CommandKind.SINGLE }) {
+                    1f
+                } else {
+                    SINGLE_CARD_MIN_HEIGHT_RATIO
+                }
+            TileResponsiveGrid {
+                list.forEachIndexed { tileIndex, cmd ->
+                    // 每格按 `key(位次, 命令名)` 认身份 —— 与步骤行 `key(item.id)` 同一个理由：
+                    //  这一片是按**位次**排出来的，卡里的 `animateColorAsState` 与卡片槽位都按
+                    //  位次记身份 ⇒ 删一条 / 改名之后后面的格子会继承前一格的位置，强调色从上一格
+                    //  的颜色动画过去（一帧闪色）。
+                    //  **必须带上位次**：命令名不保证唯一（手改 / 导入的同名两条），只按名字给 key
+                    //  会让同一组里出现重复 key，Compose 直接抛异常崩掉宿主。
+                    key(tileIndex, cmd.name) {
+                        CommandTile(cmd, ui, tick, onOpen, minHeightRatio)
                     }
                 }
             }
@@ -206,6 +179,8 @@ private fun SettingsPage.CommandTile(
     tick: () -> Unit,
     /** 点开这一条之后去哪（跳回表单页）—— 灌草稿在这一层做，跳页由调用方做。 */
     onOpen: (Command) -> Unit,
+    /** 卡高下限 = 卡宽 × 本值；由网格按整份列表统一给（全单条 0.5，含多条 1.0）。 */
+    minHeightRatio: Float,
 ) {
     // 每一张卡各自一份 `PreciseClickState`（按命令名做 key）：`anchorCoordinates`
     //  只有一格，共用一份会把触点算到别的卡上去。
@@ -213,13 +188,16 @@ private fun SettingsPage.CommandTile(
     // 右上角那颗「更多」另记一份：菜单要弹在**那颗字上**，不是整张卡上随便一点的位置。
     val dotsAnchor = remember(cmd.name) { PreciseClickState() }
     //  这一页（「命令列表」）没有禁用态。
-    Box(Modifier.fillMaxWidth()) {
+    //  COUI 栅格给的是定宽、不限高的约束 —— 这里按卡宽自己封上下限（下限按类型，上限正方形），
+    //  放不下的内容由卡片自己收（见 `CommandTileSummary` / `summaryLineRows`）。
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cardMaxHeight = maxWidth
+        val cardMinHeight = maxWidth * minHeightRatio
         Card(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    // 行高由 [CommandTileRow] 统一定，这里填满行高即可。
-                    .fillMaxHeight()
+                    .heightIn(min = cardMinHeight, max = cardMaxHeight)
                     .preciseClickAnchor(tilePreciseClick),
             cornerRadius = CARD_CORNER,
             colors = appCardColors(),
@@ -298,7 +276,11 @@ private fun SettingsPage.CommandTileBody(
             //  列表编辑态（见 `CommandListEditState`）里这一格换成**多选框**：与「按键功能」页
             //  那一套一致 —— 勾选框自己不挂点击，整张卡都是它的点击区。
             if (CommandListEditState.editing) {
-                PickBox(picked = cmd.token in CommandListEditState.picked)
+                Checkbox(
+                    state = if (cmd.token in CommandListEditState.picked) ToggleableState.On else ToggleableState.Off,
+                    onClick = null,
+                    modifier = Modifier.size(24.dp),
+                )
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -306,7 +288,7 @@ private fun SettingsPage.CommandTileBody(
                 ) {
                     TileActionButton(
                         icon = PageIcons.CommandEdit,
-                        label = I18n.get(Strings.COMMON_EDIT),
+                        label = I18n.get("common_edit"),
                         onClick = onEdit,
                     )
                     //  这颗就是原来右上角那颗「更多」（测试 / 编辑 / 删除都收进它的菜单）——
@@ -314,7 +296,7 @@ private fun SettingsPage.CommandTileBody(
                     //  之间必然空出 20dp 以上。菜单的落点仍然记在这颗字上（`menuAnchor`）。
                     TileActionButton(
                         icon = TablerIcons.Outline.Dots,
-                        label = I18n.get(Strings.COMMON_MORE),
+                        label = I18n.get("common_more"),
                         onClick = onMenu,
                         anchor = menuAnchor,
                     )
@@ -332,12 +314,9 @@ private fun SettingsPage.CommandTileBody(
             Spacer(Modifier.height(TILE_TITLE_GAP))
             CommandTileDelay(cmd)
         }
-        //  摘要吃掉**剩下那一截**高度：卡高封在正方形（见布局里的 `maxHeightRatio`），摘要与名字、
-        //  delay 抢的是同一块地方 —— 交给 `weight` 分，卡片自己不必猜「还剩几行」。
-        //  多条那一档在里面再按行裁（见 [summaryLineRows]），单条靠 `maxLines`。
-        Box(Modifier.weight(1f)) {
-            CommandTileSummary(cmd)
-        }
+        //  摘要接在名字下面：卡高封在正方形（见 `CommandTile` 的上下限），放不下的由摘要
+        //  自己收（多条按行裁见 `summaryLineRows`，单条靠 `maxLines`）。
+        CommandTileSummary(cmd)
     }
 }
 
@@ -374,7 +353,7 @@ private fun TileActionButton(
         Icon(
             icon,
             contentDescription = label,
-            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+            tint = COUITheme.colorScheme.labelSecondaryVariant,
             modifier = Modifier.size(TILE_ACTION_GLYPH),
         )
     }
@@ -407,7 +386,7 @@ private val TILE_ACTION_CORNER = 8.dp
  * 卡片顶行左段那颗**类型图标**（名字在下一行，见 [CommandTileName]）。
  *
  *  「随机图标配色」开着时，类型图标用**它自己那一色**；关着时退回卡片的内容色
- *  （[appCardColors] 里的 `onSurfaceContainer`，与摘要那一档同源）。
+ *  （[appCardColors] 里的 `labelPrimary`，与摘要那一档同源）。
  *  单条命令按**自己那种写法**取底图，以 root / 经 Shizuku 执行时整颗换成对应的身份记号
  *  （见 `commandIcon`）：列表里要能一眼看出哪几条走的是哪条通道。
  */
@@ -417,7 +396,7 @@ private fun CommandTileIcon(cmd: Command) {
     //  「随机图标配色」那一档同样要过渡：一次拨开关，整屏卡片的类型图标一起换色 ——
     //  硬切在这里是一整片跳，比单颗图标明显得多。关着时退回卡片的内容色（见 `appCardColors`）。
     val iconTint by animateColorAsState(
-        targetValue = tileIcon.tinted() ?: COUITheme.colorScheme.onSurfaceContainer,
+        targetValue = tileIcon.tinted() ?: COUITheme.colorScheme.labelPrimary,
         animationSpec = COLOR_TRANSITION_SPEC,
         label = "CommandTileIcon",
     )
@@ -438,14 +417,14 @@ private fun CommandTileDelay(cmd: Command) {
             if (cmd.parallel) PageIcons.CommandParallel else PageIcons.DelayStep,
             contentDescription = null,
             modifier = Modifier.size(SUMMARY_REF_ICON),
-            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+            tint = COUITheme.colorScheme.labelSecondaryVariant,
         )
         Spacer(Modifier.width(SUMMARY_REF_GAP))
         Text(
             // 1000ms 以上写成秒（`3 秒`），一秒以内是毫秒（`400 毫秒`）
-            text = if (cmd.parallel) I18n.get(Strings.COMMAND_PARALLEL_TITLE) else durationText(cmd.stepDelayMs),
-            style = COUITheme.textStyles.footnote1,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            text = if (cmd.parallel) I18n.get("command_parallel_title") else durationText(cmd.stepDelayMs),
+            style = COUITheme.textStyles.bodyS,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             //  与行首那枚小图标竖着对中：行盒贴着墨迹（见 `AppTextStyles` 的行高样式），
@@ -457,12 +436,12 @@ private fun CommandTileDelay(cmd: Command) {
 /**
  * 卡片上的**命令名** —— 独占一行，宽度吃满整张卡。
  *
- *  名字比页面里的行标题小一档（`headline1` 16sp → `body2` 14sp）：卡片本身窄，名字再和
- *  行标题一样大，两行名字就把格子塞满了。字号只在这一处定，光学修正跟着同一个 style 走。
+ *  名字比页面里的行标题小一档（`headlineXS` 16sp → `bodyM` 14sp）：卡片本身窄，名字再和
+ *  行标题一样大，两行名字就把格子塞满了。字号只在这一处定，行高分配跟着同一个 style 走。
  */
 @Composable
 private fun CommandTileName(cmd: Command) {
-    val titleStyle = COUITheme.textStyles.body2
+    val titleStyle = COUITheme.textStyles.bodyM
     Text(
         text = cmd.name,
         style = titleStyle,
@@ -475,36 +454,29 @@ private fun CommandTileName(cmd: Command) {
 }
 
 /**
- * 「已保存的命令」一条都没有时的空状态：一颗字形 + 一句话，**不带卡片背景**。
+ * 「已保存的命令」一条都没有时的空状态：COUI `EmptyState`，**不带卡片背景**。
  *
  *  · 文案通用一句（不按当前那一栏分单条 / 多条）：两栏是同一个命令库的两份视图。
  *  · 不铺卡片：这块地方本来就没东西，画一张空壳卡像「卡在、内容没出来」。
- *  · 字形比「选择应用」页那几块空态小一档（那是整页空态，这里只是页内一段），取色同一份。
  *
  *  @param unreadable 这一页空着是因为**命令库读不出来**（`ConfigState.commandsReadOnly`）——
  *   那时说「没有保存的命令」是错的：用户会以为是自己删光了，还找不到为什么存不进去。
  */
 @Composable
-internal fun SavedCommandEmptyState(unreadable: Boolean = false) {
-    //  排版走 [Feedback]（与「选择应用」「条件执行」那两块同一份）；这一档只是页内一段，
-    //  所以上下留一档白，不当整页空态居中。
-    Feedback(
-        glyph = { tint ->
-            //  读不出来换成告警那颗：同一处空态，但这是「出事了」而不是「还没有」。
-            Icon(
-                if (unreadable) PageIcons.HintAlert else PageIcons.NoMatch,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                tint = tint,
-            )
-        },
-        text =
+internal fun SavedCommandEmptyState(
+    unreadable: Boolean = false,
+    modifier: Modifier = Modifier.fillMaxWidth().padding(vertical = EMPTY_STATE_VERTICAL_PADDING),
+) {
+    EmptyState(
+        title =
             if (unreadable) {
-                I18n.get(Strings.COMMAND_UNREADABLE)
+                I18n.get("command_unreadable")
             } else {
-                I18n.get(Strings.COMMAND_NO_SAVED_COMMANDS)
+                I18n.get("command_no_saved_commands")
             },
-        modifier = Modifier.fillMaxWidth().padding(vertical = EMPTY_STATE_VERTICAL_PADDING),
+        //  读不出来换成告警那颗：同一处空态，但这是「出事了」而不是「还没有」。
+        illustration = { EmptyStateGlyph(if (unreadable) PageIcons.HintAlert else PageIcons.NoMatch) },
+        modifier = modifier,
     )
 }
 
@@ -523,10 +495,10 @@ internal fun SettingsPage.CommandTileSummary(cmd: Command) {
         CommandKind.SINGLE -> {
             Text(
                 text = cmd.single,
-                style = COUITheme.textStyles.footnote1,
-                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                style = COUITheme.textStyles.bodyS,
+                color = COUITheme.colorScheme.labelSecondaryVariant,
                 // 与行首图标对齐：行盒贴着墨迹（见 `AppTextStyles` 的行高样式）
-                // 卡片高度封顶在正方形（见 `CommandTileRow` 的 `maxHeightRatio`），摘要再长也画不下：
+                // 卡片高度封顶在正方形（见 `CommandTile` 的上下限），摘要再长也画不下：
                 //  三行封顶 + 省略号，好过被父级的高度约束**从中间裁断**（那连省略号都没有）。
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -547,12 +519,12 @@ internal fun SettingsPage.CommandTileSummary(cmd: Command) {
  *
  * ## 装不下就截，末尾补一行「…」
  *
- *  卡片高度封在正方形（见 `CommandTileRow` 的 `maxHeightRatio`），步骤条数多于格子装得下的行数时，
+ *  卡片高度封在正方形（见 `CommandTile` 的上下限），步骤条数多于格子装得下的行数时，
  *  直接让 `Column` 溢出的话父级会**从某一行中间**裁断 —— 那一行只剩上半截、连省略号都没有，
  *  看着像卡片坏了。所以这里自己量一遍：逐行放，放不下的不画，真截断了才把最后一行让给「…」。
  *
- *  逐行量而不是「可用高度 ÷ 行高」：步骤名会折行，行高不是常数；这里只在 `CommandTileBody` 那个
- *  `weight(1f)` 的定高槽里用，所以量到的 [Constraints.maxHeight] 就是「还剩多少」。
+ *  逐行量而不是「可用高度 ÷ 行高」：步骤名会折行，行高不是常数；这里在卡片的有界高度槽里用，
+ *  所以量到的 [Constraints.maxHeight] 就是「还剩多少」。
  */
 @Composable
 private fun SettingsPage.summaryLineRows(lines: List<StepLine>) {
@@ -590,7 +562,7 @@ private fun SettingsPage.summaryLineRows(lines: List<StepLine>) {
         }
         val height =
             if (constraints.hasBoundedHeight) {
-                //  格子是定高的（`weight(1f)` 那档 min = max），照给的高度报；放不满的白留在底下
+                //  格子高度有界，照给的高度报；放不满的白留在底下
                 constraints.maxHeight
             } else {
                 used + if (truncated) ellipsisHeight else 0
@@ -614,13 +586,13 @@ private fun SettingsPage.SummaryStepRow(line: StepLine) {
             stepIcon(line.token, configState.commands.value),
             contentDescription = null,
             modifier = Modifier.size(SUMMARY_REF_ICON),
-            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+            tint = COUITheme.colorScheme.labelSecondaryVariant,
         )
         Spacer(Modifier.width(SUMMARY_REF_GAP))
         Text(
             text = line.title,
-            style = COUITheme.textStyles.footnote1,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            style = COUITheme.textStyles.bodyS,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             //  同上：与行首那枚步骤图标竖着对中（行盒贴着墨迹）
@@ -637,8 +609,8 @@ private fun SettingsPage.SummaryStepRow(line: StepLine) {
 private fun SummaryEllipsisRow() {
     Text(
         text = "…",
-        style = COUITheme.textStyles.footnote1,
-        color = COUITheme.colorScheme.onSurfaceVariantSummary,
+        style = COUITheme.textStyles.bodyS,
+        color = COUITheme.colorScheme.labelSecondaryVariant,
         maxLines = 1,
     )
 }

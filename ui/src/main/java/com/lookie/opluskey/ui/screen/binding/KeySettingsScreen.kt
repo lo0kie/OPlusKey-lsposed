@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
@@ -32,9 +29,8 @@ import com.lookie.opluskey.ui.feedback.writeAndNotice
 import com.lookie.opluskey.ui.kit.SECTION_TITLE_PAD_TOP
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.row.EditGate
 import com.lookie.opluskey.ui.row.OwnCardTitles
 import com.lookie.opluskey.ui.row.OwnSettingsCard
@@ -48,11 +44,15 @@ import com.lookie.opluskey.ui.screen.combo.waitCombosUsing
 import com.lookie.opluskey.ui.screen.settingsTargetLabel
 import com.lookie.opluskey.ui.state.page.SettingsTarget
 import com.lookie.opluskey.ui.state.page.SettingsTargetState
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.updateKey
 import com.lookie.opluskey.ui.write.write
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
-import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.basic.TopTips
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「独立设置」页 —— 一颗键 / 一组组合对公共项的覆盖，从它们各自页面顶栏那颗设置键进来。
 //
@@ -90,6 +90,8 @@ internal fun SettingsPage.KeySettingsScreen(
         // 顶栏叠在内容上，顶部要自己让出（动态值）—— 这一页顶上那张卡自己带一档上边距
         Spacer(Modifier.height(currentHeaderHeight(scrollBehavior)))
 
+        ScopeHint(isCombo = target is SettingsTarget.Combo)
+
         //  「只参与非首键的按住组合」开着时，这一页**只剩那一行能动**。
         //  这一位说的是「这颗键不判单键手势」—— 那么多击、接口、振动、提示就都没有执行的机会，
         //  亮着就是在骗人「还能调」。留那一行是因为**关回来**得走它（关不掉就成了死路）。
@@ -123,7 +125,7 @@ internal fun SettingsPage.KeySettingsScreen(
         //  **卡片不再自己让顶边距**：那个 `SECTION_TITLE_PAD_TOP` 是「上面没有标题」时的替代品，
         //  加了标题之后它自带同一档上间距，两处都给就是双份空隙。
         if (target is SettingsTarget.Key) {
-            SectionTitle(I18n.get(Strings.KEY_SETTINGS_MULTI_CLICK))
+            SectionTitle(I18n.get("key_settings_multi_click"))
             ExtraClicksCard(
                 target = target,
                 cfg = cfg,
@@ -135,7 +137,7 @@ internal fun SettingsPage.KeySettingsScreen(
         //  按住首键、那颗唯一成员键连击的几档开关，与上面单键那一族同名同义，主语换成这一档组合。
         //  多成员组合 / 等待组合没有这几档，不进这一支。
         if (memberCombo?.memberGestures != null) {
-            SectionTitle(I18n.get(Strings.KEY_SETTINGS_MULTI_CLICK))
+            SectionTitle(I18n.get("key_settings_multi_click"))
             MemberClicksCard(
                 combo = memberCombo,
                 enabled = gate.page,
@@ -165,7 +167,7 @@ internal fun SettingsPage.KeySettingsScreen(
         //  前两行多一道「有没有多击手势」，第三行多一道「三档后长按开没开」（各在自己的来源里判，
         //  见 `clickKeyParams`）—— 这是两件事，不共用一道闸。
         if (target is SettingsTarget.Key) {
-            SectionTitle(I18n.get(Strings.KEY_SETTINGS_CLICK))
+            SectionTitle(I18n.get("key_settings_click"))
             ClickDelayCard(clickKeyParams(target.id, gate.keyRows))
         }
 
@@ -193,26 +195,49 @@ internal fun SettingsPage.KeySettingsScreen(
 }
 
 /**
- * 页顶那句连击行为说明。
- *
- *  用页面里最弱的一档小字：它解释的是下面那组开关怎么工作，本身不是一条可调的项。
- *  左右与卡片正文对齐；下边距交给下面的 [SectionTitle]，否则两段间距会叠成双份。
+ * 页顶第一条说明 —— 独立设置只作用于当前这个按键或组合，主副标题两行。
  */
 @Composable
-private fun ClickChainHint() {
-    Text(
-        text = I18n.get(Strings.KEY_SETTINGS_CLICK_CHAIN_HINT),
+private fun SettingsPage.ScopeHint(isCombo: Boolean) {
+    TopTips(
+        title =
+            I18n.get(
+                if (isCombo) {
+                    "key_settings_scope_combo_title"
+                } else {
+                    "key_settings_scope_key_title"
+                },
+            ),
+        text = I18n.get("key_settings_scope_summary"),
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = PAGE_MARGIN + 16.dp,
+                    start = PAGE_MARGIN,
                     top = SECTION_TITLE_PAD_TOP,
-                    end = PAGE_MARGIN + 16.dp,
+                    end = PAGE_MARGIN,
                 ),
-        style = COUITheme.textStyles.footnote1,
-        color = COUITheme.colorScheme.onSurfaceVariantSummary,
-        textAlign = TextAlign.Center,
+    )
+}
+
+/**
+ * 页顶那句连击行为说明。
+ *
+ *  它解释的是下面那组开关怎么工作，本身不是一条可调的项；下边距交给下面的 [SectionTitle]。
+ */
+@Composable
+private fun ClickChainHint() {
+    TopTips(
+        title = I18n.get("key_settings_click_chain_title"),
+        text = I18n.get("key_settings_click_chain_hint"),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = PAGE_MARGIN,
+                    top = SECTION_TITLE_PAD_TOP,
+                    end = PAGE_MARGIN,
+                ),
     )
 }
 
@@ -237,22 +262,24 @@ private fun SettingsPage.ExtraClicksCard(
     gate: EditGate,
 ) {
     val key = cfg.key(target.id)
-    CardList(
-        rows =
-            listOf(
-                //  「只参与非首键的按住组合」排在这一族的最前面：它决定这颗键**还算不算一颗单键** ——
-                //  开着时下面那几档配了也没处执行（绑定页整页灰，见 `bindingTargetEnabled`）。
-                comboOnlyRow(target, key, gate.page),
-                //  双击排在三击上面：档位由少到多，与绑定页的页序（单击 / 双击 / 长按 / 三击）同一方向。
-                //  它是**基础档**（默认开），与三击 / 四击那种「要自己要」的档位只是同一张卡里的邻居。
-                doubleClickOnRow(target, key, gate.keyRows),
-                extraClickRow(target, key, COUNT3, gate.keyRows),
-                extraClickRow(target, key, COUNT4, gate.keyRows),
-                thenLongRow(target, key, 1, gate.keyRows),
-                thenLongRow(target, key, 2, gate.keyRows),
-                thenLongRow(target, key, 3, gate.keyRows),
-            ),
-    )
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            //  「只参与非首键的按住组合」排在这一族的最前面：它决定这颗键**还算不算一颗单键** ——
+            //  开着时下面那几档配了也没处执行（绑定页整页灰，见 `bindingTargetEnabled`）。
+            item { comboOnlyRow(target, key, gate.page) }
+            //  双击排在三击上面：档位由少到多，与绑定页的页序（单击 / 双击 / 长按 / 三击）同一方向。
+            //  它是**基础档**（默认开），与三击 / 四击那种「要自己要」的档位只是同一张卡里的邻居。
+            item { doubleClickOnRow(target, key, gate.keyRows) }
+            item { extraClickRow(target, key, COUNT3, gate.keyRows) }
+            item { extraClickRow(target, key, COUNT4, gate.keyRows) }
+            item { thenLongRow(target, key, 1, gate.keyRows) }
+            item { thenLongRow(target, key, 2, gate.keyRows) }
+            item { thenLongRow(target, key, 3, gate.keyRows) }
+        }
+    }
     //  三档「后长按」共用的那个按住时长**不在这一张卡里**：它是「单键」那张卡的第三行
     //  （`ClickDelayCard`，与公共设置页同一份）。留这一句只为说明它为什么不在这儿 ——
     //  它说的是「按下去之后多久算按住」，与这一张卡「有哪几档」不是同一件事。
@@ -272,17 +299,19 @@ private fun SettingsPage.MemberClicksCard(
     combo: ComboKey,
     enabled: Boolean,
 ) {
-    CardList(
-        rows =
-            listOf(
-                memberDoubleOnRow(combo, enabled),
-                memberClickRow(combo, COUNT3, enabled),
-                memberClickRow(combo, COUNT4, enabled),
-                memberThenLongRow(combo, 1, enabled),
-                memberThenLongRow(combo, 2, enabled),
-                memberThenLongRow(combo, 3, enabled),
-            ),
-    )
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item { memberDoubleOnRow(combo, enabled) }
+            item { memberClickRow(combo, COUNT3, enabled) }
+            item { memberClickRow(combo, COUNT4, enabled) }
+            item { memberThenLongRow(combo, 1, enabled) }
+            item { memberThenLongRow(combo, 2, enabled) }
+            item { memberThenLongRow(combo, 3, enabled) }
+        }
+    }
 }
 
 /** 成员双击那一行。 */
@@ -290,15 +319,17 @@ private fun SettingsPage.MemberClicksCard(
 private fun SettingsPage.memberDoubleOnRow(
     combo: ComboKey,
     enabled: Boolean,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.SETTING_CLICK2),
-        icon = PageIcons.gestureIcon(GestureTrigger.Click(2)),
+) {
+    SwitchPreference(
         checked = combo.memberDoubleOn,
+        onCheckedChange = { on ->
+            updateCombo(combo.id, "member_double=${if (on) 1 else 0}") { it.copy(memberDoubleOn = on) }
+        },
+        title = I18n.get("key_settings_click2"),
         enabled = enabled,
-    ) { on ->
-        updateCombo(combo.id, "member_double=${if (on) 1 else 0}") { it.copy(memberDoubleOn = on) }
-    }
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.Click(2))),
+    )
+}
 
 /** 成员三击 / 四击那一行 —— 与 [extraClickRow] 同族，写回落进 `memberClicksOn`。 */
 @Composable
@@ -306,23 +337,24 @@ private fun SettingsPage.memberClickRow(
     combo: ComboKey,
     count: Int,
     enabled: Boolean,
-): CardRow {
+) {
     val on = count in combo.memberClicksOn
-    return CardRow.Switch(
+    SwitchPreference(
+        checked = on,
+        onCheckedChange = { checked ->
+            val clicksOn = if (checked) combo.memberClicksOn + count else combo.memberClicksOn - count
+            updateCombo(combo.id, "member_click$count=${if (checked) 1 else 0} 全档=${clicksOn.sorted()}") {
+                it.copy(memberClicksOn = clicksOn)
+            }
+        },
         title =
             when (count) {
-                COUNT3 -> I18n.get(Strings.SETTING_CLICK3)
-                else -> I18n.get(Strings.SETTING_CLICK4)
+                COUNT3 -> I18n.get("key_settings_click3")
+                else -> I18n.get("key_settings_click4")
             },
-        icon = PageIcons.gestureIcon(GestureTrigger.Click(count)),
-        checked = on,
         enabled = enabled,
-    ) { checked ->
-        val clicksOn = if (checked) combo.memberClicksOn + count else combo.memberClicksOn - count
-        updateCombo(combo.id, "member_click$count=${if (checked) 1 else 0} 全档=${clicksOn.sorted()}") {
-            it.copy(memberClicksOn = clicksOn)
-        }
-    }
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.Click(count))),
+    )
 }
 
 /**
@@ -334,32 +366,33 @@ private fun SettingsPage.memberThenLongRow(
     combo: ComboKey,
     count: Int,
     enabled: Boolean,
-): CardRow {
+) {
     val title =
         when (count) {
-            1 -> Strings.SETTING_CLICK_THEN_LONG
-            2 -> Strings.KEY_SETTINGS_DOUBLE_THEN_LONG
-            else -> Strings.KEY_SETTINGS_TRIPLE_THEN_LONG
+            1 -> "key_settings_click_then_long"
+            2 -> "key_settings_double_then_long"
+            else -> "key_settings_triple_then_long"
         }
-    return CardRow.Switch(
-        title = I18n.get(title),
-        icon = PageIcons.gestureIcon(GestureTrigger.ClickThenLong(count)),
+    SwitchPreference(
         checked =
             when (count) {
                 1 -> combo.memberClickThenLongOn
                 2 -> combo.memberDoubleThenLongOn
                 else -> combo.memberTripleThenLongOn
             },
-        enabled = enabled,
-    ) { on ->
-        updateCombo(combo.id, "member_then_long$count=${if (on) 1 else 0}") {
-            when (count) {
-                1 -> it.copy(memberClickThenLongOn = on)
-                2 -> it.copy(memberDoubleThenLongOn = on)
-                else -> it.copy(memberTripleThenLongOn = on)
+        onCheckedChange = { on ->
+            updateCombo(combo.id, "member_then_long$count=${if (on) 1 else 0}") {
+                when (count) {
+                    1 -> it.copy(memberClickThenLongOn = on)
+                    2 -> it.copy(memberDoubleThenLongOn = on)
+                    else -> it.copy(memberTripleThenLongOn = on)
+                }
             }
-        }
-    }
+        },
+        title = I18n.get(title),
+        enabled = enabled,
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.ClickThenLong(count))),
+    )
 }
 
 /**
@@ -387,47 +420,49 @@ private fun SettingsPage.comboOnlyRow(
     target: SettingsTarget.Key,
     key: KeyConfig,
     enabled: Boolean,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.BINDING_COMBO_ONLY),
-        icon = PageIcons.ComboOnly,
+) {
+    SwitchPreference(
         checked = key.comboOnly,
+        onCheckedChange = { on ->
+            //  与上面几行同一条：现读一次再改这一格，只动这一位
+            val cfgNow = configState.config.value
+            //  只有在**打开**时才查：关掉这一项永远是安全的（矛盾那一端正是「开着」）
+            val starters = if (on) cfgNow.holdCombosStartedBy(target.id) else emptyList()
+            //  另一头：这颗键已经是某档**等待组合**的成员 —— 那一档按下要吞一个窗口等第二颗，
+            //  与「不判单键手势」叠在一起就是「单击没了、原生还晚一个窗口」（见 `waitCombosUsing`）
+            val waits = if (on) cfgNow.waitCombosUsing(target.id) else emptyList()
+            when {
+                starters.isNotEmpty() -> {
+                    //  可能不止一档（同一颗键可以是好几个按住组合的起点），日志把挡着的都列出来
+                    XLog.w(
+                        "只参与非首键的按住组合：${target.id.label} 是 ${starters.size} 档按住组合的起点" +
+                            "（${starters.joinToString { it.keys.joinToString("+") }}），拒绝开启",
+                    )
+                    ComboOnlyBlocked.ask(target.id, ComboOnlyBlocked.Reason.HOLD_STARTER, starters)
+                }
+
+                waits.isNotEmpty() -> {
+                    XLog.w(
+                        "只参与非首键的按住组合：${target.id.label} 是 ${waits.size} 档等待组合的成员" +
+                            "（${waits.joinToString { it.keys.joinToString("+") }}），拒绝开启",
+                    )
+                    ComboOnlyBlocked.ask(target.id, ComboOnlyBlocked.Reason.WAIT_MEMBER, waits)
+                }
+
+                else -> {
+                    updateKey(
+                        target.id,
+                        "combo_only=${if (on) 1 else 0}",
+                        notice = { switchNotice(I18n.get("binding_combo_only"), on) },
+                    ) { it.copy(comboOnly = on) }
+                }
+            }
+        },
+        title = I18n.get("binding_combo_only"),
         enabled = enabled,
-    ) { on ->
-        //  与上面几行同一条：现读一次再改这一格，只动这一位
-        val cfgNow = configState.config.value
-        //  只有在**打开**时才查：关掉这一项永远是安全的（矛盾那一端正是「开着」）
-        val starters = if (on) cfgNow.holdCombosStartedBy(target.id) else emptyList()
-        //  另一头：这颗键已经是某档**等待组合**的成员 —— 那一档按下要吞一个窗口等第二颗，
-        //  与「不判单键手势」叠在一起就是「单击没了、原生还晚一个窗口」（见 `waitCombosUsing`）
-        val waits = if (on) cfgNow.waitCombosUsing(target.id) else emptyList()
-        when {
-            starters.isNotEmpty() -> {
-                //  可能不止一档（同一颗键可以是好几个按住组合的起点），日志把挡着的都列出来
-                XLog.w(
-                    "只参与非首键的按住组合：${target.id.label} 是 ${starters.size} 档按住组合的起点" +
-                        "（${starters.joinToString { it.keys.joinToString("+") }}），拒绝开启",
-                )
-                ComboOnlyBlocked.ask(target.id, ComboOnlyBlocked.Reason.HOLD_STARTER, starters)
-            }
-
-            waits.isNotEmpty() -> {
-                XLog.w(
-                    "只参与非首键的按住组合：${target.id.label} 是 ${waits.size} 档等待组合的成员" +
-                        "（${waits.joinToString { it.keys.joinToString("+") }}），拒绝开启",
-                )
-                ComboOnlyBlocked.ask(target.id, ComboOnlyBlocked.Reason.WAIT_MEMBER, waits)
-            }
-
-            else -> {
-                updateKey(
-                    target.id,
-                    "combo_only=${if (on) 1 else 0}",
-                    notice = { switchNotice(I18n.get(Strings.BINDING_COMBO_ONLY), on) },
-                ) { it.copy(comboOnly = on) }
-            }
-        }
-    }
+        startAction = rowStartIcon(PageIcons.ComboOnly),
+    )
+}
 
 /**
  * 「后长按」那三颗开关（单击后长按 / 双击后长按 / 三击后长按）—— 与三击 / 四击并列，但它们是
@@ -445,36 +480,37 @@ private fun SettingsPage.thenLongRow(
     key: KeyConfig,
     count: Int,
     enabled: Boolean,
-): CardRow {
+) {
     val title =
         when (count) {
-            1 -> Strings.SETTING_CLICK_THEN_LONG
-            2 -> Strings.KEY_SETTINGS_DOUBLE_THEN_LONG
-            else -> Strings.KEY_SETTINGS_TRIPLE_THEN_LONG
+            1 -> "key_settings_click_then_long"
+            2 -> "key_settings_double_then_long"
+            else -> "key_settings_triple_then_long"
         }
-    return CardRow.Switch(
-        title = I18n.get(title),
-        icon = PageIcons.gestureIcon(GestureTrigger.ClickThenLong(count)),
+    SwitchPreference(
         checked =
             when (count) {
                 1 -> key.clickThenLongOn
                 2 -> key.doubleThenLongOn
                 else -> key.tripleThenLongOn
             },
-        enabled = enabled,
-    ) { on ->
-        updateKey(
-            target.id,
-            "then_long$count=${if (on) 1 else 0}",
-            notice = { switchNotice(I18n.get(title), on) },
-        ) {
-            when (count) {
-                1 -> it.copy(clickThenLongOn = on)
-                2 -> it.copy(doubleThenLongOn = on)
-                else -> it.copy(tripleThenLongOn = on)
+        onCheckedChange = { on ->
+            updateKey(
+                target.id,
+                "then_long$count=${if (on) 1 else 0}",
+                notice = { switchNotice(I18n.get(title), on) },
+            ) {
+                when (count) {
+                    1 -> it.copy(clickThenLongOn = on)
+                    2 -> it.copy(doubleThenLongOn = on)
+                    else -> it.copy(tripleThenLongOn = on)
+                }
             }
-        }
-    }
+        },
+        title = I18n.get(title),
+        enabled = enabled,
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.ClickThenLong(count))),
+    )
 }
 
 /**
@@ -491,20 +527,22 @@ private fun SettingsPage.doubleClickOnRow(
     target: SettingsTarget.Key,
     key: KeyConfig,
     enabled: Boolean,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.SETTING_CLICK2),
-        //  字形与三击 / 四击同一个来源（`gestureIcon`）：这两行说的就是「要不要多出这一档」。
-        icon = PageIcons.gestureIcon(GestureTrigger.Click(2)),
+) {
+    SwitchPreference(
         checked = key.doubleClickOn,
+        onCheckedChange = { on ->
+            updateKey(
+                target.id,
+                "double_click=${if (on) 1 else 0}",
+                notice = { switchNotice(I18n.get("key_settings_click2"), on) },
+            ) { it.copy(doubleClickOn = on) }
+        },
+        title = I18n.get("key_settings_click2"),
         enabled = enabled,
-    ) { on ->
-        updateKey(
-            target.id,
-            "double_click=${if (on) 1 else 0}",
-            notice = { switchNotice(I18n.get(Strings.SETTING_CLICK2), on) },
-        ) { it.copy(doubleClickOn = on) }
-    }
+        //  字形与三击 / 四击同一个来源（`gestureIcon`）：这两行说的就是「要不要多出这一档」。
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.Click(2))),
+    )
+}
 
 /**
  * 三击 / 四击那颗开关 —— 两行只有「击数」不同，收成一支免得两处各写一遍写回逻辑。
@@ -517,40 +555,40 @@ private fun SettingsPage.extraClickRow(
     key: KeyConfig,
     count: Int,
     enabled: Boolean,
-): CardRow {
+) {
     val on = count in key.extraClicksOn
-    return CardRow.Switch(
+    SwitchPreference(
+        checked = on,
+        onCheckedChange = { checked ->
+            val title =
+                if (count == COUNT3) {
+                    I18n.get("key_settings_click3")
+                } else {
+                    I18n.get("key_settings_click4")
+                }
+            //  只动这一档，另一档原样留着（两行各管各的）。
+            //  表（`extraClicks`）不动：关掉只是「不显示、不判定、不执行」，再打开原样回来 ——
+            //  清表等于把用户配过的动作悄悄扔掉。
+            updateKey(
+                target.id,
+                "click$count=${if (checked) 1 else 0}",
+                notice = { switchNotice(title, checked) },
+            ) { key ->
+                key.copy(
+                    extraClicksOn =
+                        if (checked) key.extraClicksOn + count else key.extraClicksOn - count,
+                )
+            }
+        },
         title =
             when (count) {
-                COUNT3 -> I18n.get(Strings.SETTING_CLICK3)
-                else -> I18n.get(Strings.SETTING_CLICK4)
+                COUNT3 -> I18n.get("key_settings_click3")
+                else -> I18n.get("key_settings_click4")
             },
-        //  字形直接用那一档自己的（`gestureIcon` 里第 3 击起与双击共用两根手指）：
-        //  这两行说的就是「要不要多出这一档」，不必新起只此一处的图标。
-        icon = PageIcons.gestureIcon(GestureTrigger.Click(count)),
-        checked = on,
         enabled = enabled,
-    ) { checked ->
-        val title =
-            if (count == COUNT3) {
-                I18n.get(Strings.SETTING_CLICK3)
-            } else {
-                I18n.get(Strings.SETTING_CLICK4)
-            }
-        //  只动这一档，另一档原样留着（两行各管各的）。
-        //  表（`extraClicks`）不动：关掉只是「不显示、不判定、不执行」，再打开原样回来 ——
-        //  清表等于把用户配过的动作悄悄扔掉。
-        updateKey(
-            target.id,
-            "click$count=${if (checked) 1 else 0}",
-            notice = { switchNotice(title, checked) },
-        ) { key ->
-            key.copy(
-                extraClicksOn =
-                    if (checked) key.extraClicksOn + count else key.extraClicksOn - count,
-            )
-        }
-    }
+        //  字形直接用那一档自己的（`gestureIcon` 里第 3 击起与双击共用两根手指）。
+        startAction = rowStartIcon(PageIcons.gestureIcon(GestureTrigger.Click(count))),
+    )
 }
 
 /** 这两颗开关各管哪一档 —— 与 [KeyConfig.DEFAULT_EXTRA_CLICKS] 同一份清单（3 击 / 4 击）。 */
@@ -583,17 +621,14 @@ private fun SettingsPage.ComboParamCards(
     val combo = cfg.combos.firstOrNull { it.id == target.id } ?: return
     //  这几项也吃上面那颗总开关：关着时它们是**公共设置**那一份，改也改不动 ——
     //  亮着却改不改都没差别，读起来就是「这一页坏了」。
-    //  灰着时说明是哪一道闸：总开关关着时说「先打开」，页面闸门关着时留空（用整页那句）。
-    //  各行共用这一句 —— 同一个原因不该在几个地方各算一遍（判据见 `EditGate`）。
     val rowsEnabled = gate.comboRows
-    val needOwnHint = gate.ownHint
-    val source = comboOwnParams(combo, rowsEnabled, needOwnHint)
+    val source = comboOwnParams(combo, rowsEnabled)
     //  两种触发方式是**互斥的**，所以只摆这一组自己那一张。
     if (combo.isWait) {
-        SectionTitle(I18n.get(Strings.COMBO_SECTION_WAIT))
+        SectionTitle(I18n.get("combo_section_wait"))
         WaitComboCard(source)
     } else {
-        SectionTitle(I18n.get(Strings.COMBO_SECTION_HOLD))
+        SectionTitle(I18n.get("combo_section_hold"))
         HoldComboCard(source)
     }
 }
@@ -632,27 +667,27 @@ private fun ownSwitchNotice(
 ): String? =
     when (field) {
         OwnField.USE_OWN -> {
-            switchNotice(I18n.get(Strings.SETTING_USE_OWN), values.useOwnSettings)
+            switchNotice(I18n.get("key_settings_use_own"), values.useOwnSettings)
         }
 
         OwnField.VIBRATE -> {
-            switchNotice(I18n.get(Strings.HOME_VIBRATE_TITLE), values.vibrate)
+            switchNotice(I18n.get("home_vibrate_title"), values.vibrate)
         }
 
         OwnField.VIBRATE_ON_NONE -> {
             switchNotice(
-                I18n.get(Strings.HOME_VIBRATE_ON_NONE_TITLE),
+                I18n.get("home_vibrate_on_none_title"),
                 values.vibrateOnNone,
             )
         }
 
         OwnField.MODE -> {
             //  「执行时提示」是一格四档，回执说「执行时提示 → 通知」；与常规页那一份同一个说法
-            switchToNotice(I18n.get(Strings.HOME_TOAST_TITLE), noticeModeLabel(values.noticeMode))
+            switchToNotice(I18n.get("home_toast_title"), noticeModeLabel(values.noticeMode))
         }
 
         OwnField.STEP_NOTICE -> {
-            switchNotice(I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE), values.stepNotice)
+            switchNotice(I18n.get("home_toast_step_notice_title"), values.stepNotice)
         }
 
         //  「振动方式」是选择器那一类：按下即改、屏幕上已经能看到结果，不给回执。
@@ -708,6 +743,6 @@ private fun SettingsPage.commitOwnField(
  */
 private fun ownCardTitles(): OwnCardTitles =
     OwnCardTitles(
-        master = I18n.get(Strings.KEY_SETTINGS_SECTION),
-        behavior = I18n.get(Strings.HOME_BINDING_CARD_TITLE),
+        master = I18n.get("key_settings_section"),
+        behavior = I18n.get("home_binding_card_title"),
     )

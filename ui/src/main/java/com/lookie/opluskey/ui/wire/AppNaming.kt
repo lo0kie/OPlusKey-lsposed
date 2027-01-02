@@ -123,7 +123,7 @@ internal fun SettingsPage.appTargetLabelOf(action: Action): String =
  *  为什么要有：步骤行标题与网格小字每次重组都要算，名称框里每敲一个字也重组一遍。
  *  **只缓存查成功的** —— 把失败写进去（值 = 包名）会让一次暂时的查失败永久固化成包名。
  *
- *  **必须是并发安全的**：写它的两个入口不在同一个线程上 —— 组合期（主线程，[appLabelOf]）与
+ *  **必须是并发安全的**：写它的两个入口不在同一个线程上 —— 组合期（主线程，[appLabelOrNull]）与
  *  `Dispatchers.IO`（[boundAppName] 那一侧）。普通 `HashMap` 并发 put 在扩容时会丢条目，
  *  极端情况下结构损坏导致死循环。
  */
@@ -142,10 +142,8 @@ internal fun clearAppLabelCache() {
     appLabelCache.clear()
 }
 
-internal fun SettingsPage.appLabelOf(packageName: String): String = appLabelOrNull(packageName) ?: packageName
-
 /**
- * 同 [appLabelOf]，但**查不到给 `null`** —— 名字优先级链需要这个区分。
+ * 包名 → 应用名；**查不到给 `null`** —— 名字优先级链需要这个区分。
  *
  *  「查不到」与「名字恰好就是包名」是两件事：前者该让 [resolveAppName] 继续往下走
  *  （落盘那份 / 老后缀），后者不该。合成一个「查不到返回包名」的话，下面三档永远走不到 ——

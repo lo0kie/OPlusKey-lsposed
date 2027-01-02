@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,11 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -46,17 +45,13 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.kit.DIALOG_LINE_HEIGHT_STYLE
-import com.lookie.opluskey.ui.kit.DIALOG_PLATFORM_STYLE
-import com.lookie.opluskey.ui.model.page.FROSTED_BLUR_RADIUS
+import com.lookie.opluskey.ui.model.page.ROW_ICON_SIZE
 import com.lookie.opluskey.ui.model.theme.AppTheme
 import com.lookie.opluskey.ui.model.theme.DARK_SCHEME
 import com.lookie.opluskey.ui.model.theme.LIGHT_SCHEME
@@ -65,19 +60,14 @@ import com.lookie.opluskey.ui.model.theme.NIGHT_POLL_MS
 import com.lookie.opluskey.ui.model.theme.NIGHT_RETRY_MS
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_ENTER
 import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
 import io.github.suqi8.coui.kmp.anim.AccelerateEasing
 import io.github.suqi8.coui.kmp.anim.DecelerateEasing
 import io.github.suqi8.coui.kmp.basic.CardColors
 import io.github.suqi8.coui.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.theme.TextStyles
-import io.github.suqi8.coui.kmp.theme.defaultTextStyles
+import io.github.suqi8.coui.kmp.theme.LocalContentColor
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -150,17 +140,15 @@ internal fun EmphasisText(
     text: String,
     textAlign: TextAlign,
     modifier: Modifier = Modifier,
+    textStyle: TextStyle = COUITheme.textStyles.bodyM,
+    color: Color = COUITheme.colorScheme.labelSecondary,
 ) {
     val centered = textAlign == TextAlign.Center
-    // 正文比标题**降一档**：弹窗标题走 `onBackground`，这里走 `onBackgroundVariant`。
+    // 正文比标题**降一档**：弹窗标题走 `labelPrimary`，这里走 `labelSecondary`。
     //  同色的话正文读起来像标题的续行，层级分不出来；压到更次级那一档又会读成「可以不看」。
     //  这一档是照原来那套 markdown 映射搬过来的（旧 `DefaultMarkdownColors.text` 就是它），
     //  换手写渲染时**别顺手把 color 丢了** —— 丢了正文就会比标题还亮。
-    val style =
-        COUITheme.textStyles.body2.copy(
-            color = COUITheme.colorScheme.onBackgroundVariant,
-            textAlign = textAlign,
-        )
+    val style = textStyle.copy(color = color, textAlign = textAlign)
     Column(
         modifier = modifier,
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -176,34 +164,14 @@ internal fun EmphasisText(
             remember(text) {
                 text.split("\n\n").map { para -> para.lines().map { it.trim() }.filter { it.isNotEmpty() } }
             }
-        val total = remember(paragraphs) { paragraphs.sumOf { it.size } }
-        var drawn = 0
         paragraphs.forEachIndexed { index, lines ->
             if (index > 0) Spacer(Modifier.height(PARAGRAPH_GAP))
             lines.forEach { line ->
-                drawn++
-                EmphasisLine(line, style, lineHeightStyle(drawn, total))
+                EmphasisLine(line, style)
             }
         }
     }
 }
-
-/**
- * 正文第 [index] 行（共 [total] 行）的行盒裁剪。
- *
- *  行盒比字形高，多出来的白会算进「区与区之间」：整段正文只有首行上沿、末行下沿贴着弹窗的
- *  间距（见 `DIALOG_LINE_HEIGHT_STYLE`），中间那些行的行距由行高自己撑，一点都不能裁。
- */
-private fun lineHeightStyle(
-    index: Int,
-    total: Int,
-): LineHeightStyle =
-    when {
-        total <= 1 -> DIALOG_LINE_HEIGHT_STYLE
-        index == 1 -> LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.FirstLineTop)
-        index == total -> LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.LastLineBottom)
-        else -> LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-    }
 
 /**
  * 正文里的一行 —— [text] 已去过首尾空白，空行不画。
@@ -215,10 +183,9 @@ private fun lineHeightStyle(
 private fun EmphasisLine(
     text: String,
     style: TextStyle,
-    lineHeightStyle: LineHeightStyle,
 ) {
     if (text.isEmpty()) return
-    val lineStyle = style.copy(lineHeightStyle = lineHeightStyle, platformStyle = DIALOG_PLATFORM_STYLE)
+    val lineStyle = style
     //  加粗解析同理：只有这一行的文字变了才需要重扫
     val rendered = remember(text) { emphasis(text) }
     if (text.startsWith(BULLET_MARK)) {
@@ -325,6 +292,61 @@ private fun pairedMarks(text: String): IntArray {
 internal val LocalIconTint = compositionLocalOf<(ImageVector) -> Color?> { { null } }
 
 /**
+ * 「减少界面图标」—— 页面根把 `GlobalConfig.reduceIcons` 递下来，拨完整页当场重画。
+ *
+ *  开着时卡片行 / 开关行 / 滑杆行 / 可展开行 / 菜单行的行首字形一律不画；应用图标、
+ *  网格与候选抽屉不在此列（它们是身份或内容，不是装饰）。
+ */
+internal val LocalReduceRowIcons = compositionLocalOf { false }
+
+/**
+ * 行首图标槽 —— 「随机图标配色」与「减少界面图标」两项的统一入口。
+ *
+ *  开着「减少界面图标」时返回 `null`（调用点直接把 `startAction` 让空，行首一列连同缩进收掉）；
+ *  否则按 [LocalIconTint] 取随机色，没开时退回 [fallback] 或当前内容色；边长统一取 [ROW_ICON_SIZE]。
+ */
+@Composable
+internal fun rowStartIcon(
+    icon: ImageVector,
+    fallback: Color? = null,
+): (@Composable () -> Unit)? =
+    if (LocalReduceRowIcons.current) {
+        null
+    } else {
+        {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(ROW_ICON_SIZE),
+                tint = icon.tinted() ?: fallback ?: LocalContentColor.current,
+            )
+        }
+    }
+
+/** 下拉菜单项的行首图标 —— 与 [rowStartIcon] 同一套随机配色口径，尺寸与间距由库槽位给。 */
+@Composable
+internal fun DropdownRowIcon(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = modifier,
+        tint = icon.tinted() ?: LocalContentColor.current,
+    )
+}
+
+/** 下拉菜单项的行首图标槽 —— 「减少界面图标」开着时返回 `null`，连图标列一起收掉。 */
+@Composable
+internal fun dropdownRowIcon(icon: ImageVector): (@Composable (Modifier) -> Unit)? =
+    if (LocalReduceRowIcons.current) {
+        null
+    } else {
+        { modifier -> DropdownRowIcon(icon, modifier) }
+    }
+
+/**
  * 一颗图标的**随机配色**（见 [LocalIconTint]）—— 关着时返回 `null`。
  *
  *  抽成一个扩展只为让调用点写成一行：`tint = row.iconTint ?: icon.tinted() ?: fallback`。
@@ -338,49 +360,12 @@ internal fun ImageVector.tinted(): Color? = LocalIconTint.current(this)
  *  这三档（常规 / 按下 / 内容色）原先在命令卡、绑定格与 `CardList` 默认值里各写一遍，值一样：
  *  同一页里两张卡按下去的深浅不同、或者一张的内容色漏了跟上主题，都是这么来的。
  *
- *  @param contentColor 卡片内容色。默认是 `onSurfaceContainer`；绑定格那一档会传一个**动画值**
+ *  @param contentColor 卡片内容色。默认是 `labelPrimary`；绑定格那一档会传一个**动画值**
  *  进来（整格的内容色随启用 / 选中变，见 `BindingTile` 的 `contentColor`），其余调用点不用传。
  */
 @Composable
-internal fun appCardColors(contentColor: Color = COUITheme.colorScheme.onSurfaceContainer): CardColors =
-    CardDefaults.defaultColors(
-        color = COUITheme.colorScheme.surfaceContainer,
-        contentColor = contentColor,
-        pressedColor = COUITheme.colorScheme.surfaceContainerHigh,
-    )
-
-/**
- * 磨砂。
- *
- * @param performanceMode 模糊的采样档位（`null` = 库默认的 `Balanced`）。糊是**每帧重算**的：
- *   按屏幕坐标取样，节点每移一点就要重新捕获一遍背面、重新糊一遍。`Performance` 把采样降到
- *   半分辨率 —— Haze 会按缩放同比放大半径，所以**视觉半径不变**，变的只是糊上那点细节，
- *   24dp 这种半径下基本看不出。只有「一直在动」的糊才值得降档；静止的糊只算一次，用默认档。
- */
-internal fun Modifier.frosted(
-    state: HazeState,
-    shape: Shape,
-    performanceMode: HazePerformanceMode? = null,
-): Modifier =
-    this
-        .clip(shape)
-        .hazeBlur(
-            input = HazeInput.Sources(state),
-            style = HAZE_FROSTED_STYLE,
-            performanceMode = performanceMode,
-        )
-
-/**
- * 磨砂的模糊规格 —— 顶栏 / 浮层菜单 / 底部工具栏 / 确认弹窗共用这一份。
- *
- * [FROSTED_BLUR_RADIUS] 直接就是 dp：Haze 的 `blurRadius` 收 dp，不必再按 density 换算成像素。
- * 噪点显式置 0 —— 库默认 0.15，会在糊上叠一层细颗粒，与这套观感对不上。
- */
-private val HAZE_FROSTED_STYLE: HazeBlurStyle =
-    HazeBlurStyle {
-        blurRadius(FROSTED_BLUR_RADIUS)
-        noiseFactor(0f)
-    }
+internal fun appCardColors(contentColor: Color = COUITheme.colorScheme.labelPrimary): CardColors =
+    CardDefaults.defaultColors(contentColor = contentColor)
 
 /**
  * 直接画 [Drawable] 的 [Painter] —— **不建中间位图**。
@@ -437,117 +422,6 @@ internal class DrawablePainter(
      */
     override fun applyLayoutDirection(layoutDirection: LayoutDirection): Boolean = false
 }
-
-/**
- * 全项目那一份**折行规则** —— 一处声明，界面上每一处文字都吃它。
- *
- * ## 为什么不是 `LocalTextStyle`
- *
- *  `CompositionLocalProvider(LocalTextStyle provides …)` 是 Material3 的说法：M3 的 `Text`
- *  默认参数是 `style = LocalTextStyle.current`。本项目一个字都不走 M3 —— `Text` 是
- *  `io.github.suqi8.coui.kmp.basic.Text`，它的默认参数是 **`style = COUITheme.textStyles.main`**
- *  （见库的 `basic/Text.kt`），读的是 COUI 自己那条 `LocalTextStyles`，而那条是 `internal`
- *  —— 外面连 provide 都 provide 不了。所以照 Material 那套写，在这里是**完全无效**的一层。
- *
- * ## 为什么这条路反而更强
- *
- *  M3 那套有一个说不掉的分界：显式传了 `style = …` 的 `Text` **不会**再合并 `LocalTextStyle`，
- *  于是「全局」要靠调用点自觉 `.copy()` 派生。COUI 这边反过来 —— 显式传的那些样式**本身就是**
- *  `COUITheme.textStyles.xxx`，只要把这一份 `TextStyles` 换掉，显式与默认**一起**变：
- *
- *  · 不传 `style` 的 `Text` → 默认 `main`，换掉；
- *  · `style = COUITheme.textStyles.headline1` 这类 → 同一个 `TextStyles` 实例上的另一格，换掉；
- *  · 库里的 `SmallTitle` / `BasicComponent` / `Button` / `Chip` / `TabRow` / `TextField` /
- *    各类弹窗与抽屉（二十多个文件读 `COUITheme.textStyles`）→ 同一个来源，换掉；
- *  · `TextFieldDefaults.textStyle(mode)` 是 `textStyles.body1.copy(...)` → 跟着走。
- *
- *  剩下唯一不吃的，是**从零构造**的 `TextStyle(...)`（本项目一处都没有）与显式改写这一项的
- *  调用点 —— 全项目只有命令全屏编辑那一处，它必须留 `LineBreak.Simple`（见 `CommandFullscreen`：
- *  一条 `shell:settings put system …` 按短语断会在行尾提前折行）。
- *
- * ## 为什么不带 `Hyphens.Auto`
- *
- *  这一页里的拉丁字母基本是**标识符**：包名（`com.tencent.mm`）、命令行（`settings put system …`）。
- *  自动断字会在行尾往这些串里插一个连字符 —— 那不是排版，那是「值被改了」的错觉。
- *  真要用（英文界面那种成句的正文），在这一行加 `hyphens = Hyphens.Auto` 即可，
- *  机制已经在位，不必再改第二处。
- */
-internal val APP_LINE_BREAK = LineBreak.Paragraph
-
-/**
- * 全项目那一份**行高分配** —— 与 [APP_LINE_BREAK] 同一个入口、同一批十四格。
- *
- * ## 它解决的是什么
- *
- *  COUI 的默认是 `LineHeightStyle(Alignment.Top, Trim.None)`：多余行距全放在行下方、首末行
- *  的空白一律不裁。那样行盒 = `lineHeight`（1.158em 起），而**汉字墨迹只占行盒上半部**
- *  （descent 那一段是留给拉丁降部 g / p / y 的）。
- *
- *  于是任何「把文字盒竖着居中」的布局（`Alignment.Center`、`CenterVertically`、`Placeholder`
- *  居中）居中的都是**行盒**而不是墨迹 —— 汉字看着一律偏上。项目原先为此养了二十多处
- *  `Modifier.opticalCenter` 一类的 `offset` 补丁，逐处把墨迹再挪回去；那一套已随这一档整体删除，
- *  **不要再往回加**：新界面只要用 `Center` 类布局就是对的。
- *
- *  ## 换成 `Center` + `Both` 之后
- *
- *  · `Trim.Both`：裁掉**首行**上方的空白与**末行**下方的空白 —— 单行文字就是两头都裁，
- *    行盒于是贴住墨迹；多行文字只动首末行，行间行距仍由 `lineHeight` 管（不受影响）。
- *  · `Alignment.Center`：`lineHeight` 与字体自身行盒不等高时，把差值上下均分而不是全塞到下面。
- *
- *  两件事合起来，行盒的中心就近似墨迹的中心 —— 所有 `Center` 类布局直接得到视觉居中，
- *  不必再逐处 `offset`。
- *
- *  ## 代价
- *
- *  库选 `Top` + `None` 是为了让 `lineHeight` 的倍数在**单行**文字上也撑出行高（模仿 Android 的
- *  `lineSpacingMultiplier`）。换成这一档之后，单行文字的盒子会贴着字收紧 —— 这正是本项目要的
- *  （列表行、卡片、胶囊、网格格都是「一行字 + 固定内边距」），但**多行正文的行距一格没变**。
- */
-internal val APP_LINE_HEIGHT_STYLE =
-    LineHeightStyle(
-        alignment = LineHeightStyle.Alignment.Center,
-        trim = LineHeightStyle.Trim.Both,
-    )
-
-/**
- * 交给 [io.github.suqi8.coui.kmp.theme.COUITheme] 的那一份 `TextStyles` —— **全项目唯一的主题入口**
- * （见 `ui/screen/PageContent.kt` 那一次 `COUITheme(...)`）。
- *
- *  以库的默认那一份为底（`defaultTextStyles()`），只改两件事：折行（[APP_LINE_BREAK]）
- *  与行高分配（[APP_LINE_HEIGHT_STYLE]）。字号 / 字重 / `lineHeight` 仍是库的原值。
- *
- *  `remember` 不带 key：这些样式只跟 `sp` 常量走，不随主题档与深浅变 —— 每次重组重造一份，
- *  下面那层 `COUITheme` 会把整棵页面树当成换了主题。
- */
-@Composable
-internal fun appTextStyles(): TextStyles = remember { defaultTextStyles().withAppTypography() }
-
-/**
- * 十四格逐格换一遍 —— `TextStyles` 没有「对所有格套同一个函数」的入口，这里就是那份显式清单。
- *
- *  **十四格一个都不能漏**：漏掉的那一格就是「这一档文字还按平台默认折行 / 按库的默认分配行高」，
- *  而它多半是 `title` / `subtitle` 里的某一个 —— 那种不一致只有把两种摆在同一页上才看得出来。
- */
-private fun TextStyles.withAppTypography(): TextStyles =
-    copy(
-        main = main.withAppTypography(),
-        paragraph = paragraph.withAppTypography(),
-        body1 = body1.withAppTypography(),
-        body2 = body2.withAppTypography(),
-        button = button.withAppTypography(),
-        footnote1 = footnote1.withAppTypography(),
-        footnote2 = footnote2.withAppTypography(),
-        headline1 = headline1.withAppTypography(),
-        headline2 = headline2.withAppTypography(),
-        subtitle = subtitle.withAppTypography(),
-        title1 = title1.withAppTypography(),
-        title2 = title2.withAppTypography(),
-        title3 = title3.withAppTypography(),
-        title4 = title4.withAppTypography(),
-    )
-
-/** 单格那一刀：只换折行与行高分配，字号 / 字重 / `lineHeight` 原样带走。 */
-private fun TextStyle.withAppTypography(): TextStyle = copy(lineBreak = APP_LINE_BREAK, lineHeightStyle = APP_LINE_HEIGHT_STYLE)
 
 /**
  * 空态 / 加载态在**可见区**里居中那一块的账 —— 全项目一处。

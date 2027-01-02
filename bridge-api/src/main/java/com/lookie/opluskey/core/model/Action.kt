@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.model
 
 import com.lookie.opluskey.core.TokenSyntax
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.rom.RomKeyFamilies
 
@@ -84,7 +83,7 @@ sealed interface Action {
     val isBarePrefix: Boolean
         get() =
             when (this) {
-                None, Follow, is KeyEvent, is MiniWindow, Flashlight, PowerMenu, is Screenshot -> false
+                None, Follow, is KeyEvent, is MiniWindow, CloseMiniWindows, Flashlight, PowerMenu, is Screenshot -> false
 
                 is Shell -> command.isBlank()
 
@@ -128,8 +127,6 @@ sealed interface Action {
 
                 //  它**没有载荷**：目标是「按下那一刻最前面的那个应用」，执行时才问得出来
                 is ProcessForeground -> false
-
-                is VarSet -> name.isBlank()
 
                 //  倒计时**本来就没有载荷**或载荷是可选的 —— 「只有前缀」正是它的完整写法，
                 //  不算没写完。它不在手写格式里（见 [HANDWRITTEN]），但绑定格照样绑得出它。
@@ -369,6 +366,16 @@ sealed interface Action {
         val collapsed: Boolean = false,
     ) : Action {
         override val token: String = if (collapsed) Action.ZOOM_MINI_COLLAPSE else Action.ZOOM_MINI
+    }
+
+    /**
+     * 关闭当前所有小窗（`zoom:close`）。
+     *
+     * ColorOS 17 允许同时存在两个小窗；执行侧按任务表枚举**每一个**处于小窗态的任务，
+     * 再逐个发关闭事件，不假设只有一个。
+     */
+    data object CloseMiniWindows : Action {
+        override val token: String = Action.ZOOM_CLOSE_MINI
     }
 
     /** 执行 ColorOS 小布快捷指令（`com.coloros.shortcuts`），[shortcutId] 是那条指令的 ID。 */
@@ -621,21 +628,6 @@ sealed interface Action {
             }
     }
 
-    /**
-     * 改一个**自定义变量**（`setvar:计数+=1`）—— 变量那一套见 [Variable] / [Vars]。
-     *
-     *  [op] 决定怎么改（赋值 / 相加 / 相减 / 取反），[value] 是符号右边那一段原文：里面可以写
-     *  `${其它变量}`，执行时才展开。**变量必须已经存在**：类型在新建那一刻定死，命令不能顺手造
-     *  一个出来（那会让「类型不许改」这条约束在运行时被绕过去）。
-     */
-    data class VarSet(
-        val name: String,
-        val op: VarOp,
-        val value: String = "",
-    ) : Action {
-        override val token: String = Action.SETVAR_PREFIX + name + op.symbol + value
-    }
-
     companion object {
         // 各 token 的前缀与整串取值 —— **全项目只在这里写**。别处（`Action.parse`、界面层的
         //  图标表 / 文案表 / 清单表、日志脱敏）一律引用这些常量，不许再写字面量：同一个前缀散在
@@ -792,6 +784,9 @@ sealed interface Action {
         /** 同上，收起档（前缀与展开档相同，解析时**必须排在它前面**）。 */
         const val ZOOM_MINI_COLLAPSE = "zoom:mini:collapse"
 
+        /** 关闭当前所有小窗。 */
+        const val ZOOM_CLOSE_MINI = "zoom:close"
+
         /** ColorOS 系统能力，后接功能名。 */
         const val OPLUS_PREFIX = "oplus:"
 
@@ -812,14 +807,6 @@ sealed interface Action {
          * （在当前值上按整条量程加减 10 个百分点）。
          */
         const val VOLUME_PREFIX = "volume:"
-
-        /**
-         * 改一个自定义变量（`setvar:<名字><符号><值>`）。
-         *
-         *  与 [SETTING_PREFIX] 一样是「认不出载荷就不落 shell」的那一类：名字 / 符号解析不出来时
-         *  返回 [None]，不把一段看不懂的字交给 shell。
-         */
-        const val SETVAR_PREFIX = "setvar:"
 
         /** 系统开关后接「打开」这一档（`setting:wifi:on`）。 */
         const val ON_SUFFIX = ":on"
@@ -912,9 +899,6 @@ sealed interface Action {
                 // 铃声音量（`ringervolume:50` / `+10`）：与媒体音量同一套写法，写的是 STREAM_RING
                 text.startsWith(RINGER_VOLUME_PREFIX) -> parseRingerVolume(text)
 
-                // 自定义变量（`setvar:计数+=1`）：认不出就按不支持处理，不落 shell
-                text.startsWith(SETVAR_PREFIX) -> parseVarSet(text)
-
                 // **不再默认按 shell 执行**（原先这里是 `Shell(text)`，手写命令可省 `shell:`）。
                 //  现在「命令详情」必须显式带前缀，界面那一栏已经拦住（见 [hasSupportedFormat]）；
                 //  这里兜的是手改配置文件 / 老版本存下来的裸写法 —— 静默不执行，只留一行日志。
@@ -960,7 +944,7 @@ sealed interface Action {
             //  （能不能存另有一道 `isBound` 的判据，见 `singlePayloadBlockedReason`）。
             if (text == NONE) return true
             if (PREFIXES.none { text.startsWith(it) }) return false
-            //  **前缀认得、正文还要解析得出来**：`setvar:计数` 少了 `=` 时前缀照样命中，
+            //  **前缀认得、正文还要解析得出来**：`volume:` 后面没写数值时前缀照样命中，
             //  但 [parse] 会回 [None] —— 那种命令能存进去、点测试什么都不发生，
             //  症状与「没写」一模一样。格式闸在这里就拦下，别等执行时才静默。
             return parse(text).isBound
@@ -1006,7 +990,7 @@ sealed interface Action {
          *  ## 为什么不是 [parse] 认的全部
          *
          *  [parse] 还认 `app:` / `window:` / `appshortcut:` / `ringer:` / `oplus:` / `panel:` /
-         *  `setting:` / `bright:` / `volume:` / `ringervolume:` / `setvar:` / `proc:` / `timer:`，
+         *  `setting:` / `bright:` / `volume:` / `ringervolume:` / `proc:` / `timer:`，
          *  以及 `cmd:` —— 那些是**格子 / 菜单选出来的**动作，载荷是内部 id（`oplus:flash_memory`、
          *  `setting:wifi`、`proc:stop:<包名>`、`timer:300`），手写既记不住也不该记；写错了不会报错，
          *  只会静默不执行。[parse] 必须继续认它们（绑定那几格与已存配置都要能解析出来），
@@ -1024,13 +1008,13 @@ sealed interface Action {
          */
         val HANDWRITTEN: List<HandwrittenFormat> =
             listOf(
-                HandwrittenFormat(SHELL_PREFIX, Strings.COMMAND_FORMAT_SHELL, Strings.COMMAND_FORMAT_SHELL_DESC),
-                HandwrittenFormat(KEYEVENT_PREFIX, Strings.COMMAND_FORMAT_KEYEVENT, Strings.COMMAND_FORMAT_KEYEVENT_DESC),
-                HandwrittenFormat(INTENT_PREFIX, Strings.COMMAND_FORMAT_INTENT, Strings.COMMAND_FORMAT_INTENT_DESC),
-                HandwrittenFormat(NOTIFY_PREFIX, Strings.COMMAND_FORMAT_NOTIFY, Strings.COMMAND_FORMAT_NOTIFY_DESC),
-                HandwrittenFormat(FLUID_PREFIX, Strings.COMMAND_FORMAT_FLUID, Strings.COMMAND_FORMAT_FLUID_DESC),
-                HandwrittenFormat(TOAST_PREFIX, Strings.COMMAND_FORMAT_TOAST, Strings.COMMAND_FORMAT_TOAST_DESC),
-                HandwrittenFormat(SHORTCUT_PREFIX, Strings.COMMAND_FORMAT_SHORTCUT, Strings.COMMAND_FORMAT_SHORTCUT_DESC),
+                HandwrittenFormat(SHELL_PREFIX, "command_format_shell", "command_format_shell_desc"),
+                HandwrittenFormat(KEYEVENT_PREFIX, "command_format_keyevent", "command_format_keyevent_desc"),
+                HandwrittenFormat(INTENT_PREFIX, "command_format_intent", "command_format_intent_desc"),
+                HandwrittenFormat(NOTIFY_PREFIX, "command_format_notify", "command_format_notify_desc"),
+                HandwrittenFormat(FLUID_PREFIX, "command_format_fluid", "command_format_fluid_desc"),
+                HandwrittenFormat(TOAST_PREFIX, "command_format_toast", "command_format_toast_desc"),
+                HandwrittenFormat(SHORTCUT_PREFIX, "command_format_shortcut", "command_format_shortcut_desc"),
             )
 
         /** 手写格式的前缀 —— [hasSupportedFormat] / [prefixOf] 的唯一依据（名单见 [HANDWRITTEN]）。 */
@@ -1066,30 +1050,6 @@ sealed interface Action {
         }
 
         /**
-         * `setvar:<名字><符号><值>` 那一支 —— 与 [parseSetting] 同一个理由（[parse] 贴着长度上限）。
-         *
-         *  名字 / 符号 / 值任何一段认不出都按 [None] 处理（不执行、留一行日志）：这是「写配置」的
-         *  动作，猜错的后果比不执行大。
-         */
-        private fun parseVarSet(text: String): Action {
-            val body = text.removePrefix(SETVAR_PREFIX).trim()
-            val (name, op, value) =
-                VarOp.split(body) ?: run {
-                    //  **只记脱敏后的形状**：这段正文是「名字 + 值」，值可能就是用户存的密码
-                    XLog.w("动作 setvar: 的写法认不出（按 none 处理）：${XLog.redactCommand(text)}")
-                    return None
-                }
-            //  名字要在**建的时候**就合法（见 `VariableName`）：这里只是提前挡一道，
-            //  真正「有没有这一颗」由执行侧的变量表判
-            if (VariableName.normalize(name) == null) {
-                //  名字是判据（要照着改），**值不记** —— `VarOp` 已经切出了三段，只打前两段
-                XLog.w("动作 setvar: 的变量名不合法（按 none 处理）：$name${op.symbol}")
-                return None
-            }
-            return VarSet(name, op, value)
-        }
-
-        /**
          * 几条**没有参数**（或参数可省）的短词 —— `flashlight`、`timer:<秒>`。
          *
          *  **从 [parse] 的 `when` 里挪出来的**：那个 `when` 贴着 detekt 的
@@ -1102,6 +1062,7 @@ sealed interface Action {
         private fun parseTiny(text: String): Action? =
             when {
                 text == FLASHLIGHT -> Flashlight
+                text == ZOOM_CLOSE_MINI -> CloseMiniWindows
                 text == SCREENSHOT_FULL -> Screenshot(area = false)
                 text == SCREENSHOT_AREA -> Screenshot(area = true)
                 text.startsWith(TIMER_PREFIX) -> parseTimer(text)
@@ -1349,85 +1310,3 @@ private fun parseAppToken(text: String): Action {
     }
     return Action.App(body, stockAnim)
 }
-
-// 「某条动作在配置里被哪些地方引用」这一件事 —— 目前只有一处要用：移除一条常用命令。
-//
-//  **为什么不写进 `Config.kt`**：那边已经过千行（见 `tools/ratchet.txt`），而这几支纯是
-//  「逐档过一遍」的机械映射，塞回去只会让那个文件更难读。
-
-/**
- * 把 [token] 这条动作从**这份配置里所有引用它的地方**清掉，换成「无操作」（[Action.None]）。
- *
- * ## 为什么移除常用命令要顺手清引用
- *
- *  常用命令只是**指向一条动作的指针**（`cmd:common.*`）。清单里删掉它之后那个 token 就再也念不出
- *  名字：绑着它的按键照样按那串字执行，而界面上那一格只会写一串 `cmd:common.wechat_scan`。
- *  用户按的是「移除」，期待的是「这一条不再存在」—— 留着比清掉更让人困惑。
- *
- * ## 为什么清成「无操作」而不是把那一格从绑定里抹掉
- *
- *  槽位是各自的：清空一档不影响同一颗键的其它档，也不需要判断「这颗键还剩不剩东西」——
- *  清完什么都不剩的键本来就等于没配。多击那张表里被清成「无操作」的那一格**从表里删掉**，
- *  与 `KeyConfig.withAction` 的写侧同一个口径（那边写成无操作时也是删格，不存一条 `none`）。
- *
- * ## 清哪些地方
- *
- *  单键的每一档（含两个松手槽）、多击表、场景块（含它自己的两个松手槽），以及**组合键**那一族
- *  —— 它们都能绑 `cmd:` 那一族的动作，漏掉一处就是「移除之后那颗键还在悄悄执行它」。
- *
- *  **只清这份配置里的绑定**：命令库里的命令正文不引用别的命令（见 `CommandLibrary` 的说明），
- *  这一层没有别的引用点。
- */
-fun Config.withoutAction(token: String): Config =
-    copy(
-        keys = keys.mapValues { (_, key) -> key.withoutAction(token) },
-        combos = combos.map { it.withoutAction(token) },
-    )
-
-/** 这一条若就是 [token]，换成「无操作」；其余原样。 */
-private fun Action.without(token: String): Action = if (this.token == token) Action.None else this
-
-/** 这颗键的每一档（清单见 [Config.withoutAction]）。 */
-private fun KeyConfig.withoutAction(token: String): KeyConfig =
-    copy(
-        single = single.without(token),
-        double = double.without(token),
-        long = long.without(token),
-        longRelease = longRelease.without(token),
-        clickThenLong = clickThenLong.without(token),
-        clickThenLongRelease = clickThenLongRelease.without(token),
-        doubleThenLong = doubleThenLong.without(token),
-        doubleThenLongRelease = doubleThenLongRelease.without(token),
-        tripleThenLong = tripleThenLong.without(token),
-        tripleThenLongRelease = tripleThenLongRelease.without(token),
-        extraClicks =
-            extraClicks
-                .mapValues { (_, action) -> action.without(token) }
-                .filterNot { (_, action) -> action is Action.None },
-        scenes = scenes.map { it.withoutAction(token) },
-    )
-
-/** 一块场景：档位表 + 它自己的两个松手槽（`release` / `chainRelease`）。 */
-private fun SceneRule.withoutAction(token: String): SceneRule =
-    copy(
-        actions = actions.mapValues { (_, action) -> action.without(token) },
-        release = release.without(token),
-        chainRelease = chainRelease.without(token),
-    )
-
-/** 一组组合键：只有短按 / 长按两档，外加松手槽与它自己的场景表。 */
-private fun ComboKey.withoutAction(token: String): ComboKey =
-    copy(
-        single = single.without(token),
-        long = long.without(token),
-        longRelease = longRelease.without(token),
-        memberDouble = memberDouble.without(token),
-        memberClicks = memberClicks.mapValues { (_, action) -> action.without(token) },
-        memberClickThenLong = memberClickThenLong.without(token),
-        memberClickThenLongRelease = memberClickThenLongRelease.without(token),
-        memberDoubleThenLong = memberDoubleThenLong.without(token),
-        memberDoubleThenLongRelease = memberDoubleThenLongRelease.without(token),
-        memberTripleThenLong = memberTripleThenLong.without(token),
-        memberTripleThenLongRelease = memberTripleThenLongRelease.without(token),
-        scenes = scenes.map { it.withoutAction(token) },
-    )

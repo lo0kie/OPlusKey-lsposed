@@ -3,11 +3,13 @@ package com.lookie.opluskey.ui.model.icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.filled.CircleCheck
+import io.github.lyxnx.compose.ui.tablericons.filled.Home
+import io.github.lyxnx.compose.ui.tablericons.filled.Keyboard
+import io.github.lyxnx.compose.ui.tablericons.filled.Settings
 import io.github.lyxnx.compose.ui.tablericons.outline.Abc
 import io.github.lyxnx.compose.ui.tablericons.outline.AccessPoint
 import io.github.lyxnx.compose.ui.tablericons.outline.AdjustmentsAlt
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertCircle
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertSquare
 import io.github.lyxnx.compose.ui.tablericons.outline.AlignBoxCenterMiddle
 import io.github.lyxnx.compose.ui.tablericons.outline.AlphabetChinese
 import io.github.lyxnx.compose.ui.tablericons.outline.AppWindow
@@ -16,9 +18,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.AppsOff
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowBackUp
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsDoubleNeSw
-import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsRight
-import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
 import io.github.lyxnx.compose.ui.tablericons.outline.Ban
 import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
@@ -63,8 +63,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ClockBolt
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockPause
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockPlay
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockStop
-import io.github.lyxnx.compose.ui.tablericons.outline.CloudSearch
-import io.github.lyxnx.compose.ui.tablericons.outline.CodePlus
 import io.github.lyxnx.compose.ui.tablericons.outline.ColorFilter
 import io.github.lyxnx.compose.ui.tablericons.outline.ColorSwatch
 import io.github.lyxnx.compose.ui.tablericons.outline.Command
@@ -76,45 +74,39 @@ import io.github.lyxnx.compose.ui.tablericons.outline.DeviceAirpods
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceDesktop
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileBolt
-import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileQuestion
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileVibration
 import io.github.lyxnx.compose.ui.tablericons.outline.Dots
-import io.github.lyxnx.compose.ui.tablericons.outline.DotsCircleHorizontal
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Download
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
-import io.github.lyxnx.compose.ui.tablericons.outline.Eraser
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.Eye
 import io.github.lyxnx.compose.ui.tablericons.outline.EyeCode
 import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.FileDownload
-import io.github.lyxnx.compose.ui.tablericons.outline.FileMinus
 import io.github.lyxnx.compose.ui.tablericons.outline.FilePlus
 import io.github.lyxnx.compose.ui.tablericons.outline.FileUpload
 import io.github.lyxnx.compose.ui.tablericons.outline.FileX
 import io.github.lyxnx.compose.ui.tablericons.outline.Filter2X
 import io.github.lyxnx.compose.ui.tablericons.outline.Fingerprint
-import io.github.lyxnx.compose.ui.tablericons.outline.Flag
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.HandClick
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFinger
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFingerLeft
+import io.github.lyxnx.compose.ui.tablericons.outline.HandMove
 import io.github.lyxnx.compose.ui.tablericons.outline.HandThreeFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.HandTwoFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.Hash
+import io.github.lyxnx.compose.ui.tablericons.outline.HelpCircle
 import io.github.lyxnx.compose.ui.tablericons.outline.Home
 import io.github.lyxnx.compose.ui.tablericons.outline.HomeCancel
 import io.github.lyxnx.compose.ui.tablericons.outline.HomeCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.HourglassHigh
 import io.github.lyxnx.compose.ui.tablericons.outline.Infinity2
-import io.github.lyxnx.compose.ui.tablericons.outline.InfoCircle
+import io.github.lyxnx.compose.ui.tablericons.outline.Keyboard
 import io.github.lyxnx.compose.ui.tablericons.outline.LabelImportant
 import io.github.lyxnx.compose.ui.tablericons.outline.Language
 import io.github.lyxnx.compose.ui.tablericons.outline.LanguageOff
-import io.github.lyxnx.compose.ui.tablericons.outline.Link
-import io.github.lyxnx.compose.ui.tablericons.outline.ListDetails
-import io.github.lyxnx.compose.ui.tablericons.outline.Loader2
 import io.github.lyxnx.compose.ui.tablericons.outline.Location
 import io.github.lyxnx.compose.ui.tablericons.outline.Lock
 import io.github.lyxnx.compose.ui.tablericons.outline.LockCog
@@ -135,7 +127,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.NavigationCog
 import io.github.lyxnx.compose.ui.tablericons.outline.Nfc
 import io.github.lyxnx.compose.ui.tablericons.outline.Notes
 import io.github.lyxnx.compose.ui.tablericons.outline.Notification
-import io.github.lyxnx.compose.ui.tablericons.outline.Number
 import io.github.lyxnx.compose.ui.tablericons.outline.Opacity
 import io.github.lyxnx.compose.ui.tablericons.outline.Packages
 import io.github.lyxnx.compose.ui.tablericons.outline.Pencil
@@ -143,8 +134,8 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PencilAi
 import io.github.lyxnx.compose.ui.tablericons.outline.PhoneCall
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.PhotoOff
+import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOff
 import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOn
-import io.github.lyxnx.compose.ui.tablericons.outline.Pin
 import io.github.lyxnx.compose.ui.tablericons.outline.Pinned
 import io.github.lyxnx.compose.ui.tablericons.outline.PinnedOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Plane
@@ -166,6 +157,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PointerShare
 import io.github.lyxnx.compose.ui.tablericons.outline.PointerUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Power
 import io.github.lyxnx.compose.ui.tablericons.outline.Reload
+import io.github.lyxnx.compose.ui.tablericons.outline.Restore
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber1
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber2
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber3
@@ -206,12 +198,10 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Terminal2
 import io.github.lyxnx.compose.ui.tablericons.outline.TestPipe
 import io.github.lyxnx.compose.ui.tablericons.outline.TextScanAi
 import io.github.lyxnx.compose.ui.tablericons.outline.ThinkingLow
-import io.github.lyxnx.compose.ui.tablericons.outline.ToggleLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ToggleRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Tooltip
 import io.github.lyxnx.compose.ui.tablericons.outline.TransitionTop
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
-import io.github.lyxnx.compose.ui.tablericons.outline.UserScreen
 import io.github.lyxnx.compose.ui.tablericons.outline.Variable
 import io.github.lyxnx.compose.ui.tablericons.outline.Versions
 import io.github.lyxnx.compose.ui.tablericons.outline.Video
@@ -252,7 +242,6 @@ internal object FluidIcons {
             "accesspoint" to TablerIcons.Outline.AccessPoint,
             "adjustmentsalt" to TablerIcons.Outline.AdjustmentsAlt,
             "alertcircle" to TablerIcons.Outline.AlertCircle,
-            "alertsquare" to TablerIcons.Outline.AlertSquare,
             "alignboxcentermiddle" to TablerIcons.Outline.AlignBoxCenterMiddle,
             "alphabetchinese" to TablerIcons.Outline.AlphabetChinese,
             "appwindow" to TablerIcons.Outline.AppWindow,
@@ -261,9 +250,7 @@ internal object FluidIcons {
             "arrowbackup" to TablerIcons.Outline.ArrowBackUp,
             "arrowleft" to TablerIcons.Outline.ArrowLeft,
             "arrowsdoublenesw" to TablerIcons.Outline.ArrowsDoubleNeSw,
-            "arrowsexchange" to TablerIcons.Outline.ArrowsExchange,
             "arrowsright" to TablerIcons.Outline.ArrowsRight,
-            "backspace" to TablerIcons.Outline.Backspace,
             "ban" to TablerIcons.Outline.Ban,
             "battery1" to TablerIcons.Outline.Battery1,
             "batteryeco" to TablerIcons.Outline.BatteryEco,
@@ -309,8 +296,6 @@ internal object FluidIcons {
             "clockpause" to TablerIcons.Outline.ClockPause,
             "clockplay" to TablerIcons.Outline.ClockPlay,
             "clockstop" to TablerIcons.Outline.ClockStop,
-            "cloudsearch" to TablerIcons.Outline.CloudSearch,
-            "codeplus" to TablerIcons.Outline.CodePlus,
             "colorfilter" to TablerIcons.Outline.ColorFilter,
             "colorswatch" to TablerIcons.Outline.ColorSwatch,
             "command" to TablerIcons.Outline.Command,
@@ -322,45 +307,41 @@ internal object FluidIcons {
             "devicedesktop" to TablerIcons.Outline.DeviceDesktop,
             "devicemobile" to TablerIcons.Outline.DeviceMobile,
             "devicemobilebolt" to TablerIcons.Outline.DeviceMobileBolt,
-            "devicemobilequestion" to TablerIcons.Outline.DeviceMobileQuestion,
             "devicemobilevibration" to TablerIcons.Outline.DeviceMobileVibration,
             "dots" to TablerIcons.Outline.Dots,
-            "dotscirclehorizontal" to TablerIcons.Outline.DotsCircleHorizontal,
             "dotsvertical" to TablerIcons.Outline.DotsVertical,
             "download" to TablerIcons.Outline.Download,
             "edit" to TablerIcons.Outline.Edit,
-            "eraser" to TablerIcons.Outline.Eraser,
             "externallink" to TablerIcons.Outline.ExternalLink,
             "eye" to TablerIcons.Outline.Eye,
             "eyecode" to TablerIcons.Outline.EyeCode,
             "eyeoff" to TablerIcons.Outline.EyeOff,
             "filedownload" to TablerIcons.Outline.FileDownload,
-            "fileminus" to TablerIcons.Outline.FileMinus,
             "fileplus" to TablerIcons.Outline.FilePlus,
             "fileupload" to TablerIcons.Outline.FileUpload,
             "filex" to TablerIcons.Outline.FileX,
             "filter2x" to TablerIcons.Outline.Filter2X,
             "fingerprint" to TablerIcons.Outline.Fingerprint,
-            "flag" to TablerIcons.Outline.Flag,
             "griddots" to TablerIcons.Outline.GridDots,
             "handclick" to TablerIcons.Outline.HandClick,
             "handfinger" to TablerIcons.Outline.HandFinger,
             "handfingerleft" to TablerIcons.Outline.HandFingerLeft,
+            "handmove" to TablerIcons.Outline.HandMove,
             "handthreefingers" to TablerIcons.Outline.HandThreeFingers,
             "handtwofingers" to TablerIcons.Outline.HandTwoFingers,
             "hash" to TablerIcons.Outline.Hash,
+            "helpcircle" to TablerIcons.Outline.HelpCircle,
             "home" to TablerIcons.Outline.Home,
+            "home-filled" to TablerIcons.Filled.Home,
             "homecancel" to TablerIcons.Outline.HomeCancel,
             "homecheck" to TablerIcons.Outline.HomeCheck,
             "hourglasshigh" to TablerIcons.Outline.HourglassHigh,
             "infinity2" to TablerIcons.Outline.Infinity2,
-            "infocircle" to TablerIcons.Outline.InfoCircle,
+            "keyboard" to TablerIcons.Outline.Keyboard,
+            "keyboard-filled" to TablerIcons.Filled.Keyboard,
             "labelimportant" to TablerIcons.Outline.LabelImportant,
             "language" to TablerIcons.Outline.Language,
             "languageoff" to TablerIcons.Outline.LanguageOff,
-            "link" to TablerIcons.Outline.Link,
-            "listdetails" to TablerIcons.Outline.ListDetails,
-            "loader2" to TablerIcons.Outline.Loader2,
             "location" to TablerIcons.Outline.Location,
             "lock" to TablerIcons.Outline.Lock,
             "lockcog" to TablerIcons.Outline.LockCog,
@@ -381,7 +362,6 @@ internal object FluidIcons {
             "nfc" to TablerIcons.Outline.Nfc,
             "notes" to TablerIcons.Outline.Notes,
             "notification" to TablerIcons.Outline.Notification,
-            "number" to TablerIcons.Outline.Number,
             "opacity" to TablerIcons.Outline.Opacity,
             "packages" to TablerIcons.Outline.Packages,
             "pencil" to TablerIcons.Outline.Pencil,
@@ -390,7 +370,7 @@ internal object FluidIcons {
             "photo" to TablerIcons.Outline.Photo,
             "photooff" to TablerIcons.Outline.PhotoOff,
             "pictureinpictureon" to TablerIcons.Outline.PictureInPictureOn,
-            "pin" to TablerIcons.Outline.Pin,
+            "pictureinpictureoff" to TablerIcons.Outline.PictureInPictureOff,
             "pinned" to TablerIcons.Outline.Pinned,
             "pinnedoff" to TablerIcons.Outline.PinnedOff,
             "plane" to TablerIcons.Outline.Plane,
@@ -412,6 +392,7 @@ internal object FluidIcons {
             "pointerup" to TablerIcons.Outline.PointerUp,
             "power" to TablerIcons.Outline.Power,
             "reload" to TablerIcons.Outline.Reload,
+            "restore" to TablerIcons.Outline.Restore,
             "rosettenumber1" to TablerIcons.Outline.RosetteNumber1,
             "rosettenumber2" to TablerIcons.Outline.RosetteNumber2,
             "rosettenumber3" to TablerIcons.Outline.RosetteNumber3,
@@ -428,6 +409,7 @@ internal object FluidIcons {
             "server" to TablerIcons.Outline.Server,
             "serveroff" to TablerIcons.Outline.ServerOff,
             "settings" to TablerIcons.Outline.Settings,
+            "settings-filled" to TablerIcons.Filled.Settings,
             "settings2" to TablerIcons.Outline.Settings2,
             "settingscancel" to TablerIcons.Outline.SettingsCancel,
             "settingscheck" to TablerIcons.Outline.SettingsCheck,
@@ -453,12 +435,10 @@ internal object FluidIcons {
             "testpipe" to TablerIcons.Outline.TestPipe,
             "textscanai" to TablerIcons.Outline.TextScanAi,
             "thinkinglow" to TablerIcons.Outline.ThinkingLow,
-            "toggleleft" to TablerIcons.Outline.ToggleLeft,
             "toggleright" to TablerIcons.Outline.ToggleRight,
             "tooltip" to TablerIcons.Outline.Tooltip,
             "trash" to TablerIcons.Outline.Trash,
             "transitiontop" to TablerIcons.Outline.TransitionTop,
-            "userscreen" to TablerIcons.Outline.UserScreen,
             "variable" to TablerIcons.Outline.Variable,
             "versions" to TablerIcons.Outline.Versions,
             "video" to TablerIcons.Outline.Video,
@@ -492,7 +472,6 @@ internal object FluidIcons {
             "powermenu" to DrawnIcons.PowerMenu,
             "flashlight" to DrawnIcons.Flashlight,
             "brandcoolapk" to DrawnIcons.BrandCoolapk,
-            "pickring" to DrawnIcons.PickRing,
             //  手势那几颗（四击与「后长按」两档）—— 图标库只到三根手指，这三颗是自绘的
             "handstop" to DrawnIcons.HandStop,
             "handclicktwo" to DrawnIcons.HandClickTwo,

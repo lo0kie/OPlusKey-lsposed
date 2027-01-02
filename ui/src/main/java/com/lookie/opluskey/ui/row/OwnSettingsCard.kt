@@ -1,13 +1,15 @@
 package com.lookie.opluskey.ui.row
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.NoticeMode
 import com.lookie.opluskey.core.model.OwnField
@@ -20,7 +22,16 @@ import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.kit.NameDialog
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
+import com.lookie.opluskey.ui.style.rowStartIcon
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 /**
  * 「按键单独设置」那张卡 —— **单键与组合键共用这一套**。
@@ -78,21 +89,24 @@ internal fun SettingsPage.OwnSettingsCard(
     onWrite: (OwnSettingsValues, OwnField) -> Unit,
 ) {
     val rowsEnabled = gate.ownRows
-    //  灰着时点一下该说的话：整页闸门关着 ⇒ `null`（用整页那句：主开关 / 链路 / 只读）；
-    //  整页没事、只是这颗总开关没开 ⇒ 说清该先打开哪一项。两张卡共用这一句。
-    val ownHint = gate.ownHint
 
     //  一个小标题带一张卡（与「按键设置」页同构）。间距由 `SectionTitle` 自带，不再自己补间距。
     //  「按键行为」那张的标题与「按键设置」页**逐字相同**（同一个字典键）：两页读到的是一套分类，
     //  只是这一页改的是「这一档自己那份」。总开关那张是这一页独有的，所以单独给了个标题。
     SectionTitle(titles.master)
     //  总开关**另起一张卡**：它管的是「下面那几张卡算不算数」，不是「调成什么样」。
-    CardList(rows = listOf(useOwnRow(owner, gate.page, onWrite)))
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item { useOwnRow(owner, gate.keyRows, onWrite) }
+        }
+    }
     SectionTitle(titles.behavior)
     BehaviorSettingsCard(
         owner = owner,
         enabled = rowsEnabled,
-        hint = ownHint,
         onWrite = onWrite,
         onStrengthCommit = { level ->
             onWrite(owner.values().copy(vibrateStrength = level), OwnField.STRENGTH)
@@ -122,9 +136,8 @@ internal data class BehaviorFieldPolicy(
  *
  *  @param owner 这一页正在编辑的那一份值（`GlobalConfig` / `KeyConfig` / `ComboKey` 都实现 [OwnSettings]）
  *  @param enabled 这一页的行能不能点
- *  @param hint 灰着被点一下时的说法；公共页没有「先开独立设置」这一层，传 `null`
  *  @param onWrite 改完的整份值与改的是哪一项
- *  @param onStrengthCommit 振动强度滑杆的落盘入口（要返回写盘成没成，失败时滑杆拨回原值）
+ *  @param onStrengthCommit 振动强度菜单选定一档后的落盘入口（要返回写盘成没成，失败时配置不变）
  *  @param cardMargin 卡片左右外边距；放进已经带边距的弹窗正文时传 `0.dp`
  *  @param fields 由调用方收紧的字段显隐 / 禁用规则；默认显示完整一组
  */
@@ -132,71 +145,63 @@ internal data class BehaviorFieldPolicy(
 internal fun SettingsPage.BehaviorSettingsCard(
     owner: OwnSettings,
     enabled: Boolean,
-    hint: String?,
     onWrite: (OwnSettingsValues, OwnField) -> Unit,
     onStrengthCommit: (Int) -> Boolean,
-    cardMargin: Dp = PAGE_MARGIN,
+    cardMargin: Dp = COUILayoutGrid.CardMarginHorizontal,
     fields: BehaviorFieldPolicy = BehaviorFieldPolicy(),
 ) {
     var editingTemplate by remember { mutableStateOf(false) }
-    //  「振动方式」那个选择器开着没有 —— 与振动那几行同组（振动关着时整行都不出现）。
     var editingPattern by remember { mutableStateOf(false) }
-    //  「执行时提示」四档菜单开着没有 —— 两页共用同一套（见 `NoticeModeRow`）。
-    val noticeMenu = rememberNoticeModeMenu()
-    //  试听要用**真正生效**的那一档强度：开了独立设置读自己那份，否则读公共。
-    val previewStrength =
-        configState.config.value
-            .effectiveFor(owner)
-            .vibrateStrength
 
-    // 每一行都基于「当前这份值」改一位再交回去 —— 形状与 `CardRow` 的开关一致。
+    // 每一行都基于「当前这份值」改一位再交回去 —— 形状与 COUI `SwitchPreference` 的开关一致。
     // **顺手写下改的是哪一项**：调用方按它只覆盖那一格（见 [OwnField]）。
     fun edit(
         field: OwnField,
         transform: (OwnSettingsValues) -> OwnSettingsValues,
     ) = onWrite(transform(owner.values()), field)
 
-    CardList(
-        margin = cardMargin,
-        rows =
-            buildList {
-                add(vibrateRow(owner, enabled, hint, ::edit))
-                add(vibrateOnNoneRow(owner, enabled, hint, fields.showVibrateOnNone, ::edit))
-                add(strengthRow(owner, enabled, hint, onStrengthCommit))
-                add(vibrationPatternRow(owner, enabled, hint) { editingPattern = true })
-                //  「执行时提示」：四档菜单（不提示 / 通知 / Toast / 流体云）
-                add(
-                    noticeModeRow(
-                        mode = owner.noticeMode,
-                        enabled = enabled,
-                        anchor = noticeMenu.anchor,
-                        disabledHint = hint,
-                        onClick = noticeMenu::show,
-                    ),
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = cardMargin),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item { vibrateRow(owner, enabled, ::edit) }
+            if (fields.showVibrateOnNone && owner.vibrate) {
+                item { vibrateOnNoneRow(owner, enabled, ::edit) }
+            }
+            if (owner.vibrate) {
+                item { strengthRow(owner, enabled, onStrengthCommit) }
+                item { vibrationPatternRow(owner, enabled) { editingPattern = true } }
+            }
+            //  「执行时提示」：四档下拉（不提示 / 通知 / Toast / 流体云）
+            item {
+                noticeModeRow(
+                    mode = owner.noticeMode,
+                    enabled = enabled,
+                    colorOsApi = owner.colorOsApi,
+                    onPick = { mode -> edit(OwnField.MODE) { v -> v.withNoticeMode(mode) } },
                 )
-                //  「多条命令逐条提示」：与「执行时提示」同一档显隐（「不提示」时这一项无从谈起）。
-                add(
-                    CardRow.Switch(
-                        title = I18n.get(Strings.HOME_TOAST_STEP_NOTICE_TITLE),
-                        icon = PageIcons.StepNotice,
+            }
+            //  「多条命令逐条提示」：与「执行时提示」同一档显隐（「不提示」时这一项无从谈起）。
+            if (fields.showStepNotice && owner.noticeMode != NoticeMode.NONE) {
+                item {
+                    val stepEnabled = enabled && fields.stepNoticeDisabledHint == null
+
+                    SwitchPreference(
                         checked = owner.stepNotice,
-                        enabled = enabled && fields.stepNoticeDisabledHint == null,
-                        disabledHint = fields.stepNoticeDisabledHint ?: hint,
-                        visible = fields.showStepNotice && owner.noticeMode != NoticeMode.NONE,
-                    ) {
-                        edit(OwnField.STEP_NOTICE) { v -> v.copy(stepNotice = it) }
-                    },
-                )
-                add(toastTemplateRow(owner, enabled, hint) { editingTemplate = true })
-            },
-    )
-    noticeModeMenu(
-        state = noticeMenu,
-        current = owner.noticeMode,
-        enabled = enabled,
-        colorOsApi = owner.colorOsApi,
-    ) { mode ->
-        edit(OwnField.MODE) { v -> v.withNoticeMode(mode) }
+                        onCheckedChange = { on ->
+                            edit(OwnField.STEP_NOTICE) { v -> v.copy(stepNotice = on) }
+                        },
+                        title = I18n.get("home_toast_step_notice_title"),
+                        enabled = stepEnabled,
+                        startAction = rowStartIcon(PageIcons.StepNotice),
+                    )
+                }
+            }
+            if (owner.noticeMode != NoticeMode.NONE) {
+                item { toastTemplateRow(owner, enabled) { editingTemplate = true } }
+            }
+        }
     }
     OwnTemplateDialog(
         //  窗里编辑的是这一页那一份 —— 与行尾显示同一个值，否则打开窗先看到一句屏幕上没出现过的文本。
@@ -209,7 +214,7 @@ internal fun SettingsPage.BehaviorSettingsCard(
     VibrationPatternDialog(
         show = editingPattern,
         current = owner.vibrationPattern,
-        strength = previewStrength,
+        strength = owner.vibrateStrength,
         onDismiss = { editingPattern = false },
         onConfirm = { id ->
             editingPattern = false
@@ -241,41 +246,39 @@ internal class OwnCardTitles(
 /**
  * 「使用独立设置」那颗总开关 —— 单独一张卡里唯一的一行。
  *
- *  它只吃整页闸门（`EditGate.page`）：下面那些行还要再吃它自己（关着就是跟随公共设置）。
+ *  它吃 [EditGate.keyRows]：整页闸门 + 这颗键还判不判单键手势。开了「只参与非首键的按住组合」
+ *  时跟着禁用，下面那些行还要再吃它自己（关着就是跟随公共设置）。
  */
 @Composable
 private fun SettingsPage.useOwnRow(
     owner: OwnSettings,
     enabled: Boolean,
     onEdit: (OwnSettingsValues, OwnField) -> Unit,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.SETTING_USE_OWN),
-        //  与「启用按键绑定」那一行同一颗图标：两者都是「这一个开关决定下面那一组算不算数」
-        icon = PageIcons.MasterSwitch,
+) {
+    SwitchPreference(
         checked = owner.useOwnSettings,
+        onCheckedChange = { on -> onEdit(owner.values().copy(useOwn = on), OwnField.USE_OWN) },
+        title = I18n.get("key_settings_use_own"),
         enabled = enabled,
-    ) { on ->
-        onEdit(owner.values().copy(useOwn = on), OwnField.USE_OWN)
-    }
+        startAction = rowStartIcon(PageIcons.MasterSwitch),
+    )
+}
 
 /** 「按键行为」那张卡的第一行 —— 振动反馈（强度那一行只在它开着时出现，见 [strengthRow]）。 */
 @Composable
 private fun SettingsPage.vibrateRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
-    ownHint: String?,
     edit: (OwnField, (OwnSettingsValues) -> OwnSettingsValues) -> Unit,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.HOME_VIBRATE_TITLE),
-        icon = PageIcons.Vibrate,
+) {
+    SwitchPreference(
         checked = show.vibrate,
+        onCheckedChange = { on -> edit(OwnField.VIBRATE) { v -> v.copy(vibrate = on) } },
+        title = I18n.get("home_vibrate_title"),
         enabled = rowsEnabled,
-        disabledHint = ownHint,
-    ) {
-        edit(OwnField.VIBRATE) { v -> v.copy(vibrate = it) }
-    }
+        startAction = rowStartIcon(PageIcons.Vibrate),
+    )
+}
 
 /**
  * 「无操作时振动」—— 与 [vibrateRow] 是两颗开关：那一颗管「执行了动作」，
@@ -283,66 +286,69 @@ private fun SettingsPage.vibrateRow(
  *
  *  **它依赖振动反馈**（`show.vibrate`，判据与 [strengthRow] 同一条、取的也是这一档自己那份）：
  *  振动关着时整个振动链路都不走，这一颗摆着就是让人调一个不起作用的东西。
- *  显隐复用 `visible` 那套进出场动画，与公共页那一行同一个做法。
+ *  显隐由调用点按 `show.vibrate` 条件决定（条件不成立就不摆这一项），与公共页那一行同一个做法。
  */
 @Composable
 private fun SettingsPage.vibrateOnNoneRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
-    ownHint: String?,
-    visible: Boolean,
     edit: (OwnField, (OwnSettingsValues) -> OwnSettingsValues) -> Unit,
-): CardRow =
-    CardRow.Switch(
-        title = I18n.get(Strings.HOME_VIBRATE_ON_NONE_TITLE),
-        icon = PageIcons.VibrateOnNone,
+) {
+    SwitchPreference(
         checked = show.vibrateOnNone,
+        onCheckedChange = { on -> edit(OwnField.VIBRATE_ON_NONE) { v -> v.copy(vibrateOnNone = on) } },
+        title = I18n.get("home_vibrate_on_none_title"),
         enabled = rowsEnabled,
-        disabledHint = ownHint,
-        visible = visible && show.vibrate,
-    ) {
-        edit(OwnField.VIBRATE_ON_NONE) { v -> v.copy(vibrateOnNone = it) }
-    }
+        startAction = rowStartIcon(PageIcons.VibrateOnNone),
+    )
+}
 
 /**
- * 振动强度那一行 —— 只在振动开着时出现（关掉振动还摆一根强度滑杆，
+ * 振动强度那一行 —— 只在振动开着时出现（关掉振动还摆一个强度菜单，
  * 等于让人去调一个当前不起作用的东西；与公共页那一行同一条口径）。
  *
- * 规格与公共页那一行同一套（三档、行首随档换字形、行尾写「弱 / 中 / 强」）。
+ * 三档（弱 / 中 / 强）是互斥的一格属性，用受控下拉行：
+ * 行首随档换字形、行尾自动显示当前那一档。
  *
- * @param show 这一档自己那份 —— 滑杆值（`show.vibrateStrength`）与「这一行出不出现」
+ * @param show 这一档自己那份 —— 当前档（`show.vibrateStrength`）与「这一行出不出现」
  *   （`show.vibrate`）都从它取，与写入同源（见 [OwnSettingsCard] 那段说明）。
- * @param hint 灰着被点一下时的说法 —— 交给 `SliderSpec.disabledHint`（投递在 [SliderRow]
- *   那一层，所有滑杆共用一条通道）；`null` = 整页闸门关着，用页面那句。
  */
 @Composable
 private fun SettingsPage.strengthRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
-    hint: String?,
     onCommit: (Int) -> Boolean,
-): CardRow =
-    CardRow.Custom(visible = show.vibrate) { position ->
-        SliderRow(
-            position = position,
-            spec =
-                SliderSpec(
-                    title = I18n.get(Strings.HOME_VIBRATE_STRENGTH_TITLE),
-                    icon = PageIcons.vibrateLevel(show.vibrateStrength),
-                    min = GlobalConfig.VIBRATE_WEAK,
-                    max = GlobalConfig.VIBRATE_STRONG,
-                    value = show.vibrateStrength,
-                    default = GlobalConfig.DEFAULT_VIBRATE_STRENGTH,
-                    step = 1,
-                    enabled = rowsEnabled,
-                    disabledHint = hint,
-                    valueText = { strengthLabel(it) },
-                    keyPoints = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val anchor = rememberPreciseClickState()
+    val levels = GlobalConfig.VIBRATE_STRENGTH_RANGE.toList()
+    val current = show.vibrateStrength.coerceIn(GlobalConfig.VIBRATE_STRENGTH_RANGE)
+
+    PageDropdownRow(
+        entries =
+            listOf(
+                DropdownEntry(
+                    items =
+                        levels.map { level ->
+                            DropdownItem(
+                                text = strengthLabel(level),
+                                selected = level == current,
+                                onClick = {
+                                    if (level != current) onCommit(level)
+                                },
+                            )
+                        },
                 ),
-        ) { level ->
-            onCommit(level)
-        }
-    }
+            ),
+        title = I18n.get("home_vibrate_strength_title"),
+        value = strengthLabel(current),
+        preciseClickState = anchor,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        enabled = rowsEnabled,
+        startAction = rowStartIcon(PageIcons.vibrateLevel(show.vibrateStrength)),
+    )
+}
 
 /**
  * 「提示文案」那一行 —— 文案只在「执行时提示」不是「不提示」时出现。
@@ -357,35 +363,31 @@ private fun SettingsPage.strengthRow(
 private fun SettingsPage.toastTemplateRow(
     show: OwnSettings,
     rowsEnabled: Boolean,
-    ownHint: String?,
     onEditTemplate: () -> Unit,
-): CardRow =
-    CardRow.Item(
-        title = I18n.get(Strings.HOME_TOAST_TEMPLATE_TITLE),
+) {
+    ArrowPreference(
+        title = I18n.get("home_toast_template_title"),
         //  这一句**不给兜底**：里面带 `$`，兜底审计是按源码字面量逐字比的。
-        summary = show.toastTemplate.ifBlank { I18n.get(Strings.HOME_TOAST_TEMPLATE_DEFAULT) },
-        icon = PageIcons.ToastTemplate,
-        arrow = true,
-        enabled = rowsEnabled,
-        disabledHint = ownHint,
-        //  「不提示」这一档没有文案可改 —— 与公共页那条同一条口径
-        visible = show.noticeMode != NoticeMode.NONE,
+        summary = show.toastTemplate.ifBlank { I18n.get("home_toast_template_default") },
+        startAction = rowStartIcon(PageIcons.ToastTemplate),
         onClick = onEditTemplate,
+        enabled = rowsEnabled,
     )
+}
 
 /** 三档强度的说法（弱 / 中 / 强）—— 与公共页同一个映射，越界落到「中」。 */
 private fun strengthLabel(level: Int): String =
     when (level) {
         GlobalConfig.VIBRATE_WEAK -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_WEAK)
+            I18n.get("home_vibrate_strength_weak")
         }
 
         GlobalConfig.VIBRATE_STRONG -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_STRONG)
+            I18n.get("home_vibrate_strength_strong")
         }
 
         else -> {
-            I18n.get(Strings.HOME_VIBRATE_STRENGTH_MEDIUM)
+            I18n.get("home_vibrate_strength_medium")
         }
     }
 
@@ -404,12 +406,11 @@ private fun SettingsPage.OwnTemplateDialog(
 ) {
     NameDialog(
         show = show,
-        title = I18n.get(Strings.HOME_TOAST_TEMPLATE_TITLE),
-        label = I18n.get(Strings.HOME_TOAST_TEMPLATE_PLACEHOLDER),
-        hint = I18n.get(Strings.HOME_TOAST_TEMPLATE_HINT),
+        title = I18n.get("home_toast_template_title"),
+        label = I18n.get("home_toast_template_placeholder"),
+        hint = I18n.get("home_toast_template_hint"),
         //  与公共页那一支同一个清单（变量名单独排一档，顺序由 `ToastNotice.PLACEHOLDERS` 定）
         hintChips = ToastNotice.PLACEHOLDERS,
-        icon = PageIcons.ToastTemplate,
         initial = initial,
         maxLength = OWN_TEMPLATE_MAX,
         allowEmpty = true,

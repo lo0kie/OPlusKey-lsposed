@@ -11,7 +11,6 @@ import com.lookie.opluskey.bridge.hookGuarded
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.config.ConfigCodec
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.model.KeyId
@@ -151,7 +150,7 @@ internal object LogPull {
         val remoteLines = remote.values.sumOf { text -> text.lines().count { it.isNotBlank() } }
         val lines = local + remoteLines
         if (lines <= 0) return null
-        return I18n.format(Strings.MENU_LOG_BUFFER, lines)
+        return I18n.format("menu_log_buffer", lines)
     }
 
     /**
@@ -343,6 +342,7 @@ internal fun SettingsPage.logHeader(
         //  那个 getter 里有组合期依赖，导出这条路不在组合期。
         appendLine("==== 状态 ====")
         appendLine("主开关  ${if (configState.config.value.global.enabled) "开" else "关"}")
+        appendLine("模块    ${if (link.yukiActive) "已激活" else "未激活"}（YukiHook）")
         //  取一次存进局部：`injectStatus` 是委托属性，直接连写三处编译器不让智能转换
         val inj = link.injectStatus
         appendLine(

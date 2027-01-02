@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -24,7 +26,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.ui.Screen
@@ -39,17 +40,21 @@ import com.lookie.opluskey.ui.feedback.rememberTick
 import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.kit.titleWithCount
 import com.lookie.opluskey.ui.model.icon.PageIcons
-import com.lookie.opluskey.ui.model.page.GRID_GAP
+import com.lookie.opluskey.ui.model.page.APP_LIST_HEADER_ITEMS
+import com.lookie.opluskey.ui.model.page.APP_ROW_HEIGHT
 import com.lookie.opluskey.ui.model.page.PAGE_BOTTOM_PADDING
 import com.lookie.opluskey.ui.model.target.LaunchableActivity
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
-import com.lookie.opluskey.ui.row.RowEndIcon
-import com.lookie.opluskey.ui.row.spacedItems
 import com.lookie.opluskey.ui.state.picker.PickedDetail
+import io.github.suqi8.coui.kmp.basic.BasicComponentColors
+import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
+import io.github.suqi8.coui.kmp.preference.MarkPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -197,7 +202,7 @@ internal fun SettingsPage.ActivityPickerScreen(
  *  [currentHeaderHeight] 读的是 `scrollBehavior.state.heightOffset`，而它逐帧都在变 ——
  *  在谁的作用域里读，谁就每帧重组一次。原先这句直接写在 [ActivityPickerScreen] 的组合体里，
  *  代价是**整页**跟着每帧重组：分级过滤重跑、[PickerListData] 换新实例、列表 content lambda
- *  重建、可见行的 `Card` + `BasicComponent` + 两个带省略号的 `Text` 重新测量。真机上表现就是
+ *  重建、可见行的 `Card` + `MarkPreference` + 两个带省略号的 `Text` 重新测量。真机上表现就是
  *  「上下滑动时快捷方式与「自动」那几行明显掉帧」。
  *
  *  挪进这里之后，滚动每帧只重组这一层（转圈 / 空态），列表那棵树原地不动。
@@ -211,7 +216,7 @@ internal fun SettingsPage.ActivityPickerScreen(
  *
  *  转圈那颗、摆位、让开顶栏那一档全走 [PickListLoadingState] / [PickListEmptyState] ——
  *  两级页面的「正在读」长得一样是**有意**的：用户在两级之间来回跳，同一个加载态换一张脸
- *  只会让人以为这一页卡住了。这里只换文案（[Strings.APP_PICKER_LOADING_ACTIVITIES]）。
+ *  只会让人以为这一页卡住了。这里只换文案（["app_picker_loading_activities"]）。
  *
  * @param loading 整页转圈（**拿全才显示**：一趟查询里既有界面那一节、又有等注入侧回包的快捷方式，
  *   整趟跑完之前不铺列表 —— 先铺出去只会先列一半、再自己多几行）
@@ -230,7 +235,7 @@ private fun SettingsPage.ActivityPlaceholders(
         PickListLoadingState(
             visible = loading,
             topInset = topInset,
-            text = I18n.get(Strings.APP_PICKER_LOADING_ACTIVITIES),
+            text = I18n.get("app_picker_loading_activities"),
         )
         if (empty != null) {
             PickListEmptyState(
@@ -277,7 +282,7 @@ private fun SettingsPage.ActivityConfirmFab(
     ) {
         PageFabIcon(
             PageIcons.Confirm,
-            contentDescription = I18n.get(Strings.APP_PICKER_CONFIRM_SELECTION),
+            contentDescription = I18n.get("app_picker_confirm_selection"),
         )
     }
 }
@@ -327,7 +332,7 @@ private class PickerListData(
     /**
      * 「Activity」小节标题画不画 —— **那一节一条都没有时整节不画**，与「快捷方式」同一条规矩。
      *
-     *  这是「有没有这一节」的唯一判据：铺列表（[activityRows]）与下标账（[rowIndexOf]）都读它。
+     *  这是「有没有这一节」的唯一判据：铺列表（[activityRows]）与定位目标（[locateActivityRow]）都读它。
      *  两处各写一遍的话，搜索空态就会只剩一条小标题浮在那儿（真机反馈「搜索没结果还显示小标题」），
      *  或者反过来下标错一行、定位滚偏。
      */
@@ -352,6 +357,19 @@ private fun SettingsPage.ActivityRows(
 ) {
     val listState = rememberLazyListState()
     LocateActivitySelected(data, scrollBehavior, listState, searchBandDp)
+    val scrollBlocks =
+        remember(data) {
+            buildList {
+                if (data.shortcuts.isNotEmpty()) {
+                    add(PickerScrollBlock.Header)
+                    add(PickerScrollBlock.Card(data.shortcuts.size))
+                }
+                if (data.showsActivitySection) {
+                    add(PickerScrollBlock.Header)
+                    add(PickerScrollBlock.Card((if (data.showsAuto) 1 else 0) + data.interfaces.size))
+                }
+            }
+        }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -375,6 +393,7 @@ private fun SettingsPage.ActivityRows(
         // 滚动条：贴在右边，从「顶栏 + 搜索带」下沿开始画（见 [PickerScrollBar]）
         PickerScrollBar(
             listState = listState,
+            blocks = scrollBlocks,
             scrollBehavior = scrollBehavior,
             searchBandDp = searchBandDp,
             modifier = Modifier.align(Alignment.CenterEnd),
@@ -386,7 +405,7 @@ private fun SettingsPage.ActivityRows(
  * 列表里铺的东西 —— 顶栏让位那一项、快捷方式那一节、界面（含「自动」）那一节。
  *
  *  单独成函数有两个原因：[ActivityRows] 还要放 `Box` 与滚动条；以及这几项的铺法要跟
- *  [rowIndexOf] 那套下标账逐项对应，放一起好对。
+ *  [locateActivityRow] 那套定位账逐项对应，放一起好对。
  *
  *  `currentHeaderHeight` 是在 `item` 的 content 里读的 —— 订阅只落在那一项里，不会让整页
  *  跟着顶栏折叠逐帧重组。
@@ -412,8 +431,8 @@ private fun LazyListScope.activityRows(
                 add(
                     ActivityEntry(
                         key = "auto",
-                        title = I18n.get(Strings.APP_PICKER_ACTIVITY_AUTO),
-                        summary = I18n.get(Strings.APP_PICKER_ACTIVITY_AUTO_HINT),
+                        title = I18n.get("app_picker_activity_auto"),
+                        summary = I18n.get("app_picker_activity_auto_hint"),
                         // 「自动」= 这个应用本身：绑定里存的是 `包名|名字`，比的是身份不是字符串
                         picked = current?.let { AppTarget.same(it.target, data.target) } == true,
                         onClick = { onSelect(PickedDetail(data.target, null)) },
@@ -446,58 +465,75 @@ private fun LazyListScope.activityRows(
         Spacer(Modifier.height(headerInset()))
     }
 
-    // —— 第一节：快捷方式 ——
-    //  放在界面之前：这一节是应用自己给的、名字多半是中文，比一串类名好认。
-    //  一个都没查到就整节不画（不是画一个空标题）：应用没注册快捷方式很常见。
+    // OEnhance `AppPickerSectionCard`：一节一张卡，卡内 `CardListGroup` 统一细线与圆角；
+    //  定位账与 [locateActivityRow] 逐项对应（header-space + 每节标题 + 每节卡片）。
     if (data.shortcuts.isNotEmpty()) {
         item(key = "section-shortcut") {
-            //  标题带这一节**现在列了几条**（搜索时跟着变）：两节混在一起时，光看行内容
-            //  分不出「这是快捷方式还是界面」，条数让「这一节还剩多少」也能一眼读到。
-            SectionTitle(titleWithCount(I18n.get(Strings.APP_PICKER_SECTION_SHORTCUTS), data.shortcuts.size))
+            SectionTitle(titleWithCount(I18n.get("app_picker_section_shortcuts"), data.shortcuts.size))
         }
-        //  **带节前缀取键**：快捷方式与界面可能写出同一个 target（快捷方式 id 恰好等于类名时），
-        //  两节共用 `it.target` 会让 Compose 当场抛「Key was already used」。
-        spacedItems(data.shortcuts, gap = GRID_GAP, key = { "sc:${it.target}" }) { shortcut ->
-            ActivityRow(
-                title = shortcut.label,
-                summary = shortcut.summary,
-                picked = current?.let { AppTarget.same(shortcut.target, it.target) } == true,
-                onClick = {
-                    // 只带它自己的名字（「扫一扫」）：快捷方式名字与应用名是两回事，
-                    //  落盘时按这一条的身份（`999@包名/id`）单独记
-                    onSelect(PickedDetail(shortcut.target, shortcut.shortcutId, shortcut.label))
-                },
-            )
+        item(key = "card-shortcut") {
+            //  整节一张 COUI 卡片：卡片外边距 / 圆角 / 底色取库默认，每行是组里的一个 `item`，
+            //  行位置与细线由 `CardListGroup` 自己算（行里不再各自包卡）。
+            Card(
+                modifier =
+                    Modifier
+                        .padding(bottom = COUILayoutGrid.CardMarginHorizontal)
+                        .fillMaxWidth()
+                        .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+                cornerRadius = CardDefaults.CornerRadius,
+                colors = CardDefaults.defaultColors(),
+            ) {
+                CardListGroup {
+                    data.shortcuts.forEach { shortcut ->
+                        item(key = shortcut.target) {
+                            activityRowItem(
+                                title = shortcut.label,
+                                summary = shortcut.summary,
+                                picked = current?.let { AppTarget.same(shortcut.target, it.target) } == true,
+                                onClick = {
+                                    onSelect(PickedDetail(shortcut.target, shortcut.shortcutId, shortcut.label))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
-    // —— 第二节：Activity ——
-    //  两节都带小标题（`SmallTitle`，与「更多选项」「按键绑定」那几页同一颗）：
-    //  快捷方式与界面混在一起时，光看行内容分不出「这是页面还是长按桌面图标那个」。
-    //  **一条都没有时整节不画**（判据 `PickerListData.showsActivitySection`）：搜索空态时
-    //  只剩一条小标题浮在「没有结果」上面，读起来像那一段还有东西没加载出来。
-    //  间距**不分档**：与全项目一样用默认那一套。没有快捷方式时「快捷方式」那条标题
-    //  本来就不显示，这一条就是列表第一项 —— 默认档正好，不需要为它算一档。
     if (data.showsActivitySection) {
         item(key = "section-interface") {
-            SectionTitle(titleWithCount(I18n.get(Strings.APP_PICKER_SECTION_ACTIVITIES), data.interfaces.size))
+            SectionTitle(titleWithCount(I18n.get("app_picker_section_activities"), data.interfaces.size))
         }
-    }
-
-    // 这一节的第一项固定是「自动」：与绑定一个纯包名完全等价，也是用户最常选的那一项
-    spacedItems(activityEntries, gap = GRID_GAP, key = { it.key }) { entry ->
-        ActivityRow(
-            title = entry.title,
-            summary = entry.summary,
-            picked = entry.picked,
-            onClick = entry.onClick,
-        )
+        item(key = "card-interface") {
+            Card(
+                modifier =
+                    Modifier
+                        .padding(bottom = COUILayoutGrid.CardMarginHorizontal)
+                        .fillMaxWidth()
+                        .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+                cornerRadius = CardDefaults.CornerRadius,
+                colors = CardDefaults.defaultColors(),
+            ) {
+                CardListGroup {
+                    activityEntries.forEach { entry ->
+                        item(key = entry.key) {
+                            activityRowItem(
+                                title = entry.title,
+                                summary = entry.summary,
+                                picked = entry.picked,
+                                onClick = entry.onClick,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 /**
- * 「自动」+ 各个界面 —— 合成一组交给 [spacedItems]：组的**首行不加**上间距、**末行不加**下间距，
- * 这一处判断只在组件里做一次。
+ * 「自动」+ 各个界面 —— 一行一条，交给所在分区那张 `Card` 里的 `CardListGroup` 铺进同一张卡。
  */
 private class ActivityEntry(
     /** 列表 key（带节前缀、按目标取）—— 不能用下标：搜索过滤后位次会变。 */
@@ -509,31 +545,54 @@ private class ActivityEntry(
 )
 
 /**
- * 一行在列表里的下标 —— 「顶栏占位 + 小节标题 + 行」三笔账，与 [ActivityRows] 的铺法逐项对应。
+ * 一行在列表里的目标位置 —— 「顶栏占位 + 每节标题 + 每节卡片」与 [ActivityRows] 的铺法逐项对应。
  *
- *  两节谁在前、某一节在不在，都会改变下标，所以只能这么算，不能写死。
+ *  分组卡改造后每个界面 / 快捷方式不再是独立 Lazy item，而是一整张卡里的第几行：
+ *  [cardItemIndex] 指卡片那个 Lazy item，[rowInCard] 是卡内行号，[rowCount] 是卡内总行数。
  */
-private fun rowIndexOf(
+private data class ActivityRowTarget(
+    val cardItemIndex: Int,
+    val rowInCard: Int,
+    val rowCount: Int,
+)
+
+/**
+ * 找到已绑定那一行所属的卡片与卡内行号 —— 两节谁在前、某一节在不在都会改变卡片下标，只能现算。
+ */
+private fun locateActivityRow(
     data: PickerListData,
     selected: String,
-): Int? {
+): ActivityRowTarget? {
     // 第一项是顶栏 + 搜索带的占位
-    var index = 1
+    var next = APP_LIST_HEADER_ITEMS
     if (data.shortcuts.isNotEmpty()) {
-        index += 1 // 「快捷方式」小节标题
         val hit = data.shortcuts.indexOfFirst { AppTarget.same(it.target, selected) }
-        if (hit >= 0) return index + hit
-        index += data.shortcuts.size
+        if (hit >= 0) {
+            return ActivityRowTarget(
+                cardItemIndex = next + 1,
+                rowInCard = hit,
+                rowCount = data.shortcuts.size,
+            )
+        }
+        next += 2 // 小节标题 + 分组卡
     }
-    // 「Activity」小节标题 —— 一条都没有时那一节整节不画（与 [activityRows] 同一判据）
-    if (data.showsActivitySection) index += 1
-    // 「自动（启动图标）」那一项：它的取值就是应用本身 —— **搜索时不列**（与 [activityRows] 同一判据）
-    if (data.showsAuto) {
-        if (AppTarget.same(selected, data.target)) return index
-        index += 1
+    if (data.showsActivitySection) {
+        val rowCount = (if (data.showsAuto) 1 else 0) + data.interfaces.size
+        val cardItemIndex = next + 1
+        // 「自动（启动图标）」那一项：它的取值就是应用本身 —— 搜索时不列（与 activityRows 同一判据）
+        if (data.showsAuto && AppTarget.same(selected, data.target)) {
+            return ActivityRowTarget(cardItemIndex, rowInCard = 0, rowCount = rowCount)
+        }
+        val hit = data.interfaces.indexOfFirst { AppTarget.same(it.target, selected) }
+        if (hit >= 0) {
+            return ActivityRowTarget(
+                cardItemIndex = cardItemIndex,
+                rowInCard = hit + if (data.showsAuto) 1 else 0,
+                rowCount = rowCount,
+            )
+        }
     }
-    val hit = data.interfaces.indexOfFirst { AppTarget.same(it.target, selected) }
-    return if (hit >= 0) index + hit else null
+    return null
 }
 
 /**
@@ -553,13 +612,20 @@ private fun SettingsPage.LocateActivitySelected(
     //  判「看得见吗」按展开算。
     //  与一级页那一笔的差别：**不加 [PAGE_TOP_PADDING]**，与上面那个 `header-space` 占位项
     //  **逐字一致** —— 这一页的行是紧贴的列表项，多算一档目标行就偏下一截（真机反馈「定位位置不对」）。
-    val (expandedPx, listTopInsetPx) =
-        with(LocalDensity.current) {
+    val density = LocalDensity.current
+    val expandedPx =
+        with(density) {
             val head = headerStatusBarPadding()
-            val expanded = (TopAppBarDefaults.ExpandedHeight + head + searchBandDp).roundToPx()
-            val collapsed = (TopAppBarDefaults.CollapsedHeight + head + searchBandDp).roundToPx()
-            expanded to collapsed
+            (TopAppBarDefaults.ExpandedHeight + head + searchBandDp).roundToPx()
         }
+    val listTopInsetPx =
+        with(density) {
+            val head = headerStatusBarPadding()
+            (TopAppBarDefaults.CollapsedHeight + head + searchBandDp).roundToPx()
+        }
+    //  定位到卡片里的某一行：卡高扣掉这档底部卡间距，再按行数均分（见 `scrollToCardRow`）
+    val cardMarginPx = with(density) { COUILayoutGrid.CardMarginHorizontal.roundToPx() }
+    val fallbackRowPx = with(density) { APP_ROW_HEIGHT.roundToPx() }
     var located by remember { mutableStateOf(false) }
     LaunchedEffect(data.selected, data.shortcuts, data.interfaces, searchBandDp) {
         if (located) return@LaunchedEffect
@@ -575,36 +641,51 @@ private fun SettingsPage.LocateActivitySelected(
         // 等一帧：顶栏的折叠量是**布局期**量出来的，进页那一次组合还读不到
         //  （读到 0 就等于「没折」），不等就会把目标行滚到展开的顶栏底下。
         withFrameNanos { }
-        val index =
-            rowIndexOf(data, selected) ?: run {
+        val target =
+            locateActivityRow(data, selected) ?: run {
                 // 进页本该滚到「已绑定的那一行」—— 找不到说明清单与绑定对不上（不是「没绑过」，
                 //  那种在更上面就 return 了）。不说的话，用户只看到「进来停在顶上」。
                 XLog.w("选择界面：清单里找不到已绑定的那一行，不定位（$selected）")
                 located = true
                 return@LaunchedEffect
             }
-        // **已经完整可见就一动不动**（连顶栏都不折）—— 与一级页那条 `index > 0` 同一笔账：
-        //  目标在头几行时，硬按「落到挡板下面」去滚会先折顶栏、再把上面那个小节标题顶出屏幕，
+        // **已经完整可见就一动不动**（连顶栏都不折）—— 与一级页同一条账：
+        //  目标在头几行时，硬按「落到挡板下面」去滚会先折顶栏、再把上一节标题顶出屏幕，
         //  进来那一下看着像页面自己跳了一下。只有真在屏幕外（或被挡板压着）才滚。
-        //  首行（`index <= 0`）本就贴着顶上，滚一下只是多一次可见位移 —— 与「已可见」并成一条。
-        if (index <= 0 || listState.rowFullyVisible(index, expandedPx)) {
+        if (listState.cardRowFullyVisible(
+                target.cardItemIndex,
+                target.rowInCard,
+                target.rowCount,
+                expandedPx,
+                cardMarginPx,
+            )
+        ) {
             located = true
             return@LaunchedEffect
         }
         // `scrollToItem` 是程序性跳转，不走嵌套滚动 ⇒ 顶栏不会自己折叠，这里直接拉满
         collapseHeader(scrollBehavior)
-        listState.scrollToItem(index, scrollOffset = -listTopInsetPx)
-        //  落点按**实测**校一次（见 [settleRowBelow]）
-        val landed = listState.settleRowBelow(index, listTopInsetPx)
-        XLog.w("选择界面：定位到已绑定的那一行 index=$index 目标=$listTopInsetPx 落点=$landed")
+        val landed =
+            listState.scrollToCardRow(
+                cardItemIndex = target.cardItemIndex,
+                rowInCard = target.rowInCard,
+                rowCount = target.rowCount,
+                targetPx = listTopInsetPx,
+                cardBottomMarginPx = cardMarginPx,
+                fallbackRowHeightPx = fallbackRowPx.toFloat(),
+            )
+        XLog.w(
+            "选择界面：定位到已绑定的那一行 card=${target.cardItemIndex} " +
+                "row=${target.rowInCard}/${target.rowCount} 目标=$listTopInsetPx 落点=$landed",
+        )
         located = true
     }
 }
 
 /**
- * 一行界面 —— 与一级那一行（`AppRow`）同一个组件：**通用的一行卡**（[CardRow.Item] + [CardList]）。
- * 名字走标题、去包名的类名走副标题、行尾**只在选中时**画那颗勾（与按键列表同款
- * `PageIcons.TileChecked`，不用 COUI 的单选圈）；没选中时那一格空着、也不占位。
+ * 一行界面 —— 走 COUI `MarkPreference`（标题 / 摘要 / 行尾选中标记），由所在分区那张
+ * `Card` 里的 `CardListGroup` 铺进卡里。
+ * 名字走标题、去包名的类名走副标题；行尾的选中标记由 COUI 给。
  *
  * ## 为什么这一页**不给** `Modifier.animateItem()`
  *
@@ -622,44 +703,30 @@ private fun SettingsPage.LocateActivitySelected(
  * ## 为什么不是 `SettingsPage` 的扩展
  *
  *  它的调用点在 [activityRows]（`LazyListScope` 的扩展）里 —— 一个函数只能有一个显式接收者。
- *  按下那一声振动不再需要调用方传：`CardRow` 自己走页面那条 `LocalTick` 通道（与别页的行一致）。
+ *  按下那一声振动由 COUI 行组件自己处理（与别页的行一致）。
  */
 @Composable
-private fun ActivityRow(
+private fun activityRowItem(
     title: String,
     summary: String,
     picked: Boolean,
     onClick: () -> Unit,
 ) {
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = title,
-                    summary = summary,
-                    //  **行自己不带任何外边距** —— 行距由 [spacedItems] 给（首行不加、末行不加）。
-                    //  这一行**没有行首图标**，高度交给内容（定死行高只会把两行字顶到上沿、底部空一截）。
-                    //  选中那一行加一圈内边框（与一级页同一份，见 `CardRow.Item.selected`）
-                    selected = picked,
-                    //  标题跟着上色（与一级页同一条口径）
-                    titleTint = if (picked) COUITheme.colorScheme.primary else null,
-                    //  行尾那一格：**选中画一枚勾选框，没选中就什么都不画、也不占位**
-                    //  （与「按键绑定」网格里的格子、以及一级「选择应用」那一行同一处理）。
-                    //  原先没选中时画一颗空心圆（`TileUnchecked`）：这一页点一行就是选中，
-                    //  每行挂一个空心圈等于把整页读成待办清单，还白占 24dp。
-                    //  字形与按键列表同一颗（`PageIcons.TileChecked`，实心圆带勾），选中那行的
-                    //  内框 + 标题上色仍是「我挑的是这一个」的主要凭据。
-                    trailing =
-                        if (picked) {
-                            {
-                                RowEndIcon(PageIcons.TileChecked, tint = COUITheme.colorScheme.primary)
-                            }
-                        } else {
-                            null
-                        },
-                    onClick = onClick,
-                ),
-            ),
+    MarkPreference(
+        title = title,
+        summary = summary,
+        checked = picked,
+        //  标题跟着上色（与一级页同一条口径）：可用 / 禁用都取主题色，行本身恒可点。
+        titleColor =
+            if (picked) {
+                BasicComponentColors(
+                    color = COUITheme.colorScheme.primary,
+                    disabledColor = COUITheme.colorScheme.primary,
+                )
+            } else {
+                BasicComponentDefaults.titleColor()
+            },
+        onClick = onClick,
     )
 }
 
@@ -792,7 +859,7 @@ internal fun emptyText(
     all: List<LaunchableActivity>?,
 ): String =
     when {
-        failed -> I18n.get(Strings.APP_PICKER_LOAD_FAILED)
-        all.isNullOrEmpty() -> I18n.get(Strings.APP_PICKER_ACTIVITY_EMPTY)
-        else -> I18n.get(Strings.APP_PICKER_NO_SEARCH_RESULT_ACTIVITY)
+        failed -> I18n.get("app_picker_load_failed")
+        all.isNullOrEmpty() -> I18n.get("app_picker_activity_empty")
+        else -> I18n.get("app_picker_no_search_result_activity")
     }

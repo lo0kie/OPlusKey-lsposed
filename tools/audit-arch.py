@@ -156,10 +156,10 @@ def main() -> int:
     #      · 清单名 `ActionCatalog.label` 只有工厂喊。
     #
     #    三者分别是「分隔符有第二份写法」「语序有第二套」「名字有第二个来源」—— 改名字不影响它们，
-    #    只有真的又写一套才会红。`Strings.kt` 除外：格式键的定义在那儿，那是字典的本职。
+    #    只有真的又写一套才会红。
     fmt_keys = count_excluding(
         r'COMMON_(?:NAME_STATE|PREFIX_NAME)_FORMAT',
-        ('i18n/Strings.kt', 'present/CommandTitle.kt'),
+        ('present/CommandTitle.kt',),
         *PROJECT_ROOTS,
     )
     add(
@@ -249,7 +249,7 @@ def main() -> int:
     )
     #    · 「点这一格会发生什么」—— 唯一答案 `ActionCatalog.clickKind`。这条是**正向**计数：
     #      界面都在问它，才说明没有第二份判断。原先 `popsSelector` / `opensAppPicker` /
-    #      `VARS_TILE` 各自判一遍，同一格在网格与抽屉里长出两种行尾记号。
+    #      各自判一遍，同一格在网格与抽屉里长出两种行尾记号。
     click_kinds = count(r'ActionCatalog\.clickKind\(', *PROJECT_ROOTS)
     add(
         'clickKind 的界面调用点',

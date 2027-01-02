@@ -221,18 +221,16 @@ object RomProfile {
         val flexibleAppManager: String = "",
         /** 上面那支的切换方法名（`toggleFlexibleWindow(Activity, int, boolean, boolean)`）。 */
         val flexibleToggleMethod: String = "",
+        /** 通知既有柔性任务事件的方法名（`notifyFlexibleTaskEvent(int, int, Bundle)`）。 */
+        val flexibleNotifyMethod: String = "",
         /**
          * 小窗服务门面。
          *
-         *  下面到 [taskExtZoomStateField] 为止是**注入侧**（system_server）用的那一组。
+         *  下面到 [reasonMiniAnim] 为止是**注入侧**（system_server）用的那一组。
          */
         val flexibleWindowService: String = "",
         /** 取 `FlexibleTaskController` 的方法名。 */
         val flexibleControllerGetter: String = "",
-        /** `FlexibleTaskController#switchState(task, 1, reason)` —— 切小窗态那条。 */
-        val flexibleSwitchStateMethod: String = "",
-        /** 喂「能力配置」（操作条就是它开的）的方法名。 */
-        val flexibleTaskParamsMethod: String = "",
         /** 「全屏 → 小窗」原生动画的方法名。 */
         val miniAnimMethod: String = "",
         /** 首选动画入口（无 `isInTransition` 过滤）。 */
@@ -245,12 +243,6 @@ object RomProfile {
         val animTypeTransitIme: Int = 0,
         /** 动画器用来选「过渡中」那一档过滤的 reason 串。 */
         val reasonMiniAnim: String = "",
-        /** `TaskExt` 上「场景」字段（冒充柔性全屏态要写它）。 */
-        val taskExtScenarioField: String = "",
-        /** `TaskExt` 上「有没有操作条」字段。 */
-        val taskExtCaptionField: String = "",
-        /** `TaskExt` 上「柔性缩放态」字段。 */
-        val taskExtZoomStateField: String = "",
     )
 
     /**
@@ -876,19 +868,15 @@ object RomProfile {
                     resizeModeField = "resizeMode",
                     flexibleAppManager = "com.oplus.flexiblewindow.FlexibleWindowManager",
                     flexibleToggleMethod = "toggleFlexibleWindow",
+                    flexibleNotifyMethod = "notifyFlexibleTaskEvent",
                     flexibleWindowService = "com.android.server.wm.FlexibleWindowManagerService",
                     flexibleControllerGetter = "getFlexibleTaskController",
-                    flexibleSwitchStateMethod = "switchState",
-                    flexibleTaskParamsMethod = "updateFlexibleTaskParams",
                     miniAnimMethod = "startFlexibleTaskToMiniAnimations",
                     springAnimMethod = "startFlexibleSpringAnimation",
                     animCallbackClass = "com.android.server.wm.floatwindow.FlexibleAnimationCallback",
                     animInfoBuilderClass = "com.android.server.wm.floatwindow.FlexibleAnimationInfo\$Builder",
                     animTypeTransitIme = 205,
                     reasonMiniAnim = "maySwitchStateToMini",
-                    taskExtScenarioField = "mScenario",
-                    taskExtCaptionField = "mHasCaption",
-                    taskExtZoomStateField = "mFlexibleZoomState",
                 ),
         )
 

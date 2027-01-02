@@ -3,7 +3,6 @@ package com.lookie.opluskey.ui.chrome
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -12,34 +11,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
+import com.lookie.opluskey.ui.RootTab
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.model.page.FAB_SCROLL_DIRECTION_THRESHOLD
 import com.lookie.opluskey.ui.model.page.PAGE_BOTTOM_PADDING
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.theme.edgeSlideIn
 import com.lookie.opluskey.ui.model.theme.edgeSlideOut
 import com.lookie.opluskey.ui.state.host.UpdateState
 import com.lookie.opluskey.ui.wire.fetchText
-import dev.chrisbanes.haze.HazeState
 import io.github.suqi8.coui.kmp.basic.FloatingActionButton
 import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 // 右下角那颗 FAB 那一族：按钮本体、页面角落定位、按滚动方向显隐。
@@ -73,12 +70,16 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 internal fun PageFabButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    visible: Boolean = true,
     containerColor: Color = COUITheme.colorScheme.primary,
     content: @Composable () -> Unit,
 ) {
     FloatingActionButton(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
+        visible = visible,
         containerColor = containerColor,
     ) { content() }
 }
@@ -115,10 +116,11 @@ private val FAB_ICON_SIZE = 28.dp
 /**
  * 页面**右下角那颗 FAB** —— 位置与显隐动画**走同一份**，各页共用。
  *
- *  · 「按键绑定」的「新增命令」：往下滚就藏、往上滚就露（[rememberFabVisibleOnScroll]）；
+ *  · 「按键绑定」的「新增命令」：往下滚就藏、往上滚就露（滚动显隐由
+ *    COUI 的 `rememberFloatingActionButtonScrollState` 判定）；
  *  · 「选择应用」的「滚到顶部」：搜索中、或已经在顶部时不出现。
  *
- *  位置（右 [PAGE_MARGIN]×2、下 [PAGE_BOTTOM_PADDING]×2）、滑动方向、时长全在这一处，
+ *  位置（右 [PAGE_MARGIN]、下 [PAGE_BOTTOM_PADDING]×2）、滑动方向、时长全在这一处，
  *  免得两条 FAB 各走各的。
  *
  *  滑动是**竖直**的：从底边**往上滑入**、**往下滑出**（`slideIn/OutVertically`）。
@@ -139,9 +141,10 @@ private val FAB_ICON_SIZE = 28.dp
 internal fun BoxScope.PageCornerFab(
     visible: Boolean,
     animate: Boolean = true,
+    bottomInset: Dp? = null,
     content: @Composable () -> Unit,
 ) {
-    PageCornerFabStack(visible = visible, animate = animate) { content() }
+    PageCornerFabStack(visible = visible, animate = animate, bottomInset = bottomInset) { content() }
 }
 
 /**
@@ -151,20 +154,27 @@ internal fun BoxScope.PageCornerFab(
  *  间距由 [FAB_STACK_GAP] 定。
  *
  *  **整摞共用一次进出场**：两颗同进同出，不会一颗先到、一颗后到。
+ *
+ *  [bottomInset] 不传时跟随 [LocalPageBottomInset]；根级一级页传稳定的底栏高度，
+ *  避免进入编辑态时页面内容底部留白切换把正在退场的 FAB 先顶一下。
  */
 @Composable
 internal fun BoxScope.PageCornerFabStack(
     visible: Boolean,
     animate: Boolean = true,
+    bottomInset: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val slidePx = with(LocalDensity.current) { (PAGE_BOTTOM_PADDING * 2).roundToPx() }
+    val resolvedBottomInset = bottomInset ?: LocalPageBottomInset.current
+    val bottom = if (resolvedBottomInset > 0.dp) resolvedBottomInset + PAGE_MARGIN else PAGE_BOTTOM_PADDING * 2
+    val slidePx = with(LocalDensity.current) { bottom.roundToPx() }
     AnimatedVisibility(
         visible = visible,
         modifier =
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = PAGE_MARGIN * 2, bottom = PAGE_BOTTOM_PADDING * 2),
+                // 右边距与 CardRow 的卡片外边距同线（PAGE_MARGIN），不再多缩一档。
+                .padding(end = PAGE_MARGIN, bottom = bottom),
         // 与底部工具栏同一份规格（见 [edgeSlideIn]）：差别只在多滑的距离
         enter = if (animate) edgeSlideIn(slidePx) else EnterTransition.None,
         exit = if (animate) edgeSlideOut(slidePx) else ExitTransition.None,
@@ -180,42 +190,6 @@ internal fun BoxScope.PageCornerFabStack(
 
 /** 摞在一起的两颗 FAB 之间的间距 —— 与 `PAGE_MARGIN` 同一档（视觉上刚好断开又不散）。 */
 private val FAB_STACK_GAP = 12.dp
-
-/**
- * 「**往下滚就藏、往上滚就露**」—— 页面右下角那颗 FAB 的显隐判据（配 [PageCornerFab]）。
- *
- *  用法：`val fabVisible = rememberFabVisibleOnScroll(scrollState)`。
- *
- *  判的是 [ScrollState.value] 的**增量符号**：`value` 变大 = 内容往上走 = 「往下滚」⇒ 藏；
- *  变小 = 「往上滚」⇒ 露。
- *
- *  注意：不能只看「有没有滚过」、也不能不设门槛：手指轻轻抖一下也会换向，FAB 就会一闪一闪。
- *  所以单次增量要超过 [FAB_SCROLL_DIRECTION_THRESHOLD] 才认作换向（同一个方向上的连续
- *  滚动只在那一下判一次，不会反复翻转）。
- *
- * @param scrollState 当前页的滚动状态 —— **传当前那一页的那一份**（三个手势页各持一份）。
- *   换页时它变了 ⇒ [visible] 跟着重置成「露」，不会把上一页藏起来的状态带过来。
- */
-@Composable
-internal fun rememberFabVisibleOnScroll(scrollState: ScrollState): Boolean {
-    val thresholdPx =
-        with(LocalDensity.current) {
-            FAB_SCROLL_DIRECTION_THRESHOLD.roundToPx()
-        }
-    var visible by remember(scrollState) { mutableStateOf(true) }
-    LaunchedEffect(scrollState, thresholdPx) {
-        var last = scrollState.value
-        snapshotFlow { scrollState.value }.collect { value ->
-            val delta = value - last
-            last = value
-            when {
-                delta > thresholdPx -> visible = false
-                delta < -thresholdPx -> visible = true
-            }
-        }
-    }
-    return visible
-}
 
 /**
  * 把页面能力收成「检查更新要的那三样」—— 见 `UpdateState.Host`。
@@ -241,15 +215,6 @@ internal fun SettingsPage.updateHost(): UpdateState.Host =
  *  注意：全部可空 / 有默认值 —— 页面在没有 hook 侧的情况下（单测、调试通道直接建页）也要能跑。
  */
 internal class PageHooks {
-    /**
-     * 首页标题的**兜底** —— 宿主 Activity 的原文，hook 侧在建页之前赋值。
-     *
-     *  页面读的是字典里 `home.title`（现在是模块自己的名字 `OPlusKey`），这一位只在字典缺那一档
-     *  （打包漏了语言档）时才轮得到。默认值给同一个品牌名、不再念 `I18n`：没有 hook 侧的场合
-     *  （单测 / 调试通道直接建页）标题也得是对的。
-     */
-    var homeTitle: String = "OPlusKey"
-
     /** 系统深浅变化回调（给 hook 重刷状态栏配色）。 */
     var onSystemThemeChanged: (() -> Unit)? = null
 
@@ -294,7 +259,7 @@ internal class PageHooks {
  * 页面「外观 + 磨砂取样」那一域的状态。
  *
  *  为什么单列一个对象：这四样以前摊在 `SettingsPage` 上，分布在六个文件里读写 ——
- *  「磨砂为什么没糊」这类问题要同时看 `pageHazeState`（谁在栈顶）与 `hazeStatesByPage`
+ *  「模糊为什么没糊」这类问题要同时看 `pageBackdrop`（谁在栈顶）与 `backdropsByPage`
  *  （每页登记了没有），摊开时这两个的**对应关系**从类定义上看不出来。收进来之后，
  *  「取样源是谁、谁登记的、降级日志报过没有」是一眼能读完的一件事。
  *
@@ -310,19 +275,19 @@ internal class PageChrome {
     var dark by mutableStateOf(false)
 
     /**
-     * **当前栈顶页**内容那一层的取样状态 —— 顶栏 / 浮层菜单 / 底部工具栏的磨砂都从它取样。
+     * **当前栈顶页**内容那一层的取样状态 —— 顶栏 / 提示条 / 根级浮窗都从它取样。
      *
      *  注意：**必须按「谁在栈顶」来选，不能按「谁最后组合」**。旧写法是
      *  `if (pageBackdrop !== backdrop) pageBackdrop = backdrop` —— 最后组合的那一页说了算；
      *  而深度 2 往返还栈时，被 cull 的首页会重新组合、时机晚于栈顶页，于是取样源被它抢走：
-     *  浮层菜单取到的是**另一页**的内容（真机：「磨砂处似乎是取样的两个 switch，但菜单底下
+     *  浮层菜单取到的是**另一页**的内容（真机：「模糊处似乎是取样的两个 switch，但菜单底下
      *  并没有 switch」）。选法见 `PageEffects` 里那个 `LaunchedEffect(navStack.lastOrNull())`。
      *
-     *  注意：取样方**不能落进它自己取样的那个 `hazeSource`** —— 落进去就是渲染节点链无限增长、
+     *  注意：取样方**不能落进它自己取样的那个 `layerBackdrop`** —— 落进去就是渲染节点链无限增长、
      *  RenderThread 递归到栈溢出（真机崩过一次）。浮层菜单画在 Scaffold 的 `COUIPopupHost` 里
      *（页面那层之外）才是安全的。
      */
-    var pageHazeState: HazeState? by mutableStateOf(null)
+    var pageBackdrop: LayerBackdrop? by mutableStateOf(null)
 
     /**
      * 每页上一次量到的**顶栏高度**（像素）—— 只是缓存，不参与组合。
@@ -333,16 +298,21 @@ internal class PageChrome {
      */
     val headerHeights = HashMap<Screen, Int>()
 
+    /** 页面级滑动动作互斥 —— 点展开行以外时收起，挂在根 Scaffold 外层。 */
+    val swipe =
+        com.lookie.opluskey.ui.kit
+            .SingleOpenSwipe<String>()
+
     /**
      * 每页各一份取样状态（键是页）—— 各页在 `DisposableEffect(s)` 里把自己那份登记进来、并在
      *  `onDispose` 摘掉（见 `PageEntry` 里 `NavDisplay` 的 entry）。页被 cull 后重建会换一份新的
      *  进来，旧的那份随 `onDispose` 出表（它的源节点已 detach）。
      */
-    val hazeStatesByPage = mutableMapOf<Screen, HazeState>()
+    val backdropsByPage = mutableMapOf<Screen, LayerBackdrop>()
 
     /**
      * 「取样层没就绪 ⇒ 这次用不透明底」那一条日志的闸 —— 建页期只报一次，免得每个消费方各刷一行。
-     * 见 [pageHazeState] 与 `PageMenuPopup` / `CommandToolbar` 里那两处判定。
+     * 见 [pageBackdrop] 与 `PageMenuPopup` 里那处判定。
      */
     var frostDegradeLogged = false
 }
@@ -363,7 +333,7 @@ internal class PageChrome {
  *  [confirmLeaveEdit] / [confirmLeavePick] / [pendingDraftLoad] 都是「要不要弹一张确认窗」，
  *  但问的是不同的事，**不能合并**：
  *   · [confirmReset] —— 重置配置（由「更多选项 → 切换配置」菜单或调试通道置位）；
- *   · [confirmResetModule] —— 重置模块（由首页 `⋮` 菜单置位，范围比上面那个大：连变量表一起清）；
+ *   · [confirmResetModule] —— 重置模块（由首页 `⋮` 菜单置位，范围比上面那个大：连命令库与界面状态一起清）；
  *   · [confirmRestart] —— 重启服务（由 `⋮` 菜单置位）；
  *   · [confirmLeaveCommands] —— 退不退页（表单改过还没保存时由 [SettingsPage.goBack] 置位）；
  *   · [confirmLeaveEdit] —— 退不退**编辑态**（「按键功能」页里由 [SettingsPage.goBack] 置位，
@@ -408,7 +378,7 @@ internal class PageOverlays {
     /**
      * 「重置模块」确认弹窗 —— 由首页 `⋮` 菜单那一项置位，窗在 `HomeHeaderMenu` 里画。
      *
-     *  与 [confirmReset] **分开**：两者作用范围不同（一个只重建当前配置，一个连变量表一起清），
+     *  与 [confirmReset] **分开**：两者作用范围不同（一个只重建当前配置，一个连命令库与界面状态一起清），
      *  文案也不同；混用一个开关会让首页那一项弹出「重置配置」的话。
      */
     var confirmResetModule by mutableStateOf(false)
@@ -426,6 +396,9 @@ internal class PageOverlays {
      * 触发点是 [SettingsPage.goBack]（草稿 `dirty` 时置位并**拦住不退**），窗由 `CommandScreen` 画。
      */
     var confirmLeaveCommands by mutableStateOf(false)
+
+    /** 等「放弃未保存内容」确认之后要切到的根页; `null` = 这次不是切 tab。 */
+    var pendingRootTab by mutableStateOf<RootTab?>(null)
 
     /**
      * 「编辑态里要退出这一页」—— 待确认。
@@ -547,37 +520,6 @@ internal class PageOverlays {
             }
             closers += closer
             onDispose { closers -= closer }
-        }
-    }
-
-    /**
-     * 开着几个「**自己接系统返回**」的浮层 —— 底部抽屉（`PageSheet`）与**全部浮层菜单**
-     * （`MenuPopup`，各页的 `⋮` 菜单 / 长按菜单 / 二级菜单都从它出）。
-     *
-     *  与 [openCount] 分开记，因为两者要的东西正相反：
-     *   · [openCount] 一非零，[wouldConsumeBack] 就判「**别**把这一退喂给页面栈」（浮层自己不接，
-     *     喂进去只会让底下的页面跟着手指滑）；
-     *   · 抽屉与菜单相反 —— 它们的内容布局里挂着库自己的 `NavigationBackHandler`，要**逐帧进度**
-     *     才动得起来，事件必须**喂进去**。所以它们额外记这一格，让 [wouldConsumeBack] 放行。
-     *
-     *  干吗不干脆不登记 [openCount]？那样「三键导航 / 实体返回」那一档会退页、且换页收浮窗
-     *  也收不到它（真机踩过：条件执行里按返回把页面退了）。两条账本来就不是一件事。
-     *
-     *  只给**菜单**登记、不给确认窗登记：确认窗是「必须给个答复」的模态窗，收它要走它自己的
-     *  按钮或点外部，不该被一次滑动手势带走（它那一档仍走 [closeTop] 的一次性收起）。
-     */
-    val backCapturing = mutableIntStateOf(0)
-
-    /**
-     * 登记一个「自己接返回」的浮层（见 [backCapturing]）。
-     *
-     * @param show 这一层此刻开着没有 —— 开着才算「这一退归它」
-     */
-    @Composable
-    fun BackCapturing(show: Boolean) {
-        DisposableEffect(show) {
-            if (show) backCapturing.intValue++
-            onDispose { if (show) backCapturing.intValue-- }
         }
     }
 }

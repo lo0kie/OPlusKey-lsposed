@@ -3,15 +3,13 @@ package com.lookie.opluskey.ui.model.target
 import android.content.Context
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.seal.Seal
 import com.lookie.opluskey.ui.model.icon.DrawnIcons
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.COOLAPK_URL
-import com.lookie.opluskey.ui.model.page.ISSUE_URL
-import com.lookie.opluskey.ui.model.page.PROFILE_URL
 import com.lookie.opluskey.ui.model.page.QQ_GROUP_URL
+import com.lookie.opluskey.ui.model.page.REPO_URL
 import com.lookie.opluskey.ui.model.page.TELEGRAM_URL
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -197,9 +195,9 @@ internal enum class DonateTarget(
     val id: String,
     val labelKey: String,
 ) {
-    QQ("qq", Strings.DONATE_QQ),
-    WECHAT("wechat", Strings.DONATE_WECHAT),
-    ALIPAY("alipay", Strings.DONATE_ALIPAY),
+    QQ("qq", "donate_qq"),
+    WECHAT("wechat", "donate_wechat"),
+    ALIPAY("alipay", "donate_alipay"),
     ;
 
     /** 菜单行首 / 收款码缺席时的兜底字形。 */
@@ -216,60 +214,34 @@ internal enum class DonateTarget(
 }
 
 /**
- * 作者的去处 —— 「作者」那一行的浮动菜单用它（**顺序即菜单行序**）。
- *
- *  与 [FeedbackTarget] / [DonateTarget] 同一套：菜单行首的字形与目标地址都写在这一处，
- *  界面只负责摆出来。
- *
- *  **两处一律可点**（与「反馈问题」三档同一条口径）：菜单里不留灰行 —— 没配就置灰，
- *  用户读到的不是「还没接上」而是「这个功能坏了」。
- *
- *  **酷安排第一**（国内用户更常用的那个），GitHub 第二 —— 别按字母序「顺手」把它调回去。
- */
-internal enum class AuthorTarget(
-    val id: String,
-    val labelKey: String,
-    val url: String,
-) {
-    COOLAPK("coolapk", Strings.AUTHOR_COOLAPK, COOLAPK_URL),
-    GITHUB("github", Strings.AUTHOR_GITHUB, PROFILE_URL),
-    ;
-
-    /** 菜单行首的字形（见各自的取值处）。 */
-    val icon: ImageVector
-        get() =
-            when (this) {
-                COOLAPK -> DrawnIcons.BrandCoolapk
-                GITHUB -> PageIcons.BrandGithub
-            }
-
-    /** 界面上的名字（字典缺项时显示 [id]，与全项目同一条兜底口径）。 */
-    val label: String get() = I18n.getOr(labelKey, id)
-}
-
-/**
- * 反馈渠道 —— 「反馈问题」那一行的浮动菜单用它（**顺序即菜单行序**）。
+ * 反馈与交流的渠道 —— 「反馈与交流」那一行的浮动菜单用它（**顺序即菜单行序**）。
  *
  *  与 [DonateTarget] 同一套：菜单行首的字形与目标地址都写在这一处，界面只负责摆出来。
  *
- *  **三档一律可点** —— 菜单里不留灰行：没配就置灰，用户读到的不是「还没接上」而是
- *  「这个功能坏了」。三档地址现在都是真的（QQ 群 / Telegram / Issue）。
+ *  **四档一律可点** —— 菜单里不留灰行：没配就置灰，用户读到的不是「还没接上」而是
+ *  「这个功能坏了」。四档地址现在都是真的（酷安 / QQ 群 / Telegram / GitHub）。
+ *
+ *  **酷安排第一**（国内用户更常用的那个）—— 别按字母序「顺手」把它调回去。
  */
 internal enum class FeedbackTarget(
     val id: String,
     val labelKey: String,
     val url: String,
 ) {
-    QQ_GROUP("qq_group", Strings.FEEDBACK_QQ_GROUP, QQ_GROUP_URL),
-    TELEGRAM("telegram", Strings.FEEDBACK_TELEGRAM, TELEGRAM_URL),
-    ISSUE("issue", Strings.FEEDBACK_ISSUE, ISSUE_URL),
+    COOLAPK("coolapk", "author_coolapk", COOLAPK_URL),
+    QQ_GROUP("qq_group", "feedback_qq_group", QQ_GROUP_URL),
+    TELEGRAM("telegram", "feedback_telegram", TELEGRAM_URL),
+    ISSUE("issue", "feedback_issue", REPO_URL),
     ;
 
     /** 菜单行首的字形。 */
     val icon: ImageVector
         get() =
             when (this) {
-                //  三档都是品牌字形：QQ 群去的就是 QQ（`brand-qq`），与「捐赠」那两支同一套
+                //  酷安用官方标志（见 `DrawnIcons.BrandCoolapk`）
+                COOLAPK -> DrawnIcons.BrandCoolapk
+
+                //  其余都是品牌字形：QQ 群去的就是 QQ（`brand-qq`），与「捐赠」那两支同一套
                 QQ_GROUP -> PageIcons.BrandQq
 
                 TELEGRAM -> PageIcons.BrandTelegram

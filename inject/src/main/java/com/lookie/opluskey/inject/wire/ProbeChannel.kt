@@ -318,6 +318,11 @@ object ProbeChannel {
 
     @Volatile
     internal var launcherReceiver: BroadcastReceiver? = null
+
+    /** 防止 LoadedApk 回调重复触发时排队多次注册。 */
+    @Volatile
+    private var installPending = false
+
     internal val handler = Handler(Looper.getMainLooper())
 
     /**
@@ -332,8 +337,14 @@ object ProbeChannel {
     ) {
         if (!DEBUG_PROBE) return
         if (loader == null) return
-        if (launcherReceiver != null) return
-        tryGetContext(loader, label, attempt = 0)
+        // `loadApp(LAUNCHER_PACKAGE)` 的回调也可能在 system_server 读取桌面包信息时触发；
+        // 这里只认本进程的真实 cmdline，绝不在系统框架进程里注册桌面接收器。
+        if (ActivityThreadCompat.currentProcessName() != label) return
+        if (launcherReceiver != null || installPending) return
+        installPending = true
+        // 不在 LoadedApk.createOrUpdateClassLoaderLocked 的调用栈里同步 registerReceiver：
+        // 外层可能正持有 AMS / WM 核心锁，Binder 重入会与 BroadcastQueue 形成 AB-BA 死锁。
+        handler.post { tryGetContext(loader, label, attempt = 0) }
     }
 
     internal fun tryGetContext(
@@ -341,12 +352,23 @@ object ProbeChannel {
         label: String,
         attempt: Int,
     ) {
+        if (launcherReceiver != null) {
+            installPending = false
+            return
+        }
+        val actualProcess = ActivityThreadCompat.currentProcessName()
+        if (actualProcess != label) {
+            installPending = false
+            XLog.w("probe：拒绝在 ${actualProcess ?: "未知"} 进程安装 $label 接收器")
+            return
+        }
         // 宿主进程加载时 Application 未必挂上（`currentApplication()` 可能是 null），
         // 所以拿不到就退后重试 —— 否则整条通道静默失效（同 host/GestureReceiver 的踩坑）。
         val ctx = ActivityThreadCompat.currentApplication(loader)
         if (ctx == null) {
             if (attempt >= CTX_RETRY) {
                 XLog.w("probe：$label 拿不到 Application Context（重试 $attempt 次），通道没装上")
+                installPending = false
                 return
             }
             handler.postDelayed({ tryGetContext(loader, label, attempt + 1) }, CTX_RETRY_MS)
@@ -366,8 +388,10 @@ object ProbeChannel {
                 }
             ctx.registerReceiver(r, android.content.IntentFilter(ACTION), Context.RECEIVER_NOT_EXPORTED)
             launcherReceiver = r
+            installPending = false
             XLog.w("probe：调试通道已装在 $label（package=${ctx.packageName}）")
         } catch (e: Throwable) {
+            installPending = false
             XLog.w("probe：$label 注册接收器失败：${e.javaClass.simpleName}: ${e.message}")
         }
     }

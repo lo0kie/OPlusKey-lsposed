@@ -10,7 +10,6 @@ import com.lookie.opluskey.command.platform.AppClonePackages
 import com.lookie.opluskey.command.platform.UserPackageLookup
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
@@ -657,15 +656,15 @@ enum class CommandFailure(
     val fallback: String,
 ) {
     /** `cmd:<名字>` 在命令库里找不到（被删了 / 改名了 / 文件被手改坏）。 */
-    NOT_FOUND(Strings.COMMAND_FAILURE_NOT_FOUND, "命令已不存在"),
+    NOT_FOUND("command_failure_not_found", "命令已不存在"),
 
     /** 命令是空的（单条没填内容，或多条一步都没有）。 */
-    EMPTY(Strings.COMMAND_FAILURE_EMPTY, "这条命令是空的，补上内容再试"),
+    EMPTY("command_failure_empty", "这条命令是空的，补上内容再试"),
 
     /**
      * **单条**命令的正文里写了 `cmd:<另一条>` —— 单条不引用任何命令（老配置 / 手改文件才会出现）。
      */
-    REF_NOT_ALLOWED(Strings.COMMAND_FAILURE_REF_NOT_ALLOWED, "单条命令的正文不能引用另一条命令"),
+    REF_NOT_ALLOWED("command_failure_ref_not_allowed", "单条命令的正文不能引用另一条命令"),
 
     /**
      * 多条命令的某一步引用了**另一条多条命令** —— 那里只能引用单条。
@@ -674,19 +673,19 @@ enum class CommandFailure(
      *  这也是这里不需要环检测的原因。正常操作在抽屉里就挑不到多条（`StepSheetFilter.singleCommandsOnly`），
      *  这一档只对手改文件与老配置生效。
      */
-    REF_ONLY_SINGLE(Strings.COMMAND_FAILURE_REF_ONLY_SINGLE, "多条命令的步骤只能引用单条命令"),
+    REF_ONLY_SINGLE("command_failure_ref_only_single", "多条命令的步骤只能引用单条命令"),
 
     /** `ProcessBuilder` 直接起不来（SELinux / 进程数上限 …）。 */
-    SHELL_REJECTED(Strings.COMMAND_FAILURE_SHELL_REJECTED, "系统不让执行这条命令"),
+    SHELL_REJECTED("command_failure_shell_rejected", "系统不让执行这条命令"),
 
     /** shell 命令超时还没结束（在这个身份下挂住了）—— 进程已被杀掉。 */
-    SHELL_TIMEOUT(Strings.COMMAND_FAILURE_SHELL_TIMEOUT, "这条命令卡住了，已经中止"),
+    SHELL_TIMEOUT("command_failure_shell_timeout", "这条命令卡住了，已经中止"),
 
     /** shell 退出码 127 —— 命令本身不存在。 */
-    SHELL_MISSING(Strings.COMMAND_FAILURE_SHELL_MISSING, "系统里找不到这条命令（检查拼写或路径）"),
+    SHELL_MISSING("command_failure_shell_missing", "系统里找不到这条命令（检查拼写或路径）"),
 
     /** shell 退出码 126 —— 找到了但没有执行权限。 */
-    SHELL_NO_PERMISSION(Strings.COMMAND_FAILURE_SHELL_NO_PERMISSION, "这条命令要更高权限：检查文件执行位，或给 [手势体感] 授权"),
+    SHELL_NO_PERMISSION("command_failure_shell_no_permission", "这条命令要更高权限：检查文件执行位，或给 [手势体感] 授权"),
 
     /**
      * 起不了**选定的**那个 shell 解释器 —— 最常见的原因是**没有 root 授权**。
@@ -697,7 +696,7 @@ enum class CommandFailure(
      *  提示里只说**宿主**「手势体感」：命令跑在宿主进程里，授权要授给那个包，不是模块自己的包
      *  （真机实测两条授权互不影响，见 `docs/runtime/key-to-gesture.md`）。
      */
-    SHELL_NO_ROOT(Strings.COMMAND_FAILURE_SHELL_NO_ROOT, "手势体感 没有 root 权限"),
+    SHELL_NO_ROOT("command_failure_shell_no_root", "手势体感 没有 root 权限"),
 
     /**
      * 命令自己**没勾**「以 root 执行」，而它要 root 才跑得起来。
@@ -706,7 +705,7 @@ enum class CommandFailure(
      *  打开就行，`root` 早就在了；那一档才是去 root 管理器给宿主授权。
      *  两者按「先看命令的开关，再看机器有没有 root」的顺序判（见 `ShellRunner.classifyFailure`）。
      */
-    SHELL_ROOT_OFF(Strings.COMMAND_FAILURE_SHELL_ROOT_OFF, "此命令需要 root 权限"),
+    SHELL_ROOT_OFF("command_failure_shell_root_off", "此命令需要 root 权限"),
 
     /**
      * 勾了「以 Shizuku 执行」，但这台机器上**没有可用的 Shizuku**（没装 / 服务没起 / 没授权）。
@@ -714,7 +713,7 @@ enum class CommandFailure(
      *  与 [SHELL_NO_ROOT] 分开：这一档该做的事是「装上 Shizuku 或在模块里重新授权」，
      *  不是去 root 管理器。判定在模块进程那一侧（`ShizukuShellService` 里 ping + 查授权）。
      */
-    SHELL_NO_SHIZUKU(Strings.COMMAND_FAILURE_SHELL_NO_SHIZUKU, "没有可用的 Shizuku（装上或重新授权后再试）"),
+    SHELL_NO_SHIZUKU("command_failure_shell_no_shizuku", "没有可用的 Shizuku（装上或重新授权后再试）"),
 
     /**
      * 宿主**连不上模块进程**（`bind` 失败）—— 与 [SHELL_NO_SHIZUKU] 分开。
@@ -727,24 +726,24 @@ enum class CommandFailure(
      *  —— 那是模块自己该做的事。
      */
     SHELL_CHANNEL_OFF(
-        Strings.COMMAND_FAILURE_SHELL_CHANNEL_OFF,
+        "command_failure_shell_channel_off",
         "Shizuku 暂时连不上，再点一次试试",
     ),
 
     /** 其它非 0 退出码 —— 命令跑起来了但自己报错。 */
-    SHELL_FAILED(Strings.COMMAND_FAILURE_SHELL_FAILED, "命令没跑成功"),
+    SHELL_FAILED("command_failure_shell_failed", "命令没跑成功"),
 
     /** `app:` 解析不到界面（包名错 / 应用已卸载）。 */
-    APP_MISSING(Strings.COMMAND_FAILURE_APP_MISSING, "找不到这个应用，可能已经卸载了"),
+    APP_MISSING("command_failure_app_missing", "找不到这个应用，可能已经卸载了"),
 
     /** `app:` 应用装着但没有可启动界面（与 [APP_MISSING] 分开，报「已卸载」会误导）。 */
-    APP_NO_ENTRY(Strings.COMMAND_FAILURE_APP_NO_ENTRY, "这个应用没有可启动的 Activity"),
+    APP_NO_ENTRY("command_failure_app_no_entry", "这个应用没有可启动的 Activity"),
 
     /** 小布快捷指令那几个 action 都没被系统接受。 */
-    SHORTCUT_FAILED(Strings.COMMAND_FAILURE_SHORTCUT_FAILED, "小布快捷指令没能触发"),
+    SHORTCUT_FAILED("command_failure_shortcut_failed", "小布快捷指令没能触发"),
 
     /** 兜底：执行时抛了异常，但说不上是哪一类。 */
-    UNKNOWN(Strings.COMMAND_FAILURE_UNKNOWN, "这次没执行成功"),
+    UNKNOWN("command_failure_unknown", "这次没执行成功"),
 
     /**
      * 这一条**指向本模块自己或系统自身**（宿主包 / 设置页进程 / 模块包 / `android`），拒绝执行 ——
@@ -752,7 +751,7 @@ enum class CommandFailure(
      *
      *  报「这次没执行成功」会把用户推去查权限与命令，而正确答案是换一个应用（多半是挑错了）。
      */
-    SELF_TARGET(Strings.COMMAND_FAILURE_SELF_TARGET, "该命令指向本模块自身，已跳过"),
+    SELF_TARGET("command_failure_self_target", "该命令指向本模块自身，已跳过"),
 
     /**
      * 「结束前台应用」按在桌面上 —— 前台那个是桌面，没有「正在用的应用」可结束。
@@ -760,7 +759,7 @@ enum class CommandFailure(
      * 与 [UNKNOWN] 分开：那一句是「这次没执行成功」，会让人以为动作坏了；这一档是**此刻没有对象**，
      * 换个应用再按就行。读不到前台应用（反射链断了）不算这一档 —— 那是「不知道」，归 [UNKNOWN]。
      */
-    NO_FOREGROUND_APP(Strings.COMMAND_FAILURE_NO_FOREGROUND_APP, "桌面上没有可结束的应用"),
+    NO_FOREGROUND_APP("command_failure_no_foreground_app", "桌面上没有可结束的应用"),
 
     /**
      * 小窗：这个应用**收不起来小窗**（服务端没受理，或收完没出窗口）。
@@ -769,14 +768,14 @@ enum class CommandFailure(
      * 那条会先回桌面再起，用户看到的是「一按侧键就回桌面重开」，比没反应更糟
      * （见 `docs/features/zoom-window/notes.md` §2.2）。
      */
-    APP_NO_MINI_WINDOW(Strings.COMMAND_FAILURE_APP_NO_MINI_WINDOW, "前台应用不支持小窗"),
+    APP_NO_MINI_WINDOW("command_failure_app_no_mini_window", "前台应用不支持小窗"),
 
     /**
      * 上一条还没结束又来一条 —— 两种来源：
      *  · `shell:` 并发超上限（`ShellRunner` 那一侧的闸）；
      *  · 命令链还在跑时又触发了一条（`CustomCommandRunner` 的「一次只跑一条」闸）。
      */
-    OVERLOADED(Strings.COMMAND_FAILURE_OVERLOADED, "上一条命令尚未执行完毕，请稍后再试"),
+    OVERLOADED("command_failure_overloaded", "上一条命令尚未执行完毕，请稍后再试"),
 
     /**
      * 免打扰（AOSP 接口那一档）：宿主没有「勿扰访问」授权。
@@ -786,7 +785,7 @@ enum class CommandFailure(
      *  没授时 `setZenMode` 抛 `SecurityException`，并进 [UNKNOWN] 只会说「这次没执行成功」，
      *  用户不知道要去哪儿开。这一档专门说清「缺的是哪一项授权」。
      */
-    DND_NOT_GRANTED(Strings.COMMAND_FAILURE_DND_NOT_GRANTED, "免打扰缺 [勿扰权限]：设置 → 通知与状态栏 → 勿扰，允许 [手势体感]"),
+    DND_NOT_GRANTED("command_failure_dnd_not_granted", "免打扰缺 [勿扰权限]：设置 → 通知与状态栏 → 勿扰，允许 [手势体感]"),
     ;
 
     open val hint: String

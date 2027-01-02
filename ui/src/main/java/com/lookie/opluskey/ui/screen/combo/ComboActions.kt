@@ -1,7 +1,6 @@
 package com.lookie.opluskey.ui.screen.combo
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
@@ -15,7 +14,6 @@ import com.lookie.opluskey.core.present.comboOrderedAgain
 import com.lookie.opluskey.core.present.comboOrderedBetween
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMBO
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.CHIP_SLOT
 import com.lookie.opluskey.ui.screen.binding.ComboModeAsk
 import com.lookie.opluskey.ui.screen.binding.ComboStarterBlocked
@@ -69,7 +67,7 @@ internal fun holdSentenceTemplate(
     val slots = List(followers.coerceAtLeast(1)) { CHIP_SLOT }.joinToString(" $separator ")
     val template =
         I18n.get(
-            if (holdThen) Strings.COMBO_MODE_HOLD_ORDERED else Strings.COMBO_MODE_HOLD,
+            if (holdThen) "combo_mode_hold_ordered" else "combo_mode_hold",
         )
     return template
         .replace("%1\$s", CHIP_SLOT)
@@ -85,7 +83,7 @@ internal fun holdSentenceTemplate(
  */
 internal fun waitSentenceTemplate(count: Int): String {
     val slots = List(count.coerceAtLeast(1)) { CHIP_SLOT }.joinToString(" $comboMemberSeparator ")
-    return I18n.get(Strings.COMBO_MODE_WAIT).replace(CHIP_SLOT, slots)
+    return I18n.get("combo_mode_wait").replace(CHIP_SLOT, slots)
 }
 
 /**
@@ -377,7 +375,7 @@ internal fun SettingsPage.addCombo(
  */
 internal fun comboMaxKeysHint(hold: Boolean): String =
     I18n.format(
-        if (hold) Strings.COMBO_MAX_KEYS_HOLD else Strings.COMBO_MAX_KEYS_WAIT,
+        if (hold) "combo_max_keys_hold" else "combo_max_keys_wait",
         ComboKey.MAX_KEYS,
     )
 
@@ -406,14 +404,12 @@ internal fun SettingsPage.writeNewCombo(
         //  这一句是给**新增入口**兜底：判定侧认得更多成员，界面这一侧仍然只造到
         //  `MAX_KEYS`（三颗）—— 别让某个新入口绕过这条线。
         XLog.w("组合键：成员 ${ids.size} 颗不在 ${ComboKey.MIN_KEYS}..${ComboKey.MAX_KEYS} 之内，不添加（${ids.joinToString("+")}）")
-        hint(comboMaxKeysHint(starter != null), slot = HINT_SLOT_COMBO)
         return null
     }
     val resolved = if (starter != null) ComboKey.MODE_HOLD else ComboKey.MODE_WAIT
     val hold = resolved != ComboKey.MODE_WAIT
     //  上限是**每一列各一个**：等待组合 9 档、按住组合 9 档（`MAX_COMBOS` 不跨类合计）
     if (cfg.combos.count { it.isHold == hold } >= MAX_COMBOS) {
-        hint(I18n.format(Strings.COMBO_LIMIT, MAX_COMBOS), slot = HINT_SLOT_COMBO)
         return null
     }
     //  同一类里这组键还排不排得下 —— 界面那边同一判据判「添加」按不动，
@@ -440,14 +436,6 @@ internal fun SettingsPage.writeNewCombo(
             waitTaken(cfg, ids)
         }
     if (duplicated) {
-        hint(
-            if (hold) {
-                I18n.get(Strings.COMBO_ALL_MODES_TAKEN)
-            } else {
-                I18n.get(Strings.COMBO_DUPLICATE)
-            },
-            slot = HINT_SLOT_COMBO,
-        )
         return null
     }
     //  序号只增不减：删掉中间一档之后再加，不会复用那个 id（复用会让「在编哪一档」指到别人身上）
@@ -483,13 +471,12 @@ internal fun SettingsPage.writeNewCombo(
         val notice =
             if (count >= comboModeTotal(ids.size)) {
                 I18n
-                    .get(Strings.COMBO_ALL_MODES_ADDED)
+                    .get("combo_all_modes_added")
                     .replace("%1\$d", count.toString())
                     .format(names.joinToString(comboMemberSeparator))
             } else {
-                I18n.get(Strings.COMBO_ADDED).format(names.joinToString(comboMemberSeparator))
+                I18n.get("combo_added").format(names.joinToString(comboMemberSeparator))
             }
-        hint(notice, slot = HINT_SLOT_COMBO)
     }
     XLog.w("组合键：加了一档 ${combo.id}=${combo.keys.joinToString("+")}（$label / mode $resolved）")
     return combo.id.takeIf { result == CommandsSave.Ok }
@@ -511,7 +498,6 @@ internal fun SettingsPage.removeCombo(id: String): Boolean {
         CommandsSave.Failed
     ) {
         val names = comboKeyNames(cfg, combo).joinToString(comboMemberSeparator)
-        hint(I18n.get(Strings.COMBO_REMOVED).format(names), slot = HINT_SLOT_COMBO)
         return true
     }
     return false
@@ -557,11 +543,10 @@ internal fun SettingsPage.setComboEnabled(
         val names = comboKeyNames(cfg, combo).joinToString(comboMemberSeparator)
         val base =
             if (on) {
-                I18n.get(Strings.COMBO_ENABLED)
+                I18n.get("combo_enabled")
             } else {
-                I18n.get(Strings.COMBO_DISABLED)
+                I18n.get("combo_disabled")
             }
-        hint(base.format(names), slot = HINT_SLOT_COMBO)
     }
 }
 
@@ -581,10 +566,6 @@ private fun SettingsPage.comboEnableAllowed(
 ): Boolean {
     if (combo.keys.any { cfg.keyIdOf(it) == null }) {
         XLog.w("组合键：${combo.id} 的成员键已不在配置里，不启用（$label）")
-        hint(
-            I18n.get(Strings.KEYS_COMBO_NEEDS_KEYS),
-            slot = HINT_SLOT_COMBO,
-        )
         return false
     }
     val dead =
@@ -599,11 +580,6 @@ private fun SettingsPage.comboEnableAllowed(
         val starter = combo.starterKey?.let(cfg::keyIdOf)
         if (starter != null && !cfg.key(starter).longFireOnRelease) {
             XLog.w("组合键：${combo.id} 的起点 ${starter.label} 没开「松手时触发」，不启用（$label）")
-            hint(
-                //  回执点名那一颗键：同一组里「谁没开」只有它说得清（见 `Strings.KEYS_COMBO_NEEDS_FIRE`）
-                I18n.format(Strings.KEYS_COMBO_NEEDS_FIRE, starter.label),
-                slot = HINT_SLOT_COMBO,
-            )
             return false
         }
         return true
@@ -624,11 +600,6 @@ internal fun SettingsPage.comboHasMissingKey(
     combo: ComboKey,
 ): Boolean = combo.keys.any { cfg.keyIdOf(it) == null }
 
-/** 写盘结果的回执位 —— 这两页一次只改一件事，共用一个位就够（见 [HINT_SLOT_COMBO]）。 */
-internal fun SettingsPage.comboWriteFailed() {
-    hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED), slot = HINT_SLOT_COMBO)
-}
-
 /** 写盘发生异常时也报一句 —— 与 `pick` 同一道兜底（点了必须有说法）。 */
 internal fun SettingsPage.comboWriteGuard(
     what: String,
@@ -636,7 +607,7 @@ internal fun SettingsPage.comboWriteGuard(
 ) = XLog.guard(
     what = "组合键：$what",
     note = "这一次没写下去",
-    onError = { comboWriteFailed() },
+    onError = {},
     block = block,
 )
 

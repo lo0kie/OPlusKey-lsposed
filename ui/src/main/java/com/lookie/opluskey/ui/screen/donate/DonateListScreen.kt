@@ -19,33 +19,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.PageScrollColumn
 import com.lookie.opluskey.ui.chrome.currentHeaderHeight
 import com.lookie.opluskey.ui.kit.SECTION_TITLE_PAD_TOP
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.CARD_CORNER
-import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.target.Donor
 import com.lookie.opluskey.ui.model.target.donors
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.style.AppDivider
 import com.lookie.opluskey.ui.style.appDividerColor
+import com.lookie.opluskey.ui.style.rowStartIcon
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.VerticalDivider
+import io.github.suqi8.coui.kmp.preference.SpannablePreference
 import io.github.suqi8.coui.kmp.squircle.squircleBorder
 import io.github.suqi8.coui.kmp.squircle.squircleSurface
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -107,32 +108,26 @@ private val TABLE_LINE = 1.dp
 private val TABLE_CELL_PADDING = 16.dp
 
 /**
- * 格子里那行字的行高对齐 —— 主题那套把多出来的行距**全压在字下面**
- *  （`Alignment.Top` + `Trim.None`，是给列表里左对齐的整行文字用的），
- *  在这里就等于把字抬到格子偏上的位置：改成平摊到上下两边，字才落在正中。
- *
- *  `Trim.None` 跟着主题：行高仍是主题那一档，行高不变，只是字在里面居中。
- */
-private val CELL_LINE_HEIGHT =
-    LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-
-/**
  * 名单为空时那一档 —— 一行只读说明。
  *
  *  **不给行尾图标**（没有可点的东西，给箭头会读成「点得进去」）。
  */
 @Composable
 private fun EmptyDonorCard() {
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = I18n.get(Strings.DONATE_LIST_EMPTY_TITLE),
-                    summary = I18n.get(Strings.DONATE_LIST_EMPTY_SUMMARY),
-                    icon = PageIcons.DonateList,
-                ),
-            ),
-    )
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                SpannablePreference(
+                    title = I18n.get("donate_list_empty_title"),
+                    summary = AnnotatedString(I18n.get("donate_list_empty_summary")),
+                    startAction = rowStartIcon(PageIcons.DonateList),
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -145,7 +140,7 @@ private fun EmptyDonorCard() {
  *
  *  **圆角与卡片行同一份**：半径取 [CARD_CORNER]、形状取库的 squircle（`squircleSurface` /
  *  `squircleBorder`，与 `Card(cornerRadius = …)` 内部那一支是同一份实现）。这一页上下都是
- *  `CardList`，表格夹在中间 —— 半径差一档、或者一个是正圆角一个是超椭圆，并排看就是
+ *  卡片（`Card` + `CardListGroup`），表格夹在中间 —— 半径差一档、或者一个是正圆角一个是超椭圆，并排看就是
  *  「这块板子不属于这一页」。
  *
  *  `squircleSurface` 自己会裁：表头那一行与横线都要铺满整块板子，不裁的话方角会顶穿圆角；
@@ -158,13 +153,13 @@ private fun DonorTable(rows: List<Donor>) {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PAGE_MARGIN)
-                .squircleSurface(color = scheme.surfaceContainer, cornerRadius = CARD_CORNER)
+                .padding(horizontal = COUILayoutGrid.CardMarginHorizontal)
+                .squircleSurface(color = scheme.cardBackground, cornerRadius = CARD_CORNER)
                 .squircleBorder(width = TABLE_LINE, color = appDividerColor(), cornerRadius = CARD_CORNER),
     ) {
         DonorRow(
-            name = I18n.get(Strings.DONATE_LIST_COL_NAME),
-            amount = I18n.get(Strings.DONATE_LIST_COL_AMOUNT),
+            name = I18n.get("donate_list_col_name"),
+            amount = I18n.get("donate_list_col_amount"),
             header = true,
         )
         rows.forEach { row ->
@@ -178,8 +173,8 @@ private fun DonorTable(rows: List<Donor>) {
 /**
  * 表格的一行：名字一格、金额一格，两格等宽。
  *
- *  **表头加深只在字上**：与数据行同一档字号，但加粗、且用主文字色（`onBackground`）——
- *  数据行是次级灰（`onBackgroundVariant`），一眼分得出哪一行是列名。
+ *  **表头加深只在字上**：与数据行同一档字号，但加粗、且用主文字色（`labelPrimary`）——
+ *  数据行是次级灰（`labelSecondary`），一眼分得出哪一行是列名。
  *  **表头不铺底色**：整张表是**一块**板子（底色一次铺满），表头那一行再压一档会把板子切成两截。
  *
  *  行高按最高的那一格算（`IntrinsicSize.Min`），竖线（`fillMaxHeight`）才撑得住整行。
@@ -192,13 +187,12 @@ private fun DonorRow(
 ) {
     val scheme = COUITheme.colorScheme
     val style =
-        COUITheme.textStyles.body2
-            .copy(lineHeightStyle = CELL_LINE_HEIGHT)
+        COUITheme.textStyles.bodyM
             .let {
                 if (header) {
-                    it.copy(fontWeight = FontWeight.Bold, color = scheme.onBackground)
+                    it.copy(fontWeight = FontWeight.Bold, color = scheme.labelPrimary)
                 } else {
-                    it.copy(color = scheme.onBackgroundVariant)
+                    it.copy(color = scheme.labelSecondary)
                 }
             }
     Row(
@@ -213,8 +207,6 @@ private fun DonorRow(
 
 /**
  * 一格：撑满自己那份宽，字居中；超长按尾省略，不换行把行撑高。
- *
- *  行高由 [CELL_LINE_HEIGHT] 摊平，字按行盒居中 —— 不再对各字体做额外的墨迹修正。
  *
  *  **按压反馈只要涟漪**：`clickable` 吃 `LocalIndication`（COUI 那一份矩形状态层），
  *  **不加任何缩放 / 下沉** —— 表格格子的行列线是连着的，缩一格会把线带歪。

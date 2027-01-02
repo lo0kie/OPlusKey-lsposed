@@ -1,31 +1,22 @@
 package com.lookie.opluskey.ui.screen.combo
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.state.ToggleableState
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.present.comboLabel
 import com.lookie.opluskey.core.present.comboOrderSummary
-import com.lookie.opluskey.core.present.comboTitleParts
 import com.lookie.opluskey.core.present.keyName
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.DisabledStateWithPick
 import com.lookie.opluskey.ui.feedback.keyStateLabel
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.MenuState
@@ -34,21 +25,25 @@ import com.lookie.opluskey.ui.kit.SectionTitle
 import com.lookie.opluskey.ui.kit.SectionTitleClick
 import com.lookie.opluskey.ui.kit.SectionTitleTrailingMore
 import com.lookie.opluskey.ui.kit.rememberMenuState
-import com.lookie.opluskey.ui.kit.rememberRowIconColor
 import com.lookie.opluskey.ui.model.icon.DrawnIcons
 import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
 import com.lookie.opluskey.ui.model.page.ComboSort
 import com.lookie.opluskey.ui.model.page.comboSortLabel
 import com.lookie.opluskey.ui.model.page.comboSortSummary
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
 import com.lookie.opluskey.ui.state.binding.ComboEditState
 import com.lookie.opluskey.ui.state.binding.KeysEditState
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.write.setComboSort
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.SelectAll
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.Checkbox
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
-import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「按键功能」页下半张卡 —— 组合按键列表、它的筛选标题与筛选菜单。
 //
@@ -71,10 +66,11 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 internal fun SettingsPage.ComboListSection(
     cfg: Config,
     writable: Boolean,
-    atLimit: Boolean,
     /** `true` = 「按住组合」那一列，`false` = 「等待组合」那一列（两列各有自己的筛选与上限）。 */
     hold: Boolean,
 ) {
+    //  这一列一行都没有：整段（小标题 + 空卡）都不画，不是只留一个空标题
+    if (cfg.combos.none { it.isHold == hold }) return
     val filterKey = if (hold) ComboEditState.holdFilter else ComboEditState.waitFilter
     //  排序跟着配置文件走（`GlobalConfig.waitComboSort` / `holdComboSort`）——
     //  换一份配置就换一套显示偏好，与配色 / 语言同一档
@@ -103,13 +99,18 @@ internal fun SettingsPage.ComboListSection(
                 )
             },
         )
-        val rows = comboRows(cfg, writable, filterKey, hold)
-        //  「添加组合按键」是这一列的**最后一行**（用户口径：与列表拼在一起，不另起卡）。
-        //  一档都没配 / 全被筛掉时这张卡就只剩它一行 —— 仍然只画**一张**卡：
-        //  `CardList` 收到空表仍会画一张零行卡片，边框与圆角还在，看着像坏了一块。
-        CardList(rows = rows + addComboRow(cfg, writable, atLimit, hold))
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+            cornerRadius = CARD_CORNER,
+        ) {
+            CardListGroup {
+                comboRows(cfg, filterKey, hold).forEach { slot ->
+                    item { comboRow(cfg, slot.combo, slot.index, writable) }
+                }
+            }
+        }
     }
-    //  行表空着就是「不显示」（与别处 `PageMenu` 的用法一致）
+    //  行表空时 `PageMenu(state)` 会自动把菜单关掉
     PageMenu(menu) {
         comboFilterEntries(cfg, filterKey, hold) { key ->
             if (hold) ComboEditState.holdFilter = key else ComboEditState.waitFilter = key
@@ -151,7 +152,7 @@ private fun SettingsPage.comboSortMenu(
     PageMenu(state) {
         listOf(
             MenuEntry.Section(
-                title = I18n.get(Strings.COMBO_SORT_TITLE),
+                title = I18n.get("combo_sort_title"),
                 rows =
                     listOf(
                         //  「不排序」= 创建顺序：副标题「按创建时间」由 `comboSortSummary` 给
@@ -164,6 +165,12 @@ private fun SettingsPage.comboSortMenu(
     }
 }
 
+/** 一档组合在列表里的位置：哪一组 + 它在排序后整列里的位次（行首「第几组」图标按位次取号）。 */
+private data class ComboRowSlot(
+    val combo: ComboKey,
+    val index: Int,
+)
+
 /**
  * 这张卡的每一行 —— 一档组合一行（**不含**「添加组合按键」，那一行由调用点接在末尾）。
  *
@@ -175,12 +182,11 @@ private fun SettingsPage.comboSortMenu(
  */
 private fun SettingsPage.comboRows(
     cfg: Config,
-    writable: Boolean,
     /** 只看含这颗键的组合（`null` = 全部）—— 行首的「第几组」仍按**排序后整列**里的位置算。 */
     filter: String?,
     /** 这一列是「按住组合」还是「等待组合」（另一类的行不画在这一列里）。 */
     hold: Boolean,
-): List<CardRow> =
+): List<ComboRowSlot> =
     buildList {
         val sort =
             ComboSort.ofCode(if (hold) cfg.global.holdComboSort else cfg.global.waitComboSort)
@@ -202,168 +208,70 @@ private fun SettingsPage.comboRows(
         column.forEachIndexed { index, combo ->
             //  序号**先取**再判筛选：这一列的编号是「它在整列里排第几」，筛掉几行不该让它重排。
             if (filter != null && filter !in combo.keys) return@forEachIndexed
-            add(comboRow(cfg, combo, index, writable))
+            add(ComboRowSlot(combo, index))
         }
     }
 
 /** 一档组合那一行 —— 点它是进编辑页（编辑态里是勾选）。 */
+@Composable
 private fun SettingsPage.comboRow(
     cfg: Config,
     combo: ComboKey,
     index: Int,
     writable: Boolean,
-): CardRow.Item {
+) {
     val editing = KeysEditState.editing
     val picked = KeysEditState.pickedCombos
     val dead = comboHasMissingKey(cfg, combo)
     //  **跑不起来**：自己关着，或成员里任一键被停用（判据在 `Config.comboOff`，按成员集合算，
     //  多按键组合同一条规则）。行尾那半句与行首那颗禁用图标都读它。
     val off = cfg.comboOff(combo)
-    return CardRow.Item(
-        title = comboLabel(cfg, combo),
-        //  标题由 [ComboTitle] 画（纯文字：`侧键 和 音量 +` / `按住 …后 …`）——
-        //  `title` 那一份仍给着，供无障碍 / 其它只取字符串的通道用。
-        titleContent = { ComboTitle(cfg, combo, writable) },
-        //  **副标题只写一个状态**（用户口径）：停用那一档写「已停用」，其余写顺序
-        //  （`comboOrderSummary`：按顺序写「先 A 后 B 再 C」，不分顺序写「不分顺序」）。
-        //  两者不拼接 —— 这一格本来就只放一句，拼起来会把标题挤掉一截；而且停用时顺序也无意义。
-        //  动作摘要仍然不写：一列下来全是小字、每行还都不一样长，扫一眼只能看见一片灰。
-        summary = keyStateLabel(enabled = !off, comboOnly = false) ?: comboOrderSummary(cfg, combo),
-        //  行首用**第几组**的数字图标（1~9，与 `MAX_COMBOS` 同一档，用户口径）：一列下来能数清现在有几组，
-        //  与首页「按键」卡那几颗自定义键同一套写法（`menuKeyNumber`）。
-        //  停用的那一档换成禁用图标（与按键列表同一颗、同一个位置）；成员被删掉的那一档
-        //  同样是禁用图标（判定那边凑不齐），数字就看不到了 —— 那一组本来就废了。
-        icon =
+    //  **副标题只写一个状态**（用户口径）：停用那一档写「已停用」，其余写顺序
+    //  （`comboOrderSummary`：按顺序写「先 A 后 B 再 C」，不分顺序写「不分顺序」）。
+    //  两者不拼接 —— 这一格本来就只放一句，拼起来会把标题挤掉一截；而且停用时顺序也无意义。
+    //  动作摘要仍然不写：一列下来全是小字、每行还都不一样长，扫一眼只能看见一片灰。
+    val summary = keyStateLabel(enabled = !off, comboOnly = false) ?: comboOrderSummary(cfg, combo)
+    //  行首用**第几组**的数字图标（1~9，与 `MAX_COMBOS` 同一档，用户口径）：一列下来能数清现在有几组，
+    //  与首页「按键」卡那几颗自定义键同一套写法（`menuKeyNumber`）。
+    //  停用的那一档换成禁用图标（与按键列表同一颗、同一个位置）；成员被删掉的那一档
+    //  同样是禁用图标（判定那边凑不齐），数字就看不到了 —— 那一组本来就废了。
+    val comboStart =
+        rowStartIcon(
             if (dead || off) {
                 PageIcons.Cancel
             } else {
                 PageIcons.menuKeyNumber(index)
             },
-        enabled = writable,
-        //  行尾**只剩编辑态的勾选框**；平时给 `null`，回到 `arrow` 那条默认路径 ——
-        //  停用那半句已经写成副标题（与按键列表同一套），不再占行尾那一格。
-        trailing =
-            when {
-                editing -> {
-                    {
-                        DisabledStateWithPick(
-                            picked = combo.id in picked,
-                            enabled = writable,
-                            //  组合没有「只参与非首键的按住组合」这一位（那一位只属于单键），
-                            //  停用那半句已经在副标题里，这一格只画勾选框。
-                            state = null,
-                        )
-                    }
-                }
-
-                else -> {
-                    null
-                }
+        ) ?: {}
+    //  行尾**只剩编辑态的勾选框**；平时回到跳转箭头 ——
+    //  停用那半句已经写成副标题（与按键列表同一套），不再占行尾那一格。
+    if (editing) {
+        BasicComponent(
+            title = comboLabel(cfg, combo),
+            summary = summary,
+            startAction = comboStart,
+            enabled = writable,
+            onClick = { KeysEditState.toggleCombo(combo.id) },
+            endActions = {
+                Checkbox(
+                    state = if (combo.id in picked) ToggleableState.On else ToggleableState.Off,
+                    onClick = null,
+                )
             },
-        arrow = !editing,
-        onClick = {
-            if (editing) {
-                KeysEditState.toggleCombo(combo.id)
-            } else {
+        )
+    } else {
+        ArrowPreference(
+            title = comboLabel(cfg, combo),
+            summary = summary,
+            startAction = comboStart,
+            enabled = writable,
+            onClick = {
                 XLog.w("组合键：进编辑 ${combo.id}")
                 ComboEditState.open(combo.id)
                 navTo(Screen.COMBO_EDIT)
-            }
-        },
-    )
-}
-
-/**
- * 组合行标题 —— **一行纯文字**：`侧键 和 音量 +` / `侧键按住后 音量 +`。
- *
- *  那句话由 [comboTitleParts] 分段给：两档都**不区分顺序**（等待档「和」、按住档「后」），
- *  按不按先后写在那一行的副标题里（`comboOrderSummary`）。**换行交给文本自己**：
- *  装不下才折行、再不行省略号。
- *
- *  ## 只有连接词小一号
- *
- *  键名按标题那一档画，`按住` / `后` / `和` 这些**不是名字的字**缩到 [COMBO_CONNECTOR_SCALE]：
- *  一列下来眼睛先扫到的是几颗键的名字，连接词退成一层薄薄的语法（用户口径）。
- *  比例**乘在标题自己的字号上**，所以适配页面的字号缩放与系统字号：写死一个 sp 值，
- *  放大字号之后连接词会显得越来越小。
- */
-@Composable
-private fun SettingsPage.ComboTitle(
-    cfg: Config,
-    combo: ComboKey,
-    writable: Boolean,
-) {
-    //  两档标题色带过渡：整页闸门一拨，这一列与同一页其它行一起变灰 / 恢复，别只有这里硬切。
-    //  取色走全项目那一份（`rememberRowIconColor`：启用色 / 禁用色两档 + 统一过渡），
-    //  不在这一页再抄一遍两色。
-    val color by rememberRowIconColor(enabled = writable, label = "ComboTitle")
-    val style = COUITheme.textStyles.headline1
-    val connectorSize =
-        style.fontSize
-            .takeIf { it.isSp }
-            ?.let { it * COMBO_CONNECTOR_SCALE }
-            ?: TextUnit.Unspecified
-    //  分段拼：键名照原样，连接词套一段小字号。**不给段之间留空** —— 空格已经写在连接词那一段里，
-    //  再插一次会让「侧键按住后 …」里每处都多一个空格。
-    val text =
-        buildAnnotatedString {
-            comboTitleParts(cfg, combo).forEach { part ->
-                if (part.isKeyName) {
-                    append(part.text)
-                } else {
-                    withStyle(SpanStyle(fontSize = connectorSize)) { append(part.text) }
-                }
-            }
-        }
-    BasicText(
-        text = text,
-        style = style.copy(color = color, fontWeight = FontWeight.Medium),
-        //  标题不限行数：成员多、键名长（自定义键是自己起的字面量）时也要整句念得完；
-        //  省略号只在父级把高度限住时才用得上。
-        overflow = TextOverflow.Ellipsis,
-    )
-}
-
-/** 连接词相对标题字号的缩放 —— 只退一小档：再往下（0.85 及以下）真机上读着偏碎，与名字脱成两层。 */
-private const val COMBO_CONNECTOR_SCALE = 0.95f
-
-/** 「添加组合按键」—— 清单的**最后一行**（与清单同卡）；编辑态里**禁用**而不是退场（与「添加按键」同一口径）。 */
-private fun SettingsPage.addComboRow(
-    cfg: Config,
-    writable: Boolean,
-    atLimit: Boolean,
-    hold: Boolean,
-): CardRow.Item {
-    val editing = KeysEditState.editing
-    //  组合要**两颗键**：只有内置侧键、又一组都没配过时这一行按不动 —— 选键弹窗里只有一行，
-    //  根本配不出来（与首页「按键操作」卡那一行同一条判据）。
-    //  **已经配过的那几组要放行**：收着的自定义键删光之后它们成了废配置，删除入口在列表里，
-    //  这里也禁掉的话用户就再也删不掉了。
-    val canCombo = cfg.customKeys.isNotEmpty() || cfg.combos.isNotEmpty()
-    val needKey = I18n.get(Strings.COMBO_NEED_KEY)
-    return CardRow.Item(
-        //  两列各一颗：这一行加出来的那一档，类别在点下去那一刻就定了（见 `ComboEditState.pendingKind`）
-        title =
-            if (hold) {
-                I18n.get(Strings.COMBO_ADD_HOLD)
-            } else {
-                I18n.get(Strings.COMBO_ADD_WAIT)
             },
-        icon = PageIcons.MenuKeyAdd,
-        enabled = writable && !atLimit && canCombo && !editing,
-        //  这一行自己的原因：「只有一颗键」>「满员」>「编辑态」（编辑态在删、不在加，
-        //  但行要一直在，用户才知道这一列还能再添）
-        disabledHint =
-            when {
-                !canCombo -> needKey
-                atLimit -> I18n.format(Strings.COMBO_LIMIT, MAX_COMBOS)
-                editing -> I18n.get(Strings.KEYS_EDIT_NO_ADD)
-                else -> null
-            },
-        onClick = {
-            ComboEditState.pendingKind = if (hold) ComboKey.MODE_HOLD else ComboKey.MODE_WAIT
-        },
-    )
+        )
+    }
 }
 
 // 「组合按键列表」那块小标题与它的筛选菜单。
@@ -388,9 +296,9 @@ internal fun SettingsPage.comboListTitle(
 ): String {
     val base =
         if (hold) {
-            I18n.get(Strings.COMBO_SECTION_HOLD)
+            I18n.get("combo_section_hold")
         } else {
-            I18n.get(Strings.COMBO_SECTION_WAIT)
+            I18n.get("combo_section_wait")
         }
     val key = filter?.let { cfg.keyIdOf(it) } ?: return base
     return "$base - ${keyName(key)}"
@@ -420,14 +328,14 @@ internal fun SettingsPage.comboFilterEntries(
         //  真机上就成了「侧键 / 1 / 3 / 2」这种看不懂的序 —— 那不是任何一处列表的顺序。
         add(
             MenuEntry.Section(
-                title = I18n.get(Strings.COMBO_FILTER_SECTION),
+                title = I18n.get("combo_filter_section"),
                 rows =
                     buildList {
                         //  「不筛」那一行也在这一组里（它同样是「按按键筛」的一个档位）；
-                        //  与下面真正的键之间用一条**加深带**断开 —— 见下一行那个 `dividerBefore`。
+                        //  与下面真正的键之间用一条分隔线断开 —— 见下一行那个 `dividerBefore`。
                         add(
                             MenuEntry.Row(
-                                title = I18n.get(Strings.COMBO_FILTER_ALL),
+                                title = I18n.get("combo_filter_all"),
                                 //  这一行的意思是「不筛」（与「已保存的命令」那张菜单同一颗 `select-all`）
                                 icon = TablerIcons.Outline.SelectAll,
                                 selected = filter == null,
@@ -446,7 +354,7 @@ internal fun SettingsPage.comboFilterEntries(
                                         title = keyName(key),
                                         icon = keyFilterIcon(cfg, key),
                                         selected = filter == key.id,
-                                        //  第一颗键与上面那行「全部」之间来一条加深带
+                                        //  第一颗键与上面那行「全部」之间来一条分隔线
                                         dividerBefore = index == 0,
                                     ) { onPick(key.id) },
                                 )

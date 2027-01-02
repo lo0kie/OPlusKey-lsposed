@@ -101,7 +101,7 @@ internal fun markdownToAnnotated(
         MdStyle(
             text = style,
             accent = accent,
-            //  底色要**比弹窗底深一档**：原先给的是 `surfaceContainer`，而浅色主题里它就是纯白，
+            //  底色要**比弹窗底深一档**：原先取的容器色在浅色主题里就是纯白，
             //  与弹窗底同色 ⇒ 行内代码只剩下一副等宽字形，看起来像「字体坏了」而不是「这是代码」。
             code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground),
         )

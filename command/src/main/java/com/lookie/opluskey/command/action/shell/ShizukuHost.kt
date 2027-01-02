@@ -74,26 +74,6 @@ object ShizukuHost {
     private var serverLogged = false
 
     /**
-     * **现在有没有授权**（不发弹窗）。别在主线程调。
-     *
-     *  消费方只有一个：[requestGrant] 开头那次预检 —— 已经有授权就别再弹一次框。**界面不拿它
-     *  当勾的显示判据**（见 `ExecSwitchCard` 的函数头）：读一次要跨进程问模块进程，而它回
-     *  「没有」的几种情形（没装 / 那一下没连上 / 授权被撤）在界面上会长成同一副样子 ——
-     *  「用户存着开，编辑时却变成关」。
-     *
-     * ## 必须问**将来执行的那个进程**
-     *
-     *  授权按 uid 记，宿主（`com.oplus.gesture`）与模块（本应用）是两个 uid。真 Shizuku 那一路
-     *  binder 只推到模块进程，宿主这边 `checkSelfPermission` 永远返回拒绝 —— 只看本进程就会把
-     * 「模块已授权」误判成「没授权」，而执行时走的正是模块那一侧。
-     *
-     *  所以分岔与 [exec] 严格同一条：本进程拿得到 binder → 判据就是本进程这一份（那是将来执行
-     *  的进程）；拿不到 binder → 问模块进程那一侧（[ShizukuShellClient.readGranted]，跨进程
-     *  bind，几百毫秒）。
-     */
-    fun readGranted(ctx: Context): Boolean = probe(ctx) == ShizukuShellClient.GrantState.GRANTED
-
-    /**
      * 这一轮授权会不会把**本进程**重启掉 —— 后端是 Sui 时为真。
      *
      *  Sui 在权限状态一变就 force-stop 请求方，作用是截断旧的 binder 句柄、让应用下次启动拿到
@@ -109,7 +89,7 @@ object ShizukuHost {
     fun grantRestartsProcess(): Boolean = runCatching { Sui.isSui() }.getOrDefault(false)
 
     /**
-     * 与 [readGranted] 同一件事，但**不把结论压成一个布尔** —— 申请授权那一侧要分档（见
+     * 把授权状态分档返回 —— 申请授权那一侧要分档（见
      * [requestGrant]）：「有 Shizuku、只是没授权」才该去弹框；「这台机器上没有可用 Shizuku」
      * 去了也弹不出来，那一轮就是白等。
      */
@@ -228,7 +208,7 @@ object ShizukuHost {
      *
      *  有 binder 但没授权时**当场就报**（[ShizukuShellClient.NO_SHIZUKU]），不回落模块进程：
      *  那一侧在同一个 uid 上授权也是同一台机器的事，回落只会让一次注定失败的执行多等 40 秒
-     *  （`ShizukuShellClient.exec` 的上限）。分岔与 [readGranted] 严格同一条。
+     *  （`ShizukuShellClient.exec` 的上限）。分岔与 [probe] 严格同一条。
      */
     fun exec(
         ctx: Context?,
@@ -252,7 +232,7 @@ object ShizukuHost {
      * ## 先问一句「是不是已经有了」
      *
      *  整段跑在 [worker] 那条后台线程上（拿 binder、bind 模块进程都是 IPC，主线程不能被它卡住）。
-     *  已经有授权的（判据同 [readGranted]，问的是**将来执行的那个进程**）直接回
+     *  已经有授权的（判据同 [probe]，问的是**将来执行的那个进程**）直接回
      *  [GrantOutcome.GRANTED]、不弹框 —— 用户可能只是把开关关掉又打开；问错了 uid 则会白弹一次框。
      *
      * ## 问到「没有」先换进程，别把活推给用户

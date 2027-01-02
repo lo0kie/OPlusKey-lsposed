@@ -1,5 +1,7 @@
 package com.lookie.opluskey.ui.screen.command
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lookie.opluskey.command.action.condition.ConditionProbe
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.BranchCondition
 import com.lookie.opluskey.core.model.ConditionKind
@@ -19,25 +20,28 @@ import com.lookie.opluskey.core.model.systemVarName
 import com.lookie.opluskey.core.model.systemVarRef
 import com.lookie.opluskey.core.model.systemVarTextRef
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.dialog.PickerActionDialog
-import com.lookie.opluskey.ui.kit.MenuEntry
-import com.lookie.opluskey.ui.kit.PageMenu
+import com.lookie.opluskey.ui.dialog.SinglePickerDialog
 import com.lookie.opluskey.ui.kit.SectionTitle
-import com.lookie.opluskey.ui.kit.rememberMenuState
 import com.lookie.opluskey.ui.kit.titleWithCount
-import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.icon.conditionIcon
+import com.lookie.opluskey.ui.model.page.CARD_CORNER
+import com.lookie.opluskey.ui.model.page.STEP_PICKER_MAX_HEIGHT
 import com.lookie.opluskey.ui.model.text.conditionKindLabel
 import com.lookie.opluskey.ui.model.text.conditionValueText
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
-import com.lookie.opluskey.ui.row.RowEndIcon
+import com.lookie.opluskey.ui.row.PageDropdownRow
 import com.lookie.opluskey.ui.state.command.CommandUiState
 import com.lookie.opluskey.ui.state.page.CommandForm
+import com.lookie.opluskey.ui.style.dropdownRowIcon
+import com.lookie.opluskey.ui.style.rowStartIcon
 import com.lookie.opluskey.ui.wire.appNameOf
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.outline.Variable
-import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 
 // 「命令详情」下面那一档**系统状态变量** —— 把系统场景那几档判定当成只读变量写进命令。
 //
@@ -67,72 +71,64 @@ internal fun SettingsPage.CommandVarsCard(
     enabled: Boolean,
 ) {
     val context = LocalContext.current
-    val menu = rememberMenuState()
     //  哪一行开着选择窗 —— 与条件菜单同一套「记住最后那一档」：窗在退场时 `picking` 已经是 null，
     //  标题与两行选项还要按它画完那一截，否则弹窗先变成空窗再消失。
     var picking by remember { mutableStateOf<ConditionKind?>(null) }
     var lastKind by remember { mutableStateOf<ConditionKind?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+    val anchor = rememberPreciseClickState()
     picking?.let { lastKind = it }
     //  小标题说的是这一档的名字，行里只留这一档的名字（进去能挑什么，点开就看见了）。
     //
     //  条数拼进小标题（`可用变量 (8)`）：行里只有一行「可用变量」，数的是点进去之后能挑几档 ——
     //  **与浮层菜单里那一段的小标题同一个数**（下面 `titleWithCount` 那一处），两处说法一致。
     SectionTitle(
-        text = titleWithCount(I18n.get(Strings.COMMAND_VARS_TITLE), SYSTEM_VAR_KINDS.size),
+        text = titleWithCount(I18n.get("command_vars_title"), SYSTEM_VAR_KINDS.size),
     )
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    title = I18n.get(Strings.COMMAND_VARS_ENTRY_TITLE),
-                    //  与变量页那一列同一颗（`variable`）—— 这一档进去挑的就是「某个量此刻是什么」
-                    icon = TablerIcons.Outline.Variable,
-                    //  行尾是 **selector**（「点了要选点什么」）而不是箭头：这一行不进下一层，
-                    //  弹的是一层菜单 + 一层选择窗（字形怎么选见 `RowEndIcon` 的说明）
-                    trailing = {
-                        //  **不自己判灰**：禁用时这颗由 `CardRow` 那一层压暗（`LocalRowEnabled`）——
-                        //  原先这里按 `enabled` 选了两档色，等于把「行能不能点」在行里又算了一遍。
-                        RowEndIcon(PageIcons.Selector)
-                    },
+    Card(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+        cornerRadius = CARD_CORNER,
+    ) {
+        CardListGroup {
+            item {
+                PageDropdownRow(
+                    entries =
+                        listOf(
+                            DropdownEntry(
+                                items =
+                                    SYSTEM_VAR_KINDS.map { kind ->
+                                        DropdownItem(
+                                            text = conditionKindLabel(kind),
+                                            //  每行行首按「哪一种状态」取字形（与场景条件菜单同一份）
+                                            icon = dropdownRowIcon(conditionIcon(kind)), //  副标题是「此刻是什么」，前面点明「当前：」—— 这一列说的都是**现值**，
+                                            //  不点出来会被读成「这个变量能取到哪些值」。
+                                            summary =
+                                                I18n.format(
+                                                    "command_vars_current",
+                                                    stateText(kind, ConditionProbe.current(kind, context), ::appNameOf),
+                                                ),
+                                            onClick = { picking = kind },
+                                        )
+                                    },
+                            ),
+                        ),
+                    title = I18n.get("command_vars_entry_title"),
+                    value = "",
+                    //  `variable` —— 这一档进去挑的就是「某个量此刻是什么」
+                    startAction = rowStartIcon(TablerIcons.Outline.Variable),
+                    preciseClickState = anchor,
+                    expanded = expanded,
+                    onExpandedChange = { expanded = it },
                     enabled = enabled,
-                    //  浮层按按下的位置弹：锚点必须挂在这一行上（行内自己那颗图标够不着）
-                    modifier = Modifier.preciseClickAnchor(menu.anchor),
-                    onClick = { menu.show() },
-                ),
-            ),
-    )
-    //  行表只在**开着时**求值（见 `PageMenu(state)`）—— 于是每打开一次都重读一遍状态，
-    //  不需要另给一颗刷新键，也就不会留下一份「进页那一刻」的旧值。
-    PageMenu(state = menu) {
-        listOf(
-            MenuEntry.Section(
-                //  条数拼进小标题（`可用变量 (8)`）—— 与浮层菜单别处同一写法
-                //  （`PopupSectionTitle` / `titleWithCount`），数的是这一层菜单实际列出几行。
-                title =
-                    titleWithCount(
-                        I18n.get(Strings.COMMAND_VARS_TITLE),
-                        SYSTEM_VAR_KINDS.size,
-                    ),
-                rows =
-                    SYSTEM_VAR_KINDS.map { kind ->
-                        MenuEntry.Row(
-                            title = conditionKindLabel(kind),
-                            //  副标题是「此刻是什么」，前面点明「当前：」—— 这一列说的都是**现值**，
-                            //  不点出来会被读成「这个变量能取到哪些值」。
-                            summary =
-                                I18n.format(
-                                    Strings.COMMAND_VARS_CURRENT,
-                                    stateText(kind, ConditionProbe.current(kind, context), ::appNameOf),
-                                ),
-                            icon = conditionIcon(kind),
-                            onPick = {
-                                menu.dismiss()
-                                picking = kind
-                            },
-                        )
-                    },
-            ),
-        )
+                    showValue = false,
+                    //  长菜单一律封顶（与浮层菜单同一档），超出部分由下拉列表自己滚
+                    maxHeight = STEP_PICKER_MAX_HEIGHT,
+                )
+            }
+        }
     }
     (picking ?: lastKind)?.let { kind ->
         VarPicker(
@@ -157,8 +153,8 @@ internal fun SettingsPage.CommandVarsCard(
  *  （[ConditionProbe.varValue]）—— 于是「时间那一档的输出值是时间戳、文案值是 `14:30`」
  *  这种分叉只有一处，界面上照抄它的结果即可（在这儿另写一遍的话，两行会显示成同一个值）。
  *
- *  形态用 [PickerActionDialog] 那一份（与「变量操作」页同一套）：这一窗问的是「给我哪一种写法」，
- *  不是「当前选的是哪一个」，所以不打勾、也没有当前项 —— 点一行就办、办完就收。
+ *  形态用 [SinglePickerDialog] 那一份（与条件取值、系统开关同一套选择器）：这一窗问的是
+ *  「给我哪一种写法」，不预选（`-1`）、点一行就办、办完就收。
  *
  * @param show `false` = 正在退场（内容照旧画完）
  * @param onPick `true` = 要文案值（`${sys.x.text}`），`false` = 要输出值（`${sys.x}`）
@@ -175,8 +171,8 @@ private fun SettingsPage.VarPicker(
     val name = kind.systemVarName.orEmpty()
     val output = remember(kind) { ConditionProbe.varValue(name, context) }
     val label = remember(kind) { ConditionProbe.varValue(name + SYSTEM_VAR_TEXT_SUFFIX, context) }
-    val missing = I18n.get(Strings.COMMAND_VARS_UNKNOWN)
-    PickerActionDialog(
+    val missing = I18n.get("command_vars_unknown")
+    SinglePickerDialog(
         show = show,
         //  标题是**这一档状态本身**（「屏幕状态」「系统时间」），不是要插进去的那串
         //  `${sys.wifi}`：用户点的是「哪一个状态」，写法在下面两行里挑，标题说变量只会让人
@@ -184,9 +180,10 @@ private fun SettingsPage.VarPicker(
         title = conditionKindLabel(kind),
         labels =
             listOf(
-                I18n.format(Strings.COMMAND_VARS_PICK_TEXT, label ?: missing),
-                I18n.format(Strings.COMMAND_VARS_PICK_RAW, output ?: missing),
+                I18n.format("command_vars_pick_text", label ?: missing),
+                I18n.format("command_vars_pick_raw", output ?: missing),
             ),
+        selectedIndex = -1,
         onDismiss = onDismiss,
         //  顺序是「文案值在上、输出值在下」（用户口径：两者换个位置）：第 0 行要文案值、第 1 行要输出值。
         onPick = { index -> onPick(index == 0) },
@@ -211,7 +208,7 @@ private fun stateText(
     appName: (String) -> String,
 ): String =
     if (value.isNullOrBlank()) {
-        I18n.get(Strings.COMMAND_VARS_UNKNOWN)
+        I18n.get("command_vars_unknown")
     } else {
         conditionValueText(kind, BranchCondition.of(kind, value), appName)
     }

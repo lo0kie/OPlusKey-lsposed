@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
@@ -33,6 +32,7 @@ import com.lookie.opluskey.ui.model.text.isTypingCommandPrefix
 import com.lookie.opluskey.ui.model.text.serialSummarySteps
 import com.lookie.opluskey.ui.model.text.stepIcon
 import com.lookie.opluskey.ui.state.command.CommandUiState
+import com.lookie.opluskey.ui.state.page.CommandForm
 import com.lookie.opluskey.ui.wire.appNameOf
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
@@ -50,7 +50,7 @@ private val DETAIL_HEAD_GAP = 10.dp
 /** 执行身份与「以 toast 提示」两行之间 —— 取 [DETAIL_HEAD_GAP] 的一半：这两行是同一组属性。 */
 private val DETAIL_META_GAP = 5.dp
 
-/** 多条命令里，步骤行行首那枚图标的边长 —— 跟 `body2` 的字配（卡上那份摘要用 14dp 是跟着 `footnote1`）。 */
+/** 多条命令里，步骤行行首那枚图标的边长 —— 跟 `bodyM` 的字配（卡上那份摘要用 14dp 是跟着 `bodyS`）。 */
 private val DETAIL_STEP_ICON = 18.dp
 
 /**
@@ -127,8 +127,8 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
         if (identity != null) {
             Text(
                 text = identity,
-                style = COUITheme.textStyles.body2,
-                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                style = COUITheme.textStyles.bodyM,
+                color = COUITheme.colorScheme.labelSecondaryVariant,
             )
             //  下面紧跟着提示类型那一行时两行贴紧一档（同一组属性）；否则与正文留正常那一档。
             Spacer(Modifier.height(if (hasOutput) DETAIL_META_GAP else DETAIL_HEAD_GAP))
@@ -137,9 +137,9 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
         //  它说的同样是「这条命令跑起来是什么样」，而不是正文的一部分。关着不占一行。
         if (hasOutput) {
             Text(
-                text = I18n.get(Strings.COMMAND_OUTPUT_TITLE),
-                style = COUITheme.textStyles.body2,
-                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                text = I18n.get("command_output_title"),
+                style = COUITheme.textStyles.bodyM,
+                color = COUITheme.colorScheme.labelSecondaryVariant,
             )
             Spacer(Modifier.height(DETAIL_HEAD_GAP))
         }
@@ -147,8 +147,8 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
             CommandKind.SINGLE -> {
                 Text(
                     text = cmd.single,
-                    style = COUITheme.textStyles.body2,
-                    color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                    style = COUITheme.textStyles.bodyM,
+                    color = COUITheme.colorScheme.labelSecondaryVariant,
                 )
             }
 
@@ -156,11 +156,11 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
                 val meta =
                     when {
                         cmd.parallel -> {
-                            I18n.get(Strings.COMMAND_PARALLEL_TITLE)
+                            I18n.get("command_parallel_title")
                         }
 
                         cmd.stepDelayMs > 0 -> {
-                            I18n.format(Strings.COMMAND_DELAY_PREFIX, durationText(cmd.stepDelayMs))
+                            I18n.format("command_delay_prefix", durationText(cmd.stepDelayMs))
                         }
 
                         else -> {
@@ -171,8 +171,8 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
                     Text(
                         //  并行命令不读间隔，摘要改说「并行执行」；顺序命令仍带前缀。
                         text = meta,
-                        style = COUITheme.textStyles.body2,
-                        color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                        style = COUITheme.textStyles.bodyM,
+                        color = COUITheme.colorScheme.labelSecondaryVariant,
                     )
                     Spacer(Modifier.height(DETAIL_STEP_GAP))
                 }
@@ -180,21 +180,21 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
                 //  「步骤列表的行高增加」）。间距给在**行与行之间**，最后一行下面不留 —— 窗底那截
                 //  白由面板自己的内边距给，两处都留会多出一档。
                 Column(verticalArrangement = Arrangement.spacedBy(DETAIL_STEP_GAP)) {
-                    //  步骤行与正文同一档字号（`body2`）：这一窗就是「看全文」的地方，卡上那份摘要
-                    //  用 `footnote1` 是格子挤，这里不必跟着挤（真机口径「多条命令步骤太小了」）。
+                    //  步骤行与正文同一档字号（`bodyM`）：这一窗就是「看全文」的地方，卡上那份摘要
+                    //  用 `bodyS` 是格子挤，这里不必跟着挤（真机口径「多条命令步骤太小了」）。
                     serialSummarySteps(cmd.steps, ::appNameOf).forEach { line ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 stepIcon(line.token, configState.commands.value),
                                 contentDescription = null,
                                 modifier = Modifier.size(DETAIL_STEP_ICON),
-                                tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+                                tint = COUITheme.colorScheme.labelSecondaryVariant,
                             )
                             Spacer(Modifier.width(SUMMARY_REF_GAP))
                             Text(
                                 text = line.title,
-                                style = COUITheme.textStyles.body2,
-                                color = COUITheme.colorScheme.onSurfaceVariantSummary,
+                                style = COUITheme.textStyles.bodyM,
+                                color = COUITheme.colorScheme.labelSecondaryVariant,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -220,30 +220,30 @@ private fun SettingsPage.CommandDetailBody(cmd: Command) {
 private fun SettingsPage.payloadBlockedReason(): String? =
     when (commandDraft.draft.kind) {
         CommandKind.SINGLE -> {
-            singlePayloadBlockedReason()
+            singlePayloadBlockedReason(commandDraft.draft.form)
         }
 
         CommandKind.SERIAL -> {
-            if (commandDraft.draft.steps.size < Command.MIN_STEPS) I18n.get(Strings.COMMAND_NEED_TWO_STEPS) else null
+            if (commandDraft.draft.steps.size < Command.MIN_STEPS) I18n.get("command_need_two_steps") else null
         }
     }
 
 /** 单条那一档的载荷判据（[payloadBlockedReason] 的一半，判据仍只有那一处）。 */
-private fun SettingsPage.singlePayloadBlockedReason(): String? {
-    val raw = commandDraft.draft.single
-    if (raw.isBlank()) return I18n.get(Strings.COMMAND_CMD_HINT)
+private fun SettingsPage.singlePayloadBlockedReason(form: CommandForm = commandDraft.draft.form): String? {
+    val raw = form.single
+    if (raw.isBlank()) return I18n.get("command_cmd_hint")
     //  **只打了个前缀**（`keyevent:`）不算「格式不支持」：那是还没写完，说「必须以支持的格式开头」
     //  等于自相矛盾 —— 它明明就是从支持的前缀开头的。判据与输入框底下那条红字共用一处
     //  （`isTypingCommandPrefix`），否则一处不报了、点保存又被同一句拦住。
     if (!Action.hasSupportedFormat(raw) && !isTypingCommandPrefix(raw)) {
-        return I18n.get(Strings.COMMAND_FORMAT_REQUIRED)
+        return I18n.get("command_format_required")
     }
     // 写法合法之后，再看这段字**解析出来到底做不做事**：`shell:` / `cmd:` 这种只有前缀的
     //  （[Action.isBarePrefix]），以及 `keyevent:` 空正文 / 认不出的键码 / `none`（解析成
     //  [Action.None]）——存下去都是一条注定什么都不做的命令。
     val action = Action.parse(raw)
     return if (action.isBarePrefix || !action.isBound) {
-        I18n.get(Strings.COMMAND_PAYLOAD_INCOMPLETE)
+        I18n.get("command_payload_incomplete")
     } else {
         // 这里**必须**能返回 `null`：它是「能不能存」的唯一判据，一直非空就等于保存按钮永远灰着。
         null
@@ -257,7 +257,7 @@ private fun SettingsPage.singlePayloadBlockedReason(): String? {
  */
 internal fun SettingsPage.commandNameProblem(): String? =
     if (commandNameDuplicated(commandDraft.draft.name, commandDraft.draft.editingName)) {
-        I18n.get(Strings.COMMAND_NAME_DUPLICATE)
+        I18n.get("command_name_duplicate")
     } else {
         null
     }
@@ -265,11 +265,11 @@ internal fun SettingsPage.commandNameProblem(): String? =
 /**
  * 「保存」此刻**为什么**点不动（`null` = 能点）—— 保存按钮的 `enabled` 就是「它是不是 `null`」。
  *
- *  灰着被点一下时说的也是这一句（见 [ToolbarButtons] 那层 `DisabledHint`）：兜底的
- *  「这一项现在不可用」对「写了 `shell:`、正文还空着」的人等于什么都没说。
+ *  它同时是保存按钮置灰时的原因说明：兜底的「这一项现在不可用」对「写了 `shell:`、
+ *  正文还空着」的人等于什么都没说。
  */
 internal fun SettingsPage.saveBlockedReason(): String? {
-    if (commandDraft.draft.name.isBlank()) return I18n.get(Strings.COMMAND_NAME_HINT)
+    if (commandDraft.draft.name.isBlank()) return I18n.get("command_name_hint")
     payloadBlockedReason()?.let { return it }
     return commandNameProblem()
 }
@@ -296,26 +296,16 @@ internal fun SettingsPage.shellSaveNeedsConfirm(): Boolean {
 }
 
 /**
- * 「重置」这一下做的事 —— 顶栏那颗「重置 / 取消」调它。
+ * 某一份表单现在有没有值得保存的内容 —— 与「当前停在哪一页」无关，只看传进来的那一份。
  *
- *  **只清当前这一页那份表单**：两页各自独立（见 `CommandForm`），在「单条」页点重置不该把
- *  「多条」页写了一半的步骤一起清掉 —— 那时候另一页的内容根本不在屏幕上。
- *
- *  清的是 [CommandDraft.form]，步骤行不会「瞬时消失」—— `steps` 一变，
- *  `StepRowDisplay.sync` 把对不上的行标成退场，各自 shrink 完才摘除（见那个类的注释）。
- *
- *  不要再引入「先置挂起标记、等退场播完再由页面级协程收尾」那一套：那套的收尾协程一旦没接上
- *  （或那段时间里用户又敲了字），`reset()` 就永远不执行 —— 表现正是「点了重置、表单还在」。
+ *  页内 FAB 的显隐要用它：单条页的 FAB 读 `singleForm`、多条页读 `serialForm`，
+ *  切 tab 时两份表单都没变 ⇒ 各自 FAB 的显隐也不变，不会因为 `draft.kind` 跟着换页而
+ *  播一遍收起动画。
  */
-internal fun SettingsPage.resetCommandDraft() {
-    commandDraft.draft.form.reset()
+internal fun SettingsPage.commandFormHasContent(form: CommandForm): Boolean {
+    if (form.editingName != null || form.name.isNotBlank()) return true
+    return when (form.kind) {
+        CommandKind.SINGLE -> singlePayloadBlockedReason(form) == null
+        CommandKind.SERIAL -> form.steps.size >= Command.MIN_STEPS
+    }
 }
-
-/**
- * 「这一页现在有没有值得保存的东西」—— 单条页那颗 FAB 与顶栏那颗「重置」共用。
- * 多条页的 FAB **不走这里**：它按「步数 / 是否在改一条已存的」判（见 `CommandFloatingButton`，
- * 新写一条只有一步时干脆不画），「重置」仍按本判据。
- *
- */
-internal fun SettingsPage.commandDraftHasContent(): Boolean =
-    commandDraft.draft.editingName != null || commandDraft.draft.name.isNotBlank() || payloadBlockedReason() == null

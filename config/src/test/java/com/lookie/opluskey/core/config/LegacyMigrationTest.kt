@@ -3,9 +3,9 @@ package com.lookie.opluskey.core.config
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
+import com.lookie.opluskey.core.model.GlobalConfig
 import com.lookie.opluskey.core.model.KeyConfig
 import com.lookie.opluskey.core.model.KeyId
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -17,16 +17,10 @@ import org.junit.Test
  *  [LegacyConfigDto] 那一份冻结副本还原。它一坏，用户机器上所有存量配置当场变默认
  *  （页面还照常打开、不报错），比任何别的回归都难查。
  *
- *  做法：用旧类型**写出一份 v98 文本**，再走正式的 `parseOrNull` 读回来，两个 `Config` 逐字段比。
+ *  做法：拿一份冻结的 v98 JSON 文本，走正式的 `parseOrNull` 读回来，与等价领域模型逐字段比。
+ *  夹具独立于 `LegacyConfigDto` 的代码，避免测试跟着被删掉的写侧实现一起失真。
  */
 class LegacyMigrationTest {
-    private val json =
-        Json {
-            encodeDefaults = true
-            ignoreUnknownKeys = true
-            coerceInputValues = true
-        }
-
     /** 每一族都放一个非出厂值：单键动作 / 后长按 / 多击 / 独立设置、组合的成员连击与窗口。 */
     private fun sample(): Config {
         val plus =
@@ -45,6 +39,7 @@ class LegacyMigrationTest {
                     vibrate = true,
                     vibrateStrength = 2,
                     toastTemplate = "开了 %s",
+                    multiWaitMs = 0,
                 )
         val combo =
             ComboKey(
@@ -60,6 +55,7 @@ class LegacyMigrationTest {
             )
         return Config.DEFAULT.copy(
             keys = Config.DEFAULT.keys + (KeyId.PLUS to plus),
+            global = GlobalConfig.DEFAULT.copy(multiWaitMs = 0, comboWaitPairMs = 350),
             combos = listOf(combo),
         )
     }
@@ -67,8 +63,6 @@ class LegacyMigrationTest {
     @Test
     fun `v98 的逐字段格式读回来一分不差`() {
         val expected = sample()
-        //  固定 98：v99 起已经是新格式，拿旧 DTO 写一个更大的版本号不是这份迁移的输入
-        val text = json.encodeToString(LegacyConfigDto.from(expected, 98, md5 = ""))
         val read = ConfigCodec.parseOrNull(text)
         assertNotNull("v98 文件读不出来（Legacy 那条路断了）", read)
         assertEquals(expected, read)
@@ -82,4 +76,44 @@ class LegacyMigrationTest {
         assertNotNull("新格式读不回来", read)
         assertEquals(first, ConfigCodec.serialize(read!!))
     }
+
+    private val text =
+        """
+        {
+          "version": 98,
+          "global": {
+            "multi_wait_ms": 0,
+            "combo_wait_pair_ms": 350
+          },
+          "keys": {
+            "plus": {
+              "single": "flashlight",
+              "long": "flashlight",
+              "longPressMs": 420,
+              "click_then_long_on": true,
+              "click_then_long": "flashlight",
+              "click_then_long_press_ms": 380,
+              "extra_clicks": { "3": "flashlight" },
+              "extra_clicks_on": [3],
+              "useOwnSettings": true,
+              "vibrate": true,
+              "vibrateStrength": 2,
+              "toastTemplate": "开了 %s",
+              "multi_wait_ms": 0
+            }
+          },
+          "combos": [
+            {
+              "id": "cmb1",
+              "keys": ["plus", "volup"],
+              "single": "flashlight",
+              "member_clicks": { "3": "flashlight" },
+              "member_clicks_on": [3],
+              "member_click_then_long_press_ms": 300,
+              "mode": 1,
+              "holdWindowMs": 260
+            }
+          ]
+        }
+        """.trimIndent()
 }

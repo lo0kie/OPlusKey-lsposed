@@ -5,7 +5,6 @@ import com.lookie.opluskey.core.DEBUG_PROBE
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.Config
@@ -28,7 +27,7 @@ import com.lookie.opluskey.ui.model.text.CONFIG_READ_FAILED_HINT
 import com.lookie.opluskey.ui.model.text.HOST_STALE_HINT
 import com.lookie.opluskey.ui.model.text.INJECT_NOT_LOADED_HINT
 import com.lookie.opluskey.ui.model.text.KEY_DISABLED_HINT
-import com.lookie.opluskey.ui.model.text.LinkNotice
+import com.lookie.opluskey.ui.model.text.MODULE_INACTIVE_HINT
 import com.lookie.opluskey.ui.model.text.PENDING_OR_SCOPE_HINT
 import com.lookie.opluskey.ui.model.text.SERVICE_NOT_RUNNING_HINT
 import com.lookie.opluskey.ui.model.text.SYSTEM_STALE_HINT
@@ -124,6 +123,8 @@ internal data class LinkFacts(
     val readOnly: Boolean,
     /** 模块总闸关着。 */
     val masterOff: Boolean,
+    /** YukiHook 的激活判据（`YukiHook.Status.isModuleActive`）。 */
+    val yukiActive: Boolean,
     /** 宿主侧有没有在跑（报活）。 */
     val hostUp: Boolean,
     /** 注入侧回包；`null` = 问过但没回音。 */
@@ -263,14 +264,15 @@ internal data class LinkFacts(
     /**
      * **整页总闸**：「运行状态」里任何一段不 ok 就关（口径见 [SettingsPage.linkReady]）。
      *
-     *  含 [hostConfigBroken]（执行侧那份配置用不了）：它一个动作都做不出来 —— 放用户去改设置
-     *  就是**假可用**（改了也到不了那只手，而页面全绿）。
+     *  含 [yukiActive]（YukiHook 判的模块激活）与 [hostConfigBroken]（执行侧那份配置用不了）：
+     *  它们不通过时放用户去改设置就是**假可用**。
      *
      *  它进闸的前提是「重启服务」已经不吃这个闸（见 `HomeHeaderMenu` 里那一行的 `enabled = true`）：
      *  这一档的修法正是重启服务，闸住它就成了「提示让你重启服务、而重启服务是灰的」。
      *  以后要往这里再加一位，先确认对应的自救入口不在闸内。
      */
-    val ready: Boolean get() = hostUp && respondOk && configSideOk && !hostConfigBroken && !hostSwitchMissing
+    val ready: Boolean
+        get() = yukiActive && hostUp && respondOk && configSideOk && !hostConfigBroken && !hostSwitchMissing
 }
 
 /**
@@ -332,6 +334,7 @@ internal fun SettingsPage.computeLinkFacts(): LinkFacts {
     return LinkFacts(
         readOnly = configState.readOnly,
         masterOff = !configState.config.value.global.enabled,
+        yukiActive = link.yukiActive,
         hostUp = link.hostServiceUp,
         inject = link.injectStatus,
         configSideOk = configSideOk,
@@ -360,6 +363,7 @@ private val ALL_BROKEN_FACTS =
     LinkFacts(
         readOnly = true,
         masterOff = false,
+        yukiActive = false,
         hostUp = false,
         inject = null,
         configSideOk = false,
@@ -376,8 +380,8 @@ private val ALL_BROKEN_FACTS =
 /**
  * **整页总闸**：「运行状态」里**任何一段**不 ok 就关。
  *
- * 用户定的口径：总闸不再只看「服务运行 + 按键响应」那两段 —— 「设置生效」同样是在答
- *  「改了会不会生效」，它不通时放用户去改就是误导。主开关与 ⋮ 菜单里那几项都吃这个闸。
+ * 用户定的口径：总闸不再只看「服务运行 + 按键响应」那两段 —— 模块激活与「设置生效」同样是在答
+ *  「现在能不能用」，它们不通时放用户去改就是误导。主开关与 ⋮ 菜单里那几项都吃这个闸。
  *
  *  两处**有理由的**例外，不是漏掉：
  *   · 「主开关已关闭」不算异常：它是用户的意图状态，且算进去会锁死主开关自己（见 [configSideOk]）；
@@ -394,24 +398,25 @@ internal val SettingsPage.linkReady: Boolean
  *
  * **只收「页面此刻不能用」的那几档**（页面被闸住 / 只读 / 模块整条没生效）——首页把它当**常驻**
  * 提示挂着，因为它解释的是「控件为什么是灰的」。**「能用、只是该提醒一句」的那两档不在这里**，
- * 见 [noticeReason]：那种话要一次性说掉（用户口径：除了模块无法正常运行，别的不要常驻）。
+ * 那种话要一次性说掉（用户口径：除了模块无法正常运行，别的不要常驻）。
  *
  * 按**用户能做的事**分档，顺序就是优先级 —— 越靠前越「说清了就不必往下猜」：
  * 1) 配置没读成功 ⇒ 重进页面就会重读；
- * 2) 宿主服务没报活 ⇒ 重进页面 / 重启；
- * 3) 自检还没问完 ⇒ 一句中性的「正在检查」，不是故障（问完自己就换掉，不会一直挂着）；
- * 4) 系统那一侧**问过一轮都没回音** ⇒ 按 [InjectPendingKind] 再说一层：
+ * 2) YukiHook 判的模块激活没通过 ⇒ 在 LSPosed 中启用并确认作用域后重启手机；
+ * 3) 宿主服务没报活 ⇒ 重进页面 / 重启；
+ * 4) 自检还没问完 ⇒ 一句中性的「正在检查」，不是故障（问完自己就换掉，不会一直挂着）；
+ * 5) 系统那一侧**问过一轮都没回音** ⇒ 按 [InjectPendingKind] 再说一层：
  *    从没起来过（勾作用域 + 重启）/ 装好等重启（只重启）/ 本轮掉线（看日志）；
  *    「还没问完」不是这一档 —— 见 `LinkFacts.injectChecked`；
- * 5) 回音了但接管点 0 个 ⇒ 这一版 ROM 把私有类改了形，只能等适配；
- * 6) 系统侧跑着旧包 ⇒ 重启手机（排在「设置没送到」前：旧包里指纹口径不同，落到下面会说「重进本页」，
+ * 6) 回音了但接管点 0 个 ⇒ 这一版 ROM 把私有类改了形，只能等适配；
+ * 7) 系统侧跑着旧包 ⇒ 重启手机（排在「设置没送到」前：旧包里指纹口径不同，落到下面会说「重进本页」，
  *    而重进修不好它）；
- * 7) **执行侧**读不懂配置 ⇒ 重启服务（跑着旧包时）/ 重进页面（文件真读不懂）——
+ * 8) **执行侧**读不懂配置 ⇒ 重启服务（跑着旧包时）/ 重进页面（文件真读不懂）——
  *    这一档原来与「主开关关着」同形，于是被当成用户的意图放过去；
- * 8) 执行侧**读得懂、但读到的那份里主开关是关的**（最常见：开机还没解锁）⇒ 等它自己重读 ——
+ * 9) 执行侧**读得懂、但读到的那份里主开关是关的**（最常见：开机还没解锁）⇒ 等它自己重读 ——
  *    这一档原先 `hostUp` / `respondOk` / 配置指纹全绿，卡片说「已激活」而一个动作都不执行；
- * 9) 设置没送到 ⇒ 重进本页会重发一遍；
- * 10) **模块总闸关着** ⇒ 用户自己拨回来。
+ * 10) 设置没送到 ⇒ 重进本页会重发一遍；
+ * 11) **模块总闸关着** ⇒ 用户自己拨回来。
  *
  *  **主开关排在最后一条，不是漏了**：那一行自己吃 `linkReady`（见 `HomeCards`），链路没齐时
  *  它是**灰色、拨不动**的。把它摆在链路前面，等于让人去开一个开不了的开关 —— 真机反馈就是
@@ -421,9 +426,9 @@ internal val SettingsPage.linkReady: Boolean
  *  **机型清单不在这张表里**：它只是「这一组验过没有」的提示，不拦注入、也不拦页面
  *（AGENTS.md 一、13）—— 所以既没有「机型不在清单」这一档，也没有对应的禁用。
  *
- *  注意：**「模块没启用」不在这张表里，也不需要判** —— 这段文字只可能在「我们的页面被画出来」
- *  时出现，而页面本身就是模块的代码（跑在宿主 `:ui` 进程里）：能画出来就意味着模块已加载、
- *  作用域至少命中宿主包。真没启用时用户看到的是宿主原版页面，这里一个字都不会出现。
+ *  注意：正常能看到这个页面时，模块代码已经注入宿主 `:ui` 进程，YukiHook 的激活判据应当为真；
+ *  这里仍把它列进链路，是把「模块激活」作为整条判据链最外面那一道安全网 —— 它若为假就如实报
+ *  未激活，不让后面的宿主报活 / 注入回包在缺了这一层时给出「已激活」的结论。
  *
  * ## 不变式：`ready == false` ⟹ 这里一定给得出话
  *
@@ -447,6 +452,10 @@ internal fun SettingsPage.blockedReason(): String? {
         //     而实际是装完包宿主没重启，照那句话做多少次都没用。
         f.readOnly -> {
             if (f.hostStale) HOST_STALE_HINT else CONFIG_READ_FAILED_HINT
+        }
+
+        !f.yukiActive -> {
+            MODULE_INACTIVE_HINT
         }
 
         !f.hostUp -> {
@@ -476,7 +485,7 @@ internal fun SettingsPage.blockedReason(): String? {
         }
 
         // 回了包，但**一个接管点都没挂上**：这一版 ROM 把私有类改了形，只能等适配。
-        //  （「回了包但跑的是旧包」那两档不在这里 —— 页面照样能改，它们只是提醒，见 [noticeReason]。）
+        //  （「回了包但跑的是旧包」那两档不在这里 —— 页面照样能改，它们只是提醒。）
         !f.respondOk -> {
             API_MISMATCH_HINT
         }
@@ -526,70 +535,6 @@ internal fun SettingsPage.blockedReason(): String? {
 }
 
 /**
- * 「能用，但有件事该提一句」—— 目前两档，都是**跑着旧包**（系统侧 / 宿主侧）。
- *
- *  与 [blockedReason] 分工不同，判据也不同：
- *   · [blockedReason] 答的是「页面为什么不能用」⇒ 首页那条**常驻**提示（控件灰着得有人解释）；
- *   · 这一支答的是「能用，只是这次没落到新代码上」⇒ 一次性说掉、几秒自己走（用户口径：
- *     「除了模块无法正常运行时的提示，其他的不要常驻，比如系统侧还是旧版这种，提示一下就好」）。
- *  两档都能照常改设置，所以**不能**进 [linkReady] / 整页闸 —— 那是另一次判断（见那里）。
- */
-internal fun SettingsPage.noticeReason(): LinkNotice? {
-    //  **配置是从备份恢复来的**：这一条与链路自检无关（`injectChecked` 还没跑完也照样成立），
-    //  而且它解释的是「我配的那一项为什么不见了」—— 比「跑着旧包」更该先说。
-    if (configState.configRecovered) return LinkNotice.ConfigRecovered
-    val f = linkFacts
-    // **自检没跑完就不下结论**：这一趟的数据还没齐（注入侧的回包可能刚到、也可能还没到），
-    //  此时弹「系统侧还是旧版」会跟紧跟着的「正在检查模块…」互相打架 ——
-    //  一句话说「它跑着旧包」、下一句又说「还在问」，用户只能理解为界面在乱猜。
-    //  等这一趟问完（[LinkFacts.injectChecked]）再判，结论与数据同源。
-    if (!f.injectChecked) return null
-    return when {
-        // 系统侧跑着旧包：换包没重启。**只有这一件事**要做（重启手机）。
-        f.restartNeeded -> LinkNotice.SystemStale
-
-        // 宿主侧跑着旧包：它是普通应用进程，重开就好，不必重启手机。
-        f.hostStale -> LinkNotice.HostStale
-
-        else -> null
-    }
-}
-
-/**
- * 「能用，但有件事该说一句」—— 首页状态卡下半段那一行**只收这一类**。
- *
- * ## 判据与职责
- *
- *  它答的是「**还能用**、只是这次没落到新代码上」（系统侧 / 宿主侧跑着旧包），所以两档都是
- *  「重启一下就好」，不拦任何控件。
- *
- *  真故障**不在这里**：那些话归状态卡大字下面那句（`ActivationState.detail(reason)` 取
- *  `blockedReason()`）——「页面为什么不能用」每一档都写着下一步做什么，
- *  而这里原先回的是 `LINK_CHECK_BROKEN_FORMAT` 拼出来的「设置生效异常」：
- *  只报段落名、不说该做什么，用户口径是「显示的是默认文案」。
- *  同一条原因在两处各说一遍（一份具体、一份模板）只会让人觉得界面在猜。
- *
- *  与 [blockedReason] / [noticeReason] 同一族、同一个判据源（[linkFacts]）——
- *  换一处展示不该把它搬成第二份。
- *
- * @return `null` = 没有要提的事
- */
-@Composable
-internal fun SettingsPage.statusTipText(): String? {
-    val f = linkFacts
-    // **自检没跑完就不下结论**：这一趟的数据还没齐（注入侧的回包可能刚到、也可能还没到），
-    //  此时说「系统侧还是旧版」会跟同一块里那句「正在检查模块…」互相打架 ——
-    //  一句话说「它跑着旧包」、另一句又说「还在问」，读起来就是界面在乱猜。
-    //  等这一趟问完（[LinkFacts.injectChecked]）再判，结论与数据同源。
-    if (!f.injectChecked) return null
-    return when {
-        f.restartNeeded -> SYSTEM_STALE_HINT
-        f.hostStale -> HOST_STALE_HINT
-        else -> null
-    }
-}
-
-/**
  * 「**这一下**点不动」时该说什么 —— 先说**眼前这个控件**的原因，最后才轮到整页那条。
  *
  * ## 为什么不是「整页总闸优先」
@@ -600,7 +545,7 @@ internal fun SettingsPage.statusTipText(): String? {
  *
  *  分档按「用户能就地做什么」排：配置没读成功（什么都改不了）→ 总闸关 → 这一颗键停用 →
  *  最后才是链路那几句（宿主没起 / 没注入 / 接管点 0 / 系统侧旧包 / 设置没同步）。
- *  链路那几句解释的是**整页为什么都不对**，进页那一次 [noticeReason] 已经说过一遍，
+ *  链路那几句解释的是**整页为什么都不对**，
  *  不必在每一次点击上重复。
  *
  * ## 两种键同一句话
@@ -642,7 +587,7 @@ internal fun SettingsPage.disabledClickReason(): HintText {
         //  带键名的两句：名字按颗归位（模板里只留 `%s`）
         !cfg.key(key).enabled -> {
             HintText(
-                I18n.get(Strings.KEY_DISABLED_ITEM),
+                I18n.get("status_key_disabled_item"),
                 listOf(keyName(key)),
             )
         }
@@ -651,22 +596,20 @@ internal fun SettingsPage.disabledClickReason(): HintText {
         //  否则用户只看到一片灰，去翻「是不是停用了」（停用是另一回事，旁边那句才是它）
         cfg.key(key).comboOnly -> {
             HintText(
-                I18n.get(Strings.BINDING_COMBO_ONLY_BLOCKED),
+                I18n.get("binding_combo_only_blocked"),
                 listOf(keyName(key)),
             )
         }
 
-        //  自检还没跑完：这一下的答案就是那句「正在检查」，而它也是页面顶上那条 loading 提示的
-        //  原话 —— 标成 `checking` 让它落回检查那一位（见 `SettingsPage.hintReason`），
-        //  否则屏幕上会出现两行同样的字、一行转圈一行 info。
+        //  自检还没跑完：这一下的答案就是那句「正在检查」。
         !f.injectChecked -> {
-            HintText(CHECKING_HINT, checking = true)
+            HintText(CHECKING_HINT)
         }
 
         //  这一项自己没有原因 ⇒ 才轮到「整页为什么不对」（重启 / 勾作用域那几句）；
         //  页面是通的、这一项仍然点不动（比如行要求先选一颗键）：说结论，不编一个「没就绪」
         else -> {
-            HintText(blockedReason() ?: I18n.get(Strings.CONTROL_UNAVAILABLE))
+            HintText(blockedReason() ?: I18n.get("status_control_unavailable"))
         }
     }
 }
@@ -693,20 +636,20 @@ private fun SettingsPage.takeOverCheck(): LinkCheck {
     return LinkCheck(
         icon = PageIcons.LinkTakeOver,
         iconBroken = PageIcons.LinkTakeOverOff,
-        name = I18n.get(Strings.LINK_CHECK_TAKE_OVER),
+        name = I18n.get("link_check_take_over"),
         ok = masterOn && anyKeyOn,
         detail =
             when {
-                readOnly -> I18n.get(Strings.LINK_CHECK_CONFIG_FAILED)
-                !masterOn -> I18n.get(Strings.LINK_CHECK_MASTER_OFF_ALL)
-                !anyKeyOn -> I18n.get(Strings.LINK_CHECK_ALL_KEYS_OFF)
-                else -> I18n.get(Strings.LINK_CHECK_NORMAL)
+                readOnly -> I18n.get("link_check_config_failed")
+                !masterOn -> I18n.get("link_check_master_off_all")
+                !anyKeyOn -> I18n.get("link_check_all_keys_off")
+                else -> I18n.get("link_check_normal")
             },
         detailBroken =
             when {
-                readOnly -> I18n.get(Strings.LINK_CHECK_CONFIG_FAILED)
-                !masterOn -> I18n.get(Strings.LINK_CHECK_MASTER_OFF_ALL)
-                else -> I18n.get(Strings.LINK_CHECK_ALL_KEYS_OFF)
+                readOnly -> I18n.get("link_check_config_failed")
+                !masterOn -> I18n.get("link_check_master_off_all")
+                else -> I18n.get("link_check_all_keys_off")
             },
         blocking = false,
         inSummary = true,
@@ -724,20 +667,20 @@ private fun SettingsPage.usageCheck(inj: InjectStatus?): LinkCheck =
     LinkCheck(
         icon = PageIcons.LinkUsage,
         iconBroken = PageIcons.LinkUsageMissing,
-        name = I18n.get(Strings.LINK_CHECK_USAGE_VERIFIED),
+        name = I18n.get("link_check_usage_verified"),
         ok = link.hostLastActionAt > 0,
         // 判到过手势、却一次都没执行 —— 多半是这一档绑的是「无操作」
         detail =
             when {
-                link.hostLastActionAt > 0 -> I18n.get(Strings.LINK_CHECK_VERIFIED)
-                inj != null && inj.lastGestureAt > 0 -> I18n.get(Strings.LINK_CHECK_NOT_EFFECTIVE)
-                else -> I18n.get(Strings.LINK_CHECK_NOT_USED_YET)
+                link.hostLastActionAt > 0 -> I18n.get("link_check_verified")
+                inj != null && inj.lastGestureAt > 0 -> I18n.get("link_check_not_effective")
+                else -> I18n.get("link_check_not_used_yet")
             },
         detailBroken =
             if (inj != null && inj.lastGestureAt > 0) {
-                I18n.get(Strings.LINK_CHECK_NOT_EFFECTIVE)
+                I18n.get("link_check_not_effective")
             } else {
-                I18n.get(Strings.LINK_CHECK_NOT_USED_YET)
+                I18n.get("link_check_not_used_yet")
             },
         blocking = false,
         //  「还没被验证过」不是故障：整行始终常规色，只有字形与行尾那句在说「还没拿到那笔证据」。
@@ -755,13 +698,13 @@ private fun SettingsPage.usageCheck(inj: InjectStatus?): LinkCheck =
  *
  * 前一段断了，后面的就没意义（按键那侧没回话时不去猜它设置到没到）。
  *
- * 注意：**界面粒度是四段（+ 整体那一行），不是原始信号数**：用户要求
+ * 注意：**界面粒度是分段（+ 整体那一行），不是原始信号数**：用户要求
  * 「用户界面不需要技术细节」，于是「设置同步」与「设置读取」合并成「设置生效」——
  * 两件事都还在查（判据是一个 `&&`），只是不再分开报给用户。
  */
 @Composable
 internal fun SettingsPage.linkChecks(): List<LinkCheck> {
-    // 四段结论全部来自这一份事实 —— 与首页那条常驻提示（`blockedReason`）**同一个对象**，
+    // 每段结论全部来自这一份事实 —— 与首页那条常驻提示（`blockedReason`）**同一个对象**，
     //  两处不可能再各说一句话。
     val f = linkFacts
     val hostOk = f.hostUp
@@ -778,34 +721,47 @@ internal fun SettingsPage.linkChecks(): List<LinkCheck> {
 
     return listOf(
         LinkCheck(
+            icon = PageIcons.LinkModuleActive,
+            iconBroken = PageIcons.LinkModuleInactive,
+            name = I18n.get("link_check_module_active"),
+            ok = f.yukiActive,
+            detail =
+                if (f.yukiActive) {
+                    I18n.get("link_check_normal")
+                } else {
+                    I18n.get("link_check_not_active")
+                },
+            detailBroken = I18n.get("link_check_not_active"),
+        ),
+        LinkCheck(
             icon = PageIcons.LinkService,
             iconBroken = PageIcons.LinkServiceOff,
-            name = I18n.get(Strings.LINK_CHECK_SERVICE_STATUS),
+            name = I18n.get("link_check_service_status"),
             ok = hostOk,
             detail =
                 if (hostOk) {
-                    I18n.get(Strings.LINK_CHECK_NORMAL)
+                    I18n.get("link_check_normal")
                 } else {
-                    I18n.get(Strings.LINK_CHECK_NOT_RUNNING)
+                    I18n.get("link_check_not_running")
                 },
-            detailBroken = I18n.get(Strings.LINK_CHECK_NOT_RUNNING),
+            detailBroken = I18n.get("link_check_not_running"),
         ),
         LinkCheck(
             icon = PageIcons.LinkKeyResponse,
             iconBroken = PageIcons.LinkKeyResponseOff,
-            name = I18n.get(Strings.LINK_CHECK_KEY_RESPONSE),
+            name = I18n.get("link_check_key_response"),
             ok = respondOk,
             detail =
                 when {
-                    inj == null -> I18n.get(Strings.LINK_CHECK_WAITING_RESPONSE)
-                    inj.hooks <= 0 -> I18n.get(Strings.LINK_CHECK_NOT_RESPONDING)
-                    else -> I18n.get(Strings.LINK_CHECK_NORMAL)
+                    inj == null -> I18n.get("link_check_waiting_response")
+                    inj.hooks <= 0 -> I18n.get("link_check_not_responding")
+                    else -> I18n.get("link_check_normal")
                 },
             detailBroken =
                 if (inj == null) {
-                    I18n.get(Strings.LINK_CHECK_WAITING_RESPONSE)
+                    I18n.get("link_check_waiting_response")
                 } else {
-                    I18n.get(Strings.LINK_CHECK_NOT_RESPONDING)
+                    I18n.get("link_check_not_responding")
                 },
         ),
         // 「按键接管」：接管点挂上 ≠ 按键真被接住 —— 总闸关着时上面那段照样绿，
@@ -815,10 +771,10 @@ internal fun SettingsPage.linkChecks(): List<LinkCheck> {
         // 合成一段：对用户来说都是「设置到底生效了没有」，分开报只是把内部结构摆到脸上。
         LinkCheck(
             //  「需要重启」时这一段的结论还没定 —— 两态都换 `settings-question`：那不是故障，
-            //  用户要做的只是重启（`staleOnly` 已经把它排到最后）。
+            //  用户要做的只是重启。
             icon = if (restartNeeded) PageIcons.LinkConfigUnknown else PageIcons.LinkConfig,
             iconBroken = if (restartNeeded) PageIcons.LinkConfigUnknown else PageIcons.LinkConfigOff,
-            name = I18n.get(Strings.LINK_CHECK_CONFIG_EFFECTIVE),
+            name = I18n.get("link_check_config_effective"),
             // 与总闸**同源**：配置侧那半直接用 [configSideOk]，免得两边各写一份慢慢跑偏。
             //  第三项是**执行侧**用不用得上那份配置 —— 前两项都在 system_server 那条线上，
             //  真正执行动作的宿主主进程读不懂时它们照样全绿（真机撞过：所有按键都没反应、自检全绿）。
@@ -838,9 +794,6 @@ internal fun SettingsPage.linkChecks(): List<LinkCheck> {
             //  判成「用户关的」，于是不 block、detail 还说「主开关已关闭」—— 把人指去拨一个
             //  本来就开着的开关（本次故障的现场）。
             blocking = f.hostConfigBroken || f.hostSwitchMissing || !(configSide && !link.hostEnabled),
-            //  换包没重启时它必然红，而那句话就是「需要重启」—— 首页据此把它排到最后
-            //  （别的故障先说，只剩这条影子时才说重启）
-            staleOnly = restartNeeded || (f.hostStale && f.hostConfigBroken),
             detail =
                 when {
                     // 真因优先：文件读不懂时宿主读到的是默认值（enabled=false），
@@ -848,11 +801,11 @@ internal fun SettingsPage.linkChecks(): List<LinkCheck> {
                     //  与 `blockedReason` 同一档分法：跑着旧版时「配置读取失败」是误诊 ——
                     //  文件没问题，是这一侧的结构比文件旧。
                     f.readOnly && f.hostStale -> {
-                        I18n.get(Strings.LINK_CHECK_RESTART_REQUIRED)
+                        I18n.get("link_check_restart_required")
                     }
 
                     f.readOnly -> {
-                        I18n.get(Strings.LINK_CHECK_CONFIG_FAILED)
+                        I18n.get("link_check_config_failed")
                     }
 
                     // **执行侧**那份配置用不了（设置页自己读得懂）：它与「主开关关着」在
@@ -861,50 +814,50 @@ internal fun SettingsPage.linkChecks(): List<LinkCheck> {
                     //  跑着旧包时它是那件事的影子（说「需要重启」，指重启服务）；否则是真读不懂。
                     f.hostConfigBroken -> {
                         if (f.hostStale) {
-                            I18n.get(Strings.LINK_CHECK_RESTART_REQUIRED)
+                            I18n.get("link_check_restart_required")
                         } else {
-                            I18n.get(Strings.LINK_CHECK_CONFIG_FAILED)
+                            I18n.get("link_check_config_failed")
                         }
                     }
 
                     inj == null -> {
-                        I18n.get(Strings.LINK_CHECK_WAITING_RESPONSE)
+                        I18n.get("link_check_waiting_response")
                     }
 
                     !inj.configOk -> {
-                        I18n.get(Strings.LINK_CHECK_NOT_EFFECTIVE)
+                        I18n.get("link_check_not_effective")
                     }
 
                     restartNeeded -> {
-                        I18n.get(Strings.LINK_CHECK_RESTART_REQUIRED)
+                        I18n.get("link_check_restart_required")
                     }
 
                     // 收到过、但指纹对不上（且不是换包没重启造成的）：改过的那一次没送到它手上
                     //  判据与上面 `ok` **同源**（[configSideOk]）—— 这里原来另算了一遍，两处条件
                     //  还差一个 `isNotEmpty()`，于是「横幅说重启、这一行说未同步」。
                     !configSide -> {
-                        I18n.get(Strings.LINK_CHECK_NOT_SYNCED)
+                        I18n.get("link_check_not_synced")
                     }
 
                     //  **用户没关、执行侧读到的是关**（`hostSwitchMissing`）：这一档说的是
                     //  「另一边手上不是这一份」，不是「主开关已关闭」—— 与首页那条提示同一句话
                     //  （`blockedReason` 里也是这个分支）。不单列的话会把人指去拨一个本来就开着的开关。
                     f.hostSwitchMissing -> {
-                        I18n.get(Strings.LINK_CHECK_NOT_SYNCED)
+                        I18n.get("link_check_not_synced")
                     }
 
                     // 读到默认值只有两种来路：主开关被关了，或者开机还没解锁
                     !link.hostEnabled -> {
-                        I18n.get(Strings.LINK_CHECK_SWITCH_OFF)
+                        I18n.get("link_check_switch_off")
                     }
 
                     else -> {
-                        I18n.get(Strings.LINK_CHECK_NORMAL)
+                        I18n.get("link_check_normal")
                     }
                 },
             //  这一段不 ok 的来路太多（读不懂 / 没送到 / 未同步 / 需要重启），
             //  调试档只给一句最笼统的「未生效」—— 真要看哪一档，看的是真实状态下的那一行。
-            detailBroken = I18n.get(Strings.LINK_CHECK_NOT_EFFECTIVE),
+            detailBroken = I18n.get("link_check_not_effective"),
         ),
         // 这一段永远不 block：还没被验证过不是故障，只是一条还没拿到的证据。
         usageCheck(inj),

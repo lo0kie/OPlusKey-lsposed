@@ -11,7 +11,6 @@ import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.AppTarget
 import com.lookie.opluskey.core.model.ConditionKind
 import com.lookie.opluskey.core.model.GestureTrigger
-import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.model.target.LaunchableApp
 
 /**
@@ -34,9 +33,6 @@ internal class AppPickerState {
         /** [branchTarget] 的「不是在给分叉挑」。 */
         const val NOT_FOR_BRANCH = -2
 
-        /** [branchTarget] 的「给分叉新加一支」。 */
-        const val NEW_BRANCH = -1
-
         /** [sceneAt] 的「不是在给场景块挑」—— `-1` 与「第 0 块」撞不上，`0` 是合法下标。 */
         const val NOT_FOR_SCENE = -1
     }
@@ -49,6 +45,12 @@ internal class AppPickerState {
      *  两个入口（「按键绑定」页的「打开应用」格、添加命令浮层的「选择应用」）都要清一次。
      */
     val filter = mutableStateOf("")
+
+    /**
+     * 顶栏「展开式搜索」现在是不是展开的 —— 与 [filter] / [activityFilter] 同属顶栏与页内容两棵树
+     * 共用的状态，进新一趟时由 [resetSession] 收掉（与两份搜索词同账）。
+     */
+    val searchExpanded = mutableStateOf(false)
 
     /**
      * 「选择界面」页的搜索词 —— 与 [filter] 各归各的：两页是两条独立的搜索。
@@ -300,30 +302,13 @@ internal class AppPickerState {
     val forCommonCommand: Boolean get() = intent is PickIntent.CommonCommand
 
     /**
-     * 这一趟挑中的应用**换掉清单里哪一条**（`null` = 追加一条新的）。
-     *
-     *  与 [replaceStep] 同一个读法：同一张抽屉既负责「加一条」也负责「换一条」，两者的差别只有
-     *  落点 —— 留着上一次的值会把「修改」写成「又多一条」。
-     */
-    val replaceCommonToken: String? get() = (intent as? PickIntent.CommonCommand)?.replaceToken
-
-    /**
-     * 这次是给「条件执行」的某一支挑**条件应用**：`>= 0` = 改第几支，[NEW_BRANCH] = 新加一支。
+     * 这次是给「条件执行」的某一支挑**条件应用**：`>= 0` = 改第几支，`-1` = 新加一支。
      * [NOT_FOR_BRANCH] = 不是在给分叉挑。
      *
      *  只服务**条件**（挑包名）。场景的某一档要执行什么应用不走这条路 ——
      *  那一档在「场景动作」页的网格里挑（`BindingTarget.Scene`，与网格同一套）。
      */
     val branchTarget: Int get() = (intent as? PickIntent.Branch)?.index ?: NOT_FOR_BRANCH
-
-    /**
-     * 这一趟挑的应用要写进**那一块里的第几条条件**：`>= 0` = 换那一条，`-1` = 追加一条。
-     *
-     *  与 [branchTarget]（第几条规则）配对使用 —— 一块能带多条条件之后，「写进哪个槽位」
-     *  不能再靠 `appConditionIndex` 猜：用户在「再加一条条件」里选的应用，是**新增**一条，
-     *  而原来那套「这块已有前台应用就换它、没有就换第 0 条」会把别人的条件覆盖掉。
-     */
-    val branchConditionIndex: Int get() = (intent as? PickIntent.Branch)?.conditionIndex ?: -1
 
     /**
      * 这一趟挑的包名要写成**哪一档**条件（[ConditionKind.APP] / [ConditionKind.APP_NOT]）。
@@ -355,17 +340,6 @@ internal class AppPickerState {
 
     /** 这次进这一页是**替换多条命令的第几步**。`-1` = 追加为一步。 */
     val replaceStep: Int get() = (intent as? PickIntent.Step)?.replaceIndex ?: -1
-
-    /**
-     * 挑完应用（或中途返回）回到来源页时，那支底部抽屉该按哪个来处**重新打开**；`null` = 不用开。
-     *
-     *  为什么必须挂在页面级：抽屉的开关是**来源页组合里**的一个 `remember`，而挑应用要压一页
-     *  「选择应用」—— 来源页那棵组合被注销，回来时那个 `remember` 已经回到初值（关着）。
-     *  这一位与 [filter] 同一个理由（页面级对象，越过这一趟还在），回来后据此把抽屉原样支起来，
-     *  用户不用再点一次「选择应用」。具体含义由各页解释：命令页是「`-1` 追加 / `>= 0` 换第几步」，
-     *  条件执行是「第几条规则」。读过即清（见 `CommandSteps` / `CommandBranchMenus`）。
-     */
-    val resumeSheetAt = mutableStateOf<ResumeSheet?>(null)
 
     /**
      * 这一趟是在给「条件执行」挑**条件** —— [branchTarget] 有效。
@@ -501,30 +475,20 @@ internal class AppPickerState {
     }
 
     /**
-     * 放弃「挑完回来要把抽屉支起来」那笔账 —— **来源页**出栈时调。
-     *
-     *  [resumeSheetAt] 记的是来源页的意图，所以它既不在进页时清、也不在 [resetSession] 里清
-     *  （挑应用页出栈那一刻正是要用它的时候）；只有来源页自己走了，这个意图才失去意义。
-     */
-    fun cancelResume() {
-        resumeSheetAt.value = null
-    }
-
-    /**
      * 这一趟「选择应用」**整趟结束**（页面离开栈）—— 把这一页引入的界面状态全部复位。
      *
      *  与 [clearTarget] 分工：[clearTarget] 只作废「为谁挑」，是「挑完了 / 没挑就退」那一步的账；
      *  这一支连搜索词、二级页在看谁、临时的「以小窗口打开」一起收 —— 页面离栈之后再进，
      *  看到的应当是一张干净的列表，而不是上一次的搜索词与筛选。
      *
-     *  **不碰**两类：`showSystemApps` 是落盘偏好（进页读一次，清了等于改设置）；
-     *  `resumeSheetAt` 是**来源页**的账（挑完要回去把抽屉支起来），归来源页出栈时清。
+     *  **不碰**：`showSystemApps` 是落盘偏好（进页读一次，清了等于改设置）。
      */
     fun resetSession() {
         clearTarget()
         forgetActivities()
         filter.value = ""
         activityFilter.value = ""
+        searchExpanded.value = false
         smallWindow.value = false
         //  `stockAnim` 与 `smallWindow` 同性质（都是「这一趟以什么方式打开」的临时开关）：
         //  只收前者会让上一趟的 `app:a:` 残留到下一次挑应用。
@@ -942,18 +906,6 @@ internal sealed interface PickTarget {
         val replaceToken: String? = null,
     ) : PickTarget
 }
-
-/**
- * 「挑完应用回来，**哪一页**的抽屉要按哪个来处重新打开」。
- *
- *  [page] 是必须的：这一位是页面级、跨页存活 —— 只记一个下标时，条件页留下的值会被
- *  命令页当成自己的步骤下标读走（串页：自动弹出抽屉、再选一项就换掉那一步）。
- *  消费方各自 `takeIf { it.page == 自己 }`，读不到就当作没有。
- */
-internal data class ResumeSheet(
-    val page: Screen,
-    val index: Int,
-)
 
 /**
  * 「选择应用」页这一趟的**加载与选择状态** —— 从 `AppPickerScreen` 的函数体里搬出来。

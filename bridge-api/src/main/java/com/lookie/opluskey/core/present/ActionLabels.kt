@@ -1,32 +1,12 @@
 package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
-import com.lookie.opluskey.core.model.VarOp
 
 // 「一个动作怎么念」在 [com.lookie.opluskey.core.model.CommandTitle] 那一个文件里。
 //
 // 这里只剩**三段材料**里那两段「不是从清单读」的：应用目标（名字在 token 里没有，只有调用方查得到）
-// 与变量表达式（是配置里写的原文）。拼句子仍然只有 `CommandTitle.compose` 一处。
-
-/**
- * 「应用控制」那一族的一句话 —— **`应用控制: 动词 - 目标`**（`应用控制: 打开应用 - 微信 - 扫一扫`）。
- *
- *  **公开**：「选择应用」页顶栏那行小字也用这一份（它手上只有动词与目标，没有 [Action]）——
- *  页头与场景动作格、执行提示因此逐字一致。动词由调用方给（打开应用 / 结束应用），
- *  目标由 [appTargetLabel] 拼（应用名 + 括号注记）。
- */
-fun appControlTitle(
-    verb: String,
-    target: String,
-): String =
-    CommandTitle
-        .of(
-            parent = I18n.get(Strings.TOOL_APP_CONTROL),
-            name = verb,
-            state = target,
-        ).sentence()
+// 拼句子仍然只有 `CommandTitle.compose` 一处。
 
 /**
  * 「打开应用」那一族的**目标**怎么念 —— **应用名(小窗 组件名/快捷方式名)**（`微信(小窗 扫一扫)`）。
@@ -57,28 +37,10 @@ fun appTargetLabel(
 ): String {
     val extras =
         listOfNotNull(
-            if (window) I18n.get(Strings.COMMON_WINDOW_TAG) else null,
-            if (stockAnim) I18n.get(Strings.COMMON_STOCK_ANIM_TAG) else null,
+            if (window) I18n.get("common_window_tag") else null,
+            if (stockAnim) I18n.get("common_stock_anim_tag") else null,
             detail?.takeIf { it.isNotBlank() && it != appName },
         )
     if (extras.isEmpty()) return appName
-    return I18n.format(Strings.COMMON_TARGET_PAREN_FORMAT, appName, extras.joinToString(" "))
+    return I18n.format("common_target_paren_format", appName, extras.joinToString(" "))
 }
-
-/**
- * 一步变量操作在界面上的说法 —— 四档各一句，值是配置里的原文（可能还写着 `${其它变量}`）。
- *
- *  **公开**：网格里「自定义变量」那一格的小字只要这半句（`「计数」+= 1`）—— 那一格只有一格宽，
- *  套上 `自定义变量: ` 前缀就被截了，而格名本身已经写着「自定义变量」。
- */
-fun varSetTitle(action: Action.VarSet): String =
-    I18n.format(
-        when (action.op) {
-            VarOp.SET -> Strings.VAR_STEP_SET
-            VarOp.ADD -> Strings.VAR_STEP_ADD
-            VarOp.SUB -> Strings.VAR_STEP_SUB
-            VarOp.NOT -> Strings.VAR_STEP_NOT
-        },
-        action.name,
-        action.value,
-    )

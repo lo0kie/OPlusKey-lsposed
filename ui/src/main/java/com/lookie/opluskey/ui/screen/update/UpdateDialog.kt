@@ -1,9 +1,8 @@
 package com.lookie.opluskey.ui.screen.update
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,25 +11,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.update.ReleaseInfo
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.updateHost
-import com.lookie.opluskey.ui.feedback.LocalTick
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.input.markdownToAnnotated
 import com.lookie.opluskey.ui.kit.DialogBody
 import com.lookie.opluskey.ui.kit.DialogButtonRow
@@ -39,10 +33,11 @@ import com.lookie.opluskey.ui.kit.FrostedDialog
 import com.lookie.opluskey.ui.kit.dialogSideMargin
 import com.lookie.opluskey.ui.model.page.SCROLLBAR_WIDTH
 import com.lookie.opluskey.ui.row.AppScrollBar
-import com.lookie.opluskey.ui.row.PickBox
 import com.lookie.opluskey.ui.screen.home.openUrl
 import com.lookie.opluskey.ui.state.host.UpdateState
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.preference.CheckboxLocation
+import io.github.suqi8.coui.kmp.preference.CheckboxPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 // 「发现新版本」那个窗 —— 启动自检查到有新版才弹（见 `ui/state/host/UpdateState.kt`）。
@@ -93,11 +88,11 @@ internal fun SettingsPage.UpdateDialog() {
     val info = UpdateState.offer
     FrostedDialog(
         show = info != null,
-        title = I18n.get(Strings.UPDATE_TITLE),
+        title = I18n.get("update_title"),
         onDismiss = { UpdateState.dismiss() },
         footer = {
             DialogButtonRow(
-                negative = I18n.get(Strings.UPDATE_LATER),
+                negative = I18n.get("update_later"),
                 onNegative = { UpdateState.dismiss() },
                 onPositive = {
                     //  `takeDownload` 无论有没有地址都会把 offer / pending 清掉 —— 地址为空时先拦住：
@@ -106,7 +101,6 @@ internal fun SettingsPage.UpdateDialog() {
                     if (url.isNullOrBlank()) {
                         XLog.w("更新：这条 release 没有可打开的地址（version=${UpdateState.offer?.version}）")
                         UpdateState.dismiss()
-                        hint(I18n.get(Strings.UPDATE_NO_URL))
                     } else {
                         //  先去浏览器，再收窗：`takeDownload` 会把勾选框那一笔一起记下
                         UpdateState.takeDownload()
@@ -118,7 +112,7 @@ internal fun SettingsPage.UpdateDialog() {
                     DialogPositiveStyle(
                         danger = false,
                         enabled = true,
-                        label = I18n.get(Strings.UPDATE_DOWNLOAD),
+                        label = I18n.get("update_download"),
                     ),
             )
         },
@@ -151,7 +145,7 @@ private fun NotesBlock(
         Text(
             text = notes,
             style = style,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             //  正文的左右内缩留在 `Text` 上、**不套给外层** —— 套给 Box 的话滚动条会被那
             //  24dp 一起推进去，右边凭空多出一大片（真机反馈「滚动条右缩进太多」）。
             //  滚动条自己只让 [NOTES_SCROLLBAR_INSET]，落在弹窗内缩带里。
@@ -181,15 +175,15 @@ private fun NotesBlock(
 /** 窗里那块正文（拆出来只为让 [UpdateDialog] 那一支短一点）。 */
 @Composable
 private fun ColumnScope.UpdateBody(info: ReleaseInfo) {
-    val summary = COUITheme.textStyles.body2
-    val caption = COUITheme.textStyles.footnote2
-    DialogBody(I18n.format(Strings.UPDATE_BODY, info.displayVersion))
+    val summary = COUITheme.textStyles.bodyM
+    val caption = COUITheme.textStyles.bodyXS
+    DialogBody(I18n.format("update_body", info.displayVersion))
     if (info.notes.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         Text(
-            text = I18n.get(Strings.UPDATE_NOTES),
+            text = I18n.get("update_notes"),
             style = caption,
-            color = COUITheme.colorScheme.onSurfaceVariantSummary,
+            color = COUITheme.colorScheme.labelSecondaryVariant,
             //  库只给标题与摘要垫 `insideMargin`，`content` 槽不垫 —— 这几块要自己补，
             //  不然只有第一段（`DialogBody` 里补过）与标题对齐，下面全贴着弹窗边
             modifier = Modifier.dialogSideMargin(),
@@ -198,9 +192,9 @@ private fun ColumnScope.UpdateBody(info: ReleaseInfo) {
         //  更新说明按 Markdown 渲染：release 正文里 `##` / `- ` / `**粗体**` / 行内代码都会出现。
         //  解析只在正文变化时做一次（`remember` 挂 `info.notes`）。
         val accent = COUITheme.colorScheme.primary
-        //  行内代码的底色必须是**比弹窗底深一档**的那一级：浅色主题里 `surfaceContainer`
+        //  行内代码的底色必须是**比弹窗底深一档**的那一级：浅色主题里默认容器色
         //  就是纯白，与弹窗底同色 —— 行内代码只剩一副等宽字形，看着像「字体坏了」。
-        val codeBackground = COUITheme.colorScheme.surfaceContainerHigh
+        val codeBackground = COUITheme.colorScheme.cardPressed
         val notes =
             remember(info.notes, summary, accent, codeBackground) {
                 markdownToAnnotated(info.notes, summary, accent, codeBackground)
@@ -211,30 +205,20 @@ private fun ColumnScope.UpdateBody(info: ReleaseInfo) {
     //  那一行整块不出现，连它上面那一档留白一起收掉
     if (!UpdateState.showDontRemind) return
     Spacer(Modifier.height(12.dp))
-    //  「不再提示」整行可点：只勾那个小方块太难点中（与「显示系统应用」那些开关行同一套读法）
-    val tick = LocalTick.current
-    Row(
+    //  「不再提示」走 COUI `CheckboxPreference`：整行都是触摸区，复选框位置由库给（放起始侧，
+    //  与原先那颗 PickBox 同侧），不再自己拼「小方块 + 文字 + 整行 clickable」。
+    //  弹窗里库不替这一行补左右内缩，得自己挂 `dialogSideMargin()`；高度钉回原来那一行的 32dp
+    //  （库默认 48dp 会把弹窗撑高一截）。
+    CheckboxPreference(
+        title = I18n.get("update_dont_remind"),
+        checked = UpdateState.dontRemind,
+        onCheckedChange = { UpdateState.dontRemind = it },
+        checkboxLocation = CheckboxLocation.Start,
+        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
         modifier =
             Modifier
                 .fillMaxWidth()
                 .dialogSideMargin()
-                //  波纹跟着这一行的圆角走：不裁的话按下时是一片**直角**矩形铺到弹窗边上，
-                //  与弹窗自己的圆角、与这行内容的圆角都对不上。8dp 只收掉四个角，
-                //  不把这一行读成胶囊。
-                .clip(RoundedCornerShape(8.dp))
-                .clickable {
-                    //  弹窗里的可点控件同样走页面那条通用振动通道（见 `LocalTick`）
-                    tick()
-                    UpdateState.dontRemind = !UpdateState.dontRemind
-                }.padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PickBox(picked = UpdateState.dontRemind)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = I18n.get(Strings.UPDATE_DONT_REMIND),
-            style = summary,
-            color = COUITheme.colorScheme.onSurfaceContainer,
-        )
-    }
+                .height(32.dp),
+    )
 }

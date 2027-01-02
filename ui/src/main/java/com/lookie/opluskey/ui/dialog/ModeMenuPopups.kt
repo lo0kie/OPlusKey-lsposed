@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.present.ActionCatalog
 import com.lookie.opluskey.core.present.ClockCatalog
@@ -77,60 +76,58 @@ internal fun SettingsPage.ModeMenuPopups(
     //  计时器那一格：点它直接挑时长（与录屏同一形态，只是弹的是滑杆而不是单选）
     val timerTile = target?.tile?.takeIf { ClockCatalog.isTimerTile(it.token) }
 
+    //  这两格走弹窗：不显示菜单自己那一层（判据只看实时 target，没开菜单就是空表，不看行表）
+    val menuTile = target?.takeIf { stateTile == null && timerTile == null }
+    val modes = menuTile?.let { ActionCatalog.modeMenu(it.tile.token) }
     PageMenu(
+        show = modes != null,
         preciseClick = preciseClick,
         onDismiss = onDismiss,
         entries =
-            if (stateTile != null || timerTile != null) {
-                //  这两格走弹窗：菜单这一层不许它露面（`PageMenu` 只按 entries 非空才显示）
+            if (menuTile == null || modes == null) {
                 emptyList()
             } else {
-                target
-                    ?.let { t ->
-                        ActionCatalog.modeMenu(t.tile.token)?.let { modes ->
-                            //  「应用控制」那两行要一枚子标题：当前绑的是哪个应用（用户口径：选中
-                            //  「打开应用 / 结束应用」之后再打开这层菜单，标题下面要写出是哪个应用）。
-                            //  哪一格属于这一族由模型答（`isAppFamilyTile`），界面不比 token。
-                            //  别的行不查名字 —— `boundAppName` 要走 `PackageManager`（分身那档还问
-                            //  `UserManager`），没用到它的菜单不该为它掏 binder。
-                            val boundApp =
-                                if (ActionCatalog.isAppFamilyTile(t.tile)) {
-                                    //  菜单行宽，要带「具体是哪一个」：这两行的行标题只说打开 / 结束
-                                    current?.let { boundAppName(it, withDetail = true) }
-                                } else {
-                                    null
-                                }
-                            modeEntries(t.tile.label, modes, current, { spec -> boundRowSummary(spec, current, boundApp) }) { picked ->
-                                // 这一档还有后续：收菜单、起弹窗（顺序反了会闪一帧空菜单）。
-                                // 两种后续都在这两支里：亮度的百分比（滑杆）、系统开关的三态（选择器）。
-                                if (ActionCatalog.brightnessModeOf(picked.token) != null) {
-                                    brightEntry = picked
-                                    onDismiss()
-                                } else if (ActionCatalog.volumeModeOf(picked.token) != null ||
-                                    ActionCatalog.ringerVolumeModeOf(picked.token) != null
-                                ) {
-                                    //  媒体音量与铃声音量**共用一个槽**：两条命令的三档长得一样，
-                                    //  后面那层百分比弹窗按 token 前缀自己认出是哪一族（见 `VolumePopup`）。
-                                    volumeEntry = picked
-                                    onDismiss()
-                                } else if (ActionCatalog.stateMenu(picked.token) != null) {
-                                    stateEntry = picked
-                                    onDismiss()
-                                } else if (ActionCatalog.hasDeeperLevel(picked)) {
-                                    // 这一行自己还带一层（灵感语音 → 开始 / 结束）：收菜单、起选择器
-                                    //  判据**不是** `modeMenu(picked.token) != null`：媒体控制那层菜单的
-                                    //  首行（「播放/暂停」）与格子共用同一串 token，那张表就是它自己所在的
-                                    //  这一层 —— 照 `modeMenu` 判会再弹一张一模一样的清单（真机反馈
-                                    //  「点播放/暂停时弹出个多余的选择器」）。见 `hasDeeperLevel`。
-                                    nestedEntry = picked
-                                    onDismiss()
-                                } else {
-                                    onDismiss()
-                                    onPick(picked)
-                                }
-                            }
-                        }
-                    }.orEmpty()
+                //  「应用控制」那两行要一枚子标题：当前绑的是哪个应用（用户口径：选中
+                //  「打开应用 / 结束应用」之后再打开这层菜单，标题下面要写出是哪个应用）。
+                //  哪一格属于这一族由模型答（`isAppFamilyTile`），界面不比 token。
+                //  别的行不查名字 —— `boundAppName` 要走 `PackageManager`（分身那档还问
+                //  `UserManager`），没用到它的菜单不该为它掏 binder。
+                val boundApp =
+                    if (ActionCatalog.isAppFamilyTile(menuTile.tile)) {
+                        //  菜单行宽，要带「具体是哪一个」：这两行的行标题只说打开 / 结束
+                        current?.let { boundAppName(it, withDetail = true) }
+                    } else {
+                        null
+                    }
+                modeEntries(menuTile.tile.label, modes, current, { spec -> boundRowSummary(spec, current, boundApp) }) { picked ->
+                    // 这一档还有后续：收菜单、起弹窗（顺序反了会闪一帧空菜单）。
+                    // 两种后续都在这两支里：亮度的百分比（滑杆）、系统开关的三态（选择器）。
+                    if (ActionCatalog.brightnessModeOf(picked.token) != null) {
+                        brightEntry = picked
+                        onDismiss()
+                    } else if (ActionCatalog.volumeModeOf(picked.token) != null ||
+                        ActionCatalog.ringerVolumeModeOf(picked.token) != null
+                    ) {
+                        //  媒体音量与铃声音量**共用一个槽**：两条命令的三档长得一样，
+                        //  后面那层百分比弹窗按 token 前缀自己认出是哪一族（见 `VolumePopup`）。
+                        volumeEntry = picked
+                        onDismiss()
+                    } else if (ActionCatalog.stateMenu(picked.token) != null) {
+                        stateEntry = picked
+                        onDismiss()
+                    } else if (ActionCatalog.hasDeeperLevel(picked)) {
+                        // 这一行自己还带一层（灵感语音 → 开始 / 结束）：收菜单、起选择器
+                        //  判据**不是** `modeMenu(picked.token) != null`：媒体控制那层菜单的
+                        //  首行（「播放/暂停」）与格子共用同一串 token，那张表就是它自己所在的
+                        //  这一层 —— 照 `modeMenu` 判会再弹一张一模一样的清单（真机反馈
+                        //  「点播放/暂停时弹出个多余的选择器」）。见 `hasDeeperLevel`。
+                        nestedEntry = picked
+                        onDismiss()
+                    } else {
+                        onDismiss()
+                        onPick(picked)
+                    }
+                }
             },
     )
 
@@ -142,6 +139,124 @@ internal fun SettingsPage.ModeMenuPopups(
     VolumePopup(volumeEntry, current, onDismiss = { volumeEntry = null }, onPick = onPick)
     TimerPopup(timerTile, current, onDismiss = onDismiss, onPick = onPick)
     NestedPickerPopup(nestedEntry, current, onDismiss = { nestedEntry = null }, onPick = onPick)
+}
+
+/**
+ * 入口格那层选择器在**整页选择器里面**的样子 —— 与 [ModeMenuPopups] 同一套后续判断，
+ * 只是第一层从贴着锚点的菜单换成居中的单选弹窗，留在当前整页上继续选。
+ *
+ *  给 `ActivityDialogPreference` / 动作整页选择器用：点「系统开关 / 录屏 / 亮度…」这类还需要
+ *  挑一档的动作时，不返回上一页再弹，而是把下一层弹窗直接叠在这张整页上；取消就回到这张页的
+ *  列表，选完最终一档才由调用方收起整页。
+ *
+ * @param spec 刚才在整页里点中的那一格（`null` = 没有；清空只收弹窗，整页由调用方收起）
+ * @param current 当前绑的动作（`null` = 不知道，谁都不打勾）
+ * @param onDismiss 这一档没有选结果就收了（取消 / 返回）；调用方只清 [spec]，整页继续保留
+ * @param onPick 选到了最终一档；调用方收起整页并落盘
+ */
+@Composable
+internal fun SettingsPage.ModeMenuPickerDialog(
+    spec: ActionCatalog.Spec?,
+    current: Action?,
+    onDismiss: () -> Unit,
+    onPick: (ActionCatalog.Spec) -> Unit,
+) {
+    //  后续几问各自的槽：与 [ModeMenuPopups] 完全同一套，只是在弹窗模式里流转。
+    var stateEntry by remember { mutableStateOf<ActionCatalog.Spec?>(null) }
+    var brightEntry by remember { mutableStateOf<ActionCatalog.Spec?>(null) }
+    var volumeEntry by remember { mutableStateOf<ActionCatalog.Spec?>(null) }
+    var nestedEntry by remember { mutableStateOf<ActionCatalog.Spec?>(null) }
+    //  退场期间照最后画过的那一档画（spec 被调用方清空后还要撑完收起动画）。
+    val lastSpec = remember { LastPick() }
+    spec?.let { lastSpec.entry = it }
+    val shown = spec ?: lastSpec.entry
+    //  这两个弹窗的「开没开」只认本轮传进来的 [spec]；[shown] 只是退场期间留着画的旧内容。
+    val stateTile = spec?.takeIf { ActionCatalog.stateChoices(it.token) != null }
+    val timerTile = spec?.takeIf { ClockCatalog.isTimerTile(it.token) }
+    val dedicatedPopup = stateTile != null || timerTile != null
+    val followUpActive =
+        stateEntry != null || brightEntry != null || volumeEntry != null || nestedEntry != null
+    val modes = shown?.let { ActionCatalog.modeMenu(it.token) }.orEmpty()
+    val boundApp =
+        if (shown != null && ActionCatalog.isAppFamilyTile(shown)) {
+            current?.let { boundAppName(it, withDetail = true) }
+        } else {
+            null
+        }
+    val selectedIndex =
+        modes.indexOfFirst { row -> current?.let { ActionCatalog.isBound(row, it) } == true }
+    SinglePickerDialog(
+        show = spec != null && !dedicatedPopup && !followUpActive,
+        title = shown?.label.orEmpty(),
+        options =
+            modes.map { row ->
+                val bound = current?.let { ActionCatalog.isBound(row, it) } == true
+                PickerOption(
+                    label = row.label,
+                    summary = if (bound) boundRowSummary(row, current, boundApp) else null,
+                    icon = tileIcon(row),
+                )
+            },
+        selectedIndex = selectedIndex,
+        onDismiss = onDismiss,
+        onPick = { index ->
+            val picked = modes.getOrNull(index) ?: return@SinglePickerDialog
+            if (ActionCatalog.brightnessModeOf(picked.token) != null) {
+                brightEntry = picked
+            } else if (ActionCatalog.volumeModeOf(picked.token) != null ||
+                ActionCatalog.ringerVolumeModeOf(picked.token) != null
+            ) {
+                volumeEntry = picked
+            } else if (ActionCatalog.stateMenu(picked.token) != null) {
+                stateEntry = picked
+            } else if (ActionCatalog.hasDeeperLevel(picked)) {
+                nestedEntry = picked
+            } else {
+                onPick(picked)
+            }
+        },
+    )
+    //  录屏 / 计时器这两格没有菜单层，点开直接就是它们自己的弹窗。
+    StateChoicesPopup(stateTile, current, onDismiss = onDismiss, onPick = onPick)
+    TimerPopup(timerTile, current, onDismiss = onDismiss, onPick = onPick)
+    //  后续弹窗：弹窗组件在确认时会先调 onDismiss 再调 onPick，所以 onDismiss 只清自己这一槽并
+    //  通知调用方清掉当前 spec；最终回调用外层 onPick 收起整页并落盘。
+    SwitchStatePopup(
+        stateEntry,
+        current,
+        onDismiss = {
+            stateEntry = null
+            onDismiss()
+        },
+        onPick = onPick,
+    )
+    BrightnessPopup(
+        brightEntry,
+        current,
+        onDismiss = {
+            brightEntry = null
+            onDismiss()
+        },
+        onPick = onPick,
+    )
+    VolumePopup(
+        volumeEntry,
+        current,
+        onDismiss = {
+            volumeEntry = null
+            onDismiss()
+        },
+        onPick = onPick,
+    )
+    NestedPickerPopup(
+        nestedEntry,
+        current,
+        onDismiss = {
+            nestedEntry = null
+            onDismiss()
+        },
+        onPick = onPick,
+    )
 }
 
 /**
@@ -178,7 +293,7 @@ private fun SettingsPage.StateChoicesPopup(
     SinglePickerDialog(
         show = tile != null,
         title = owner,
-        labels = rows.map { row -> stateRowLabel(row, owner) },
+        options = rows.map { row -> PickerOption(label = stateRowLabel(row, owner)) },
         selectedIndex = selectedIndex,
         onDismiss = onDismiss,
         onPick = { index ->
@@ -222,7 +337,7 @@ private fun SettingsPage.SwitchStatePopup(
     SinglePickerDialog(
         show = entry != null,
         title = switchName,
-        labels = states.map { state -> stateRowLabel(state, switchName) },
+        options = states.map { state -> PickerOption(label = stateRowLabel(state, switchName)) },
         selectedIndex = selectedIndex,
         onDismiss = onDismiss,
         onPick = { index ->
@@ -264,7 +379,7 @@ private fun SettingsPage.NestedPickerPopup(
     SinglePickerDialog(
         show = entry != null,
         title = owner,
-        labels = rows.map { row -> stateRowLabel(row, owner) },
+        options = rows.map { row -> PickerOption(label = stateRowLabel(row, owner)) },
         selectedIndex = selectedIndex,
         onDismiss = onDismiss,
         onPick = { index ->
@@ -429,12 +544,12 @@ private class LastPick {
  *  「切换%s」）：录屏 / 录音那三档的后缀是 `_start` / `_stop`，落进「其余」那支就变成
  *  「切换录屏」—— 而字典里那条本来就叫「开始录屏」，等于同一个动作在字典与拼装里各写一遍。
  *  现在只认「动词 + 名字」一种形状，词与名之间要不要空格交给译文
- *  （[Strings.COMMON_VERB_NAME_FORMAT]）。
+ *  （["common_verb_name_format"]）。
  */
 private fun stateRowLabel(
     state: ActionCatalog.Spec,
     ownerName: String,
-): String = I18n.format(Strings.COMMON_VERB_NAME_FORMAT, state.label, ownerName)
+): String = I18n.format("common_verb_name_format", state.label, ownerName)
 
 /**
  * 入口格那一层菜单的行（响铃四档 / 媒体五档 / 系统开关那串）。
@@ -446,9 +561,9 @@ private fun stateRowLabel(
  * 那一行的标题（响铃状态 / 媒体控制 / 系统导航 / 系统按键）。这一层是压在一级上面的另一张浮层，
  * 没有这行小标题时只看得到「静音 / 振动」这几项，认不出自己是点哪个入口进来的。
  *
- * 行之间的分隔线按行自己带的那一档给（[ActionCatalog.Spec.dividerBefore]）：标了的用**加深带**
+ * 菜单默认不给分隔线；标了 [ActionCatalog.Spec.dividerBefore] 的行前面画一条细线，
  * 把菜单切成两段（媒体控制的「播放 / 暂停 / 播放 / 暂停」与「上一首 / 下一首」、响铃状态的
- * 「循环」与那三档），其余仍是相邻两行那条细线。
+ * 「循环」与那三档）。
  *
  * @param parentTitle 父标题（一级菜单里那一行的标题）
  * 每一行的字形按需取（[tileIcon]）—— 这一层只建真被画到的那些行。
@@ -464,8 +579,8 @@ private fun modeEntries(
     selectedSummary: (ActionCatalog.Spec) -> String? = { null },
     onPick: (ActionCatalog.Spec) -> Unit,
 ): List<MenuEntry> =
-    // 这一层只有「标题 + 一组选项」：小标题下面那条细线与行间细线都由菜单自己加。
-    //  组内再要分组靠 `spec.dividerBefore`（那一行前面换成加深带）。
+    // 这一层只有「标题 + 一组选项」：小标题下与普通行间都不画线。
+    //  组内再要分组靠 `spec.dividerBefore`（那一行前面画一条分隔线）。
     listOf(
         MenuEntry.Section(
             title = parentTitle,
@@ -488,7 +603,7 @@ private fun modeEntries(
                         //  弹窗，不是第二层菜单，行尾再挂个「下一层」记号说反了；不留这一格，行也算得宽。
                         //  例外只有「打开应用 / 结束应用」：它们点下去是**另一张页面**（挑应用），
                         //  与网格里那些跳页的格子同一件事 —— 行尾留出那一格，字形用默认右箭头
-                        //  （`PageIcons.EnterArrow`，与网格、列表同一颗）。
+                        //  （COUI 2 的官方右箭头）。
                         submenu = opensAppPicker(spec),
                         dividerBefore = spec.dividerBefore,
                         onPick = { onPick(spec) },

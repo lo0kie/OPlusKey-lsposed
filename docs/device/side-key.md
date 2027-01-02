@@ -691,3 +691,18 @@ Power 仍在按住，就从候选表补出音量下，导致单按 Power 误触�
 判据：`ChordGuard` 只吞 ROM 判定，绝不根据候选表合成 `DOWN`。模块组合的成员只能来自真实
 `KeyEvent`：策略层、`OplusKeyEventUtil.needIntercept` 前置口或 `PhoneWindowManagerExtImpl`
 前置口。
+
+## 四十六、ROM 组合判定的「已消费」位会跳过音量键的原生处理（反编译 services，2026-12-27，PLK110 / ColorOS 17.0.2）
+
+`com.android.server.input.KeyCombinationManager#isKeyConsumed(KeyEvent): boolean`：`mTriggeredRule`
+的键码命中就返回 true。`KeyGestureController.interceptMultiKeyCombination` 拿到 true 就 `return -1`，
+policyFlags 的 262144（`isKeyGestureTriggered`）随之置位，`PhoneWindowManager.interceptKeyBeforeQueueing`
+这一路就跳过音量键的原生音量处理。
+
+电源 + 音量减被 ROM 的 two-key rule 触发（`Performing combination rule : KEYCODE_VOLUME_DOWN + KEYCODE_POWER`）
+之后，即使 `ChordGuard` 把截图（`KeyGestureController.handleKeyGesture`）吞掉，`isKeyConsumed` 仍为 true
+⇒ 音量减不调音量。判据行：`KEYLOG_PhoneWindowManager: interceptKeyBeforeQueueing … isKeyGestureTriggered=true`，
+而同时刻 `MediaSessionService.dispatchVolumeKeyEvent` 一行都没有。
+
+同类的判定口还有 `getKeyInterceptTimeout(int): long`（`interceptMultiKeyCombination` 用它算还要等多久）
+与 `interceptKey(KeyEvent, boolean): boolean`（`KEYLOG_KeyCombinationManager: down true downTime …` 的来源）。

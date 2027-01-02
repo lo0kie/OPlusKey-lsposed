@@ -201,8 +201,9 @@ android.app.OplusActivityManager#startZoomWindow(Intent, Bundle, int userId, Str
 - **顺带核过**：事件 2002 对**普通全屏任务无效** —— 对 `com.oplus.gesture` 的一份普通全屏任务发 2002，服务端日志只有
   `exitFlexibleTaskWindowInnerLocked exitTo:5` +
   `resetWhenEndExit … fwOptMode-> 0`，屏幕不动。它是「柔性任务」专用收缩，不是「任意任务 → 小窗」。
-- **备查（模块里没用）**：同一支接口发 2003 / 2001 可以驱动**已存在的小窗**关闭 / 转全屏； `notifyFlexibleTaskEvent`
-  这层无权限闸，是这族里唯一「随便谁都能调」的写接口。
+- **关闭小窗**：应用控制的「关闭小窗」枚举任务表里所有小窗 taskId，对每一个发
+  `notifyFlexibleTaskEvent(taskId, 2003, Bundle{notify_event_async=true})`；ColorOS 17 允许两个小窗，
+  必须逐个枚举，不能只取第一个。这层无权限闸，是这族里唯一「随便谁都能调」的写接口。
 
 ## 17.6.3 「把现有任务原地收成小窗」的正门：`startActivityFromRecentsForFlexible`（2026-10-14 真机实证）
 

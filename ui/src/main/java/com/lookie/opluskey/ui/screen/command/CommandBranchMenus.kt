@@ -2,7 +2,6 @@ package com.lookie.opluskey.ui.screen.command
 
 import androidx.compose.runtime.Composable
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.BATTERY_ABOVE
 import com.lookie.opluskey.core.model.BATTERY_BELOW
@@ -15,8 +14,6 @@ import com.lookie.opluskey.core.present.conditionValueLabel
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.dialog.NumberDialog
 import com.lookie.opluskey.ui.dialog.NumberPrompt
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.kit.MenuEntry
 import com.lookie.opluskey.ui.kit.PageMenu
 import com.lookie.opluskey.ui.model.icon.PageIcons
@@ -25,9 +22,9 @@ import com.lookie.opluskey.ui.state.binding.BranchDraft
 import com.lookie.opluskey.ui.state.picker.AppPickerState
 
 /** 电量阈值窗刚打开时的起点 —— 低于 / 高于 / 等于各给一个常见刻度。 */
-private const val BATTERY_LOW_START = 20
-private const val BATTERY_HIGH_START = 80
-private const val BATTERY_EQUAL_START = 50
+internal const val BATTERY_LOW_START = 20
+internal const val BATTERY_HIGH_START = 80
+internal const val BATTERY_EQUAL_START = 50
 
 // 分叉那几张菜单 —— 第一层（行本身：停用 / 删除）、条件种类菜单（每种一行）、取值二级。
 //
@@ -57,14 +54,13 @@ internal fun SettingsPage.BranchMenus(
 }
 
 /**
- * 行尾那颗「更多」菜单 —— 停用 / 启用、删除。
+ * 场景块小标题那颗「更多」菜单 —— 添加场景、停用 / 启用、删除。
  *
- *  这一颗只管**这一行本身现在怎么样**：判定的顺序就是表里的先后，这一页不给挪位置；
- *  「再加一条条件」也归块末尾那一行（`CommandBranches` 的 `addRow`），不在这里再开一个入口 ——
- *  同一件事摆两处，用户还得在两处之间对号。
+ *  判定的顺序就是表里的先后，这一页不给挪位置；「添加场景」与块末尾那一行
+ *  （`CommandBranches` 的「添加场景」）走同一个 [appendCondition]，效果完全一致。
  *
  *  删除仍是这一页唯一不可逆的动作：菜单里点「删除」先弹确认窗，确认之后那一下就写盘，
- *  不再等右下角 FAB 再点一次；它单占一段（加深带隔开）。
+ *  不再等右下角 FAB 再点一次；它单占一段（分隔线隔开）。
  */
 @Composable
 private fun SettingsPage.BranchRowMenu(
@@ -73,16 +69,33 @@ private fun SettingsPage.BranchRowMenu(
 ) {
     val at = menus.menuAt
     PageMenu(
+        show = at in rules.indices,
         entries =
             buildList {
+                //  与块末尾那一行同一个动作：直接跳页挑一条条件，选定后才追加。
+                add(
+                    MenuEntry.Row(
+                        title = I18n.get("command_branch_add"),
+                        icon = PageIcons.StepAdd,
+                        enabled = at in rules.indices && rules[at].conditions.size < SceneRule.MAX_CONDITIONS,
+                    ) {
+                        menus.menuAt = -1
+                        openConditionPicker(
+                            title = I18n.get("command_branch_add"),
+                            ruleAt = at,
+                            slot = -1,
+                            currentKind = null,
+                        )
+                    },
+                )
                 //  停用 / 启用 —— 这一行现在怎么样。行本体在 `CommandBranches.kt`：这边只摆菜单，那边摆行。
                 add(branchToggleRow(rules, at, menus))
                 add(
                     MenuEntry.Row(
-                        title = I18n.get(Strings.COMMON_DELETE),
+                        title = I18n.get("common_delete"),
                         icon = PageIcons.CommandDelete,
                         danger = true,
-                        // 删除与上面那一档不是一类：一条加深带隔开
+                        // 删除与上面那一档不是一类：一条分隔线隔开
                         dividerBefore = true,
                     ) {
                         //  先弹确认窗（见 `BranchDeleteDialog`）：删除不可逆，这里不直接写盘。
@@ -91,8 +104,7 @@ private fun SettingsPage.BranchRowMenu(
                         menus.deleteAt = at
                     },
                 )
-            }.takeIf { at in rules.indices }
-                .orEmpty(),
+            },
         preciseClick = menus.menuAnchor,
         onDismiss = { menus.menuAt = -1 },
     )
@@ -132,12 +144,8 @@ private fun SettingsPage.BranchConditionFlow(
             tick()
             val condIndex = menus.timeCondIndex
             menus.timeAt = AppPickerState.NOT_FOR_BRANCH
-            //  **时间区间不许重叠**：同一档手势下两条区间一重叠，先命中的那条永远赢、后一条永远
-            //  轮不到，而界面上两行都好好列着。选完就拦（与「同一个应用只能当一次条件」同一套），
-            //  窗已经关了 —— 提示里说清楚，让用户回去改。
-            if (branchTimeOverlaps(range, timeAt, condIndex)) {
-                hint(I18n.get(Strings.COMMAND_COND_TIME_OVERLAP))
-            } else {
+            //  时间区间不许重叠：同一档手势下两条区间一重叠，先命中的那条永远赢、后一条永远轮不到。
+            if (!branchTimeOverlaps(range, timeAt, condIndex)) {
                 applyBranchCondition(draft, timeAt, condIndex, BranchCondition.of(ConditionKind.TIME, range))
             }
         },
@@ -188,58 +196,7 @@ private fun SettingsPage.BranchConditionFlow(
 }
 
 /**
- * 「这一块再加一条条件」—— 入口是**卡片末尾那一行**（`CommandBranches` 的 `addRow`）。
- *
- *  一句话说的是「这一块的场景再多一条」。放在卡片末尾是用户口径
- *  （不必点「更多」再找，列表滚到哪儿就能就地加）。
- *
- *  判据是「**还没有可用的条件**」，不是「最后一条是空的」：条件列表为空时页面同样已经摆了
- *  一行「未选择条件」占位，那也是「有待配的一行」—— 再插一条就变成两行都空，用户还得分清
- *  哪行是刚加的。
- *
- *  空条件在执行侧永不成立（`BranchCondition.isUsable` 假），`isReady` 为假会拦住保存 ——
- *  正好是「还没配完」该有的样子；页面上那一行显示「未选择条件」，点它才开菜单。
- */
-internal fun SettingsPage.appendCondition(
-    draft: BranchDraft,
-    at: Int,
-    menus: BranchMenuState,
-) {
-    menus.menuAt = -1
-    //  整页闸门（主开关 / 链路 / 只读）与行上那颗同一个判据：只盖行、不盖这里的话，
-    //  只读态下还能往块里塞一条空条件（见 `branchWritableHint`）。
-    branchWritableHint()?.let { reason ->
-        hint(reason, slot = HINT_SLOT_DISABLED)
-        return
-    }
-    val old = draft.scenes.getOrNull(at) ?: return
-    //  **一块到顶了**：九条之后不再加（`SceneRule.MAX_CONDITIONS`）。卡片末尾那一行到这一档
-    //  自己就置灰了，这里再拦一道 —— 菜单里那一行与手改配置都不该越过它。
-    if (old.conditions.size >= SceneRule.MAX_CONDITIONS) {
-        hint(
-            I18n.format(Strings.COMMAND_BRANCH_CONDITION_LIMIT, SceneRule.MAX_CONDITIONS),
-            slot = HINT_SLOT_DISABLED,
-        )
-        return
-    }
-    val pending = old.conditions.isEmpty() || old.conditions.lastOrNull()?.isUsable == false
-    if (pending) {
-        //  与其它「为什么这一步做不了」共用同一个位
-        hint(
-            I18n.get(Strings.COMMAND_BRANCH_CONDITION_PENDING),
-            slot = HINT_SLOT_DISABLED,
-        )
-        return
-    }
-    val (next, insertedAt) = old.addingConditionAt(BranchCondition(""))
-    draft.update(at, next)
-    //  刚插的那一条先收起再展开（见 `BranchMenuState.freshCond`）
-    menus.freshCond = CondRef(at, insertedAt)
-}
-
-/**
- * 「删除这一条条件」那一行（**最后一条不给删**：删到 0 条等于「这条规则还没配完」，
- * 而「不要这条规则」有行尾菜单里那个删除）。
+ * 「删除这一条条件」那一行 —— 可以删到 0 条，「还没配完」由保存时的校验拦截。
  *
  *  抽成一支只为把 [BranchConditionMenu] 压回 `LongMethod` 的阈值。
  *
@@ -251,9 +208,9 @@ internal fun SettingsPage.conditionDeleteRow(
     at: Int,
     menus: BranchMenuState,
 ): MenuEntry.Row? {
-    if (conditions.size <= 1 || condIndex < 0) return null
+    if (condIndex !in conditions.indices) return null
     return MenuEntry.Row(
-        title = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("common_delete"),
         icon = PageIcons.CommandDelete,
         danger = true,
         dividerBefore = true,
@@ -294,17 +251,14 @@ internal fun SettingsPage.applyBranchCondition(
         //  能用的那一条 ⇒ 原地换；还没配完的占位 ⇒ 选完这一下按种类归位（见 `placingCondition`）。
         //  「再加一条条件」越界传 `-1` 时也是新添，不会退回改第 0 条。
         draft.update(index, old.placingCondition(condIndex, condition).first)
-        //  **这里不设 `freshCond`**：新加的那一行在 `appendCondition` 插入占位时已经播过进场，
-        //  选好种类只是把这一行换内容（可能并进同类）；改种类、单条场景切换更不是又一次插入。
-        //  再设一次会把同一条已存在的行按「新行」收起来再展开 —— 就是多出来的那一次添加动画。
     }
 }
 
 /**
  * 删掉这一块的第 [condIndex] 条条件。
  *
- *  **最后一条不删**（调用方也只在两条以上时才给入口）：删到 0 条等于「这条规则还没配完」，
- * 而用户想表达的「不要这条规则」有行尾菜单里那个删除。这里再兜一次，免得以后多一个入口忘了。
+ *  可以删到 0 条：「还没配完」由保存时的 [SettingsPage.branchRulesBlockedReason] 拦截，
+ *  不在交互入口上夹死（与命令步骤的删除口径一致）。
  */
 internal fun SettingsPage.deleteBranchCondition(
     draft: BranchDraft,
@@ -312,7 +266,6 @@ internal fun SettingsPage.deleteBranchCondition(
     condIndex: Int,
 ) {
     val old = draft.scenes.getOrNull(index) ?: return
-    if (old.conditions.size <= 1) return
     if (condIndex !in old.conditions.indices) return
     draft.update(index, old.withoutCondition(condIndex))
     XLog.w("系统场景：第 ${index + 1} 条规则删掉第 ${condIndex + 1} 条场景（剩 ${old.conditions.size - 1} 条）")

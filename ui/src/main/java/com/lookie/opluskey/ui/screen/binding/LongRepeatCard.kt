@@ -3,10 +3,8 @@ package com.lookie.opluskey.ui.screen.binding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.KeyConfig
@@ -23,10 +21,9 @@ import com.lookie.opluskey.ui.model.text.releaseActionTitle
 import com.lookie.opluskey.ui.row.LongPressSections
 import com.lookie.opluskey.ui.row.LongPressSettingsCard
 import com.lookie.opluskey.ui.row.LongPressSpec
+import com.lookie.opluskey.ui.screen.command.ActionPickerFilter
+import com.lookie.opluskey.ui.screen.command.ActionPickerSpec
 import com.lookie.opluskey.ui.screen.command.StepPickerPage
-import com.lookie.opluskey.ui.screen.command.StepPickerSheet
-import com.lookie.opluskey.ui.screen.command.StepSheetFilter
-import com.lookie.opluskey.ui.screen.command.StepSheetSpec
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.wire.appNameOf
@@ -47,8 +44,7 @@ import com.lookie.opluskey.ui.write.write
  *
  * @param target 这一档往哪儿写（单键的一档 / 组合键的一档）—— 读参数、写改动都按它来
  * @param pageEnabled 整页闸门（总闸 + 链路就绪 + 配置可写）
- * @param disabledReason 非 null ⇒ **整张卡**再压一道灰（`pageEnabled` 之外的原因，如「跟随默认」）——
- *   点灰行时说的就是这一句
+ * @param disabledReason 非 null ⇒ **整张卡**再压一道灰（`pageEnabled` 之外的原因，如「跟随默认」）
  */
 @Composable
 internal fun SettingsPage.LongPressCard(
@@ -62,8 +58,7 @@ internal fun SettingsPage.LongPressCard(
     //  场景块不是「一份设置」（`ownerIn` 回 null）⇒ 按公共那一份算。
     val hapticOn = (target.ownerIn(cfg) as? OwnSettings)?.let { cfg.effectiveFor(it).vibrate } ?: cfg.global.vibrate
     //  整张卡的置灰只有两个来源：整页闸门、调用点给的额外原因（这一档根本不归这一页管）。
-    val blockedReason = longPressBlockedReason(pageEnabled, disabledReason)
-    val blocked = blockedReason != null
+    val blocked = longPressBlockedReason(pageEnabled, disabledReason) != null
     //  「额外动作」这一行的取值**不滤 `Action.None`**：无操作就是这一档的默认值，不是「还没配」。
     //  滤掉它会让界面多出一个「未设置」状态 —— 那与「无操作」是同一个意思，却要另配文案与图标（原先那颗还借了网格里「系统按键」的，撞了）。
     //  「跟随默认」只属于场景块的三档：历史配置里可能已经存进来过（那一版抽屉把它列在了这一行），
@@ -72,7 +67,6 @@ internal fun SettingsPage.LongPressCard(
     //  **读的是 `releaseSlot`，不是 `owner`**：这一族在场景块上归**草稿里那一块**（`BindingTarget.releaseSlot`），拿 `owner` 读会读成整颗键那份。
     val slot = target.releaseSlot(cfg)
     val releaseAction = slot.action.takeUnless { it is Action.Follow } ?: Action.None
-    var pickingRelease by remember { mutableStateOf(false) }
     LongPressSettingsCard(
         LongPressSpec(
             repeat = owner.longRepeat,
@@ -100,7 +94,6 @@ internal fun SettingsPage.LongPressCard(
             enabled = !blocked,
             delayEnabled = !blocked,
             sections = sectionsFor(target),
-            blockedReason = blockedReason,
             repeatBlockedReason = repeatBlockedReason(target.actionIn(cfg)),
             onRepeat = { on -> edit(target, LongPressEdit(repeat = on)) { "long_repeat=${if (on) 1 else 0}" } },
             onVibrate = { on ->
@@ -127,38 +120,28 @@ internal fun SettingsPage.LongPressCard(
                 }
             },
             onReleaseToggle = { on -> editRelease(target, on = on) },
-            onReleasePick = { pickingRelease = true },
+            releasePicker =
+                ActionPickerSpec(
+                    current = releaseAction,
+                    onPick = { token -> editRelease(target, action = Action.parse(token)) },
+                    onOpenPicker = { page ->
+                        when (page) {
+                            //  目标还是这一档：挑完回来写的就是它的松手格（场景块由 sceneAt 带过去）
+                            StepPickerPage.App -> openAppPickerForRelease(combo = target.comboId, sceneAt = target.sceneAt)
+
+                            StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, combo = target.comboId, sceneAt = target.sceneAt)
+                        }
+                    },
+                    dialogTitle = I18n.get("binding_long_press_release_title"),
+                    //  「无操作」也要列：松手那一下本来就是可选的一步，「配了但这次不做事」是一档真取值
+                    filter = ActionPickerFilter(includeNone = true),
+                ),
         ),
     )
     //  「关掉松手时触发会让按住手势失效」那一问 —— 整张卡挂一次（它是这一位的唯一入口）
     FireReleaseOffDialog()
     //  「每次触发都振动」拨不动时那一窗（振动反馈没开，见上面 `onVibrate`）
     RepeatVibrateBlockedDialog()
-    //  挑额外动作：与命令页「挑一步」**同一个抽屉**（项目里挑动作只有这一个清单）。
-    StepPickerSheet(
-        show = pickingRelease,
-        sheet =
-            StepSheetSpec(
-                title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_TITLE),
-                current = releaseAction,
-                onOpenPicker = { page ->
-                    pickingRelease = false
-                    when (page) {
-                        //  目标还是这一档：挑完回来写的就是它的松手格（场景块由 sceneAt 带过去）
-                        StepPickerPage.App -> openAppPickerForRelease(combo = target.comboId, sceneAt = target.sceneAt)
-
-                        StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, combo = target.comboId, sceneAt = target.sceneAt)
-
-                        //  变量那一格这一趟不列（见 `StepSheetFilter.excludeTiles`），走不到这里
-                        StepPickerPage.Vars -> Unit
-                    }
-                },
-                onPick = { token -> editRelease(target, action = Action.parse(token)) },
-                onDismiss = { pickingRelease = false },
-                //  「无操作」也要列：松手那一下本来就是可选的一步，「配了但这次不做事」是一档真取值
-                filter = StepSheetFilter(excludeTiles = true, includeNone = true),
-            ),
-    )
 }
 
 /** 把一次长按改动写回这一档；滑杆要「写盘成没成」，所以回一个布尔。 */
@@ -214,10 +197,10 @@ private fun sectionsFor(target: BindingTarget): LongPressSections =
  */
 internal fun SettingsPage.repeatBlockedReason(current: Action): String? {
     if (isSerialCommand(configState.commands.value, current.token)) {
-        return I18n.get(Strings.BINDING_SERIAL_UNSUPPORTED_REPEAT)
+        return I18n.get("binding_serial_unsupported_repeat")
     }
     val voice = (current as? Action.Oplus)?.feature?.let(RomProfile::isVoiceMemory) == true
-    return if (voice) I18n.get(Strings.BINDING_VOICE_UNSUPPORTED_REPEAT) else null
+    return if (voice) I18n.get("binding_voice_unsupported_repeat") else null
 }
 
 /**
@@ -242,7 +225,7 @@ private fun longPressBlockedReason(
             //  三种原因共用这一档（主开关 / 链路未就绪 / 配置只读），所以只能说**通用**的那一句 ——
             //  报「按键绑定已关闭」会让用户去翻一颗本来好好的开关（`STATUS_KEY_DISABLED` 的正文
             //  说的就是「按键绑定」这件事）。
-            I18n.get(Strings.STATUS_PAGE_LOCKED)
+            I18n.get("status_page_locked")
         }
 
         else -> {
@@ -265,7 +248,6 @@ private fun longPressBlockedReason(
  *  连续触发（+ 每次触发都振动 + 连续触发间隔）/ 长按延迟，参数是这一档自己的。
  *
  * @param pageEnabled 整页闸门（总闸 + 链路 + 配置可写）
- * @param disabledReason 非 null ⇒ 整张卡再压一道灰（`pageEnabled` 之外的原因，如「跟随默认」）
  */
 @Composable
 internal fun SettingsPage.ClickThenLongCard(
@@ -273,7 +255,6 @@ internal fun SettingsPage.ClickThenLongCard(
     /** 这一档的开关开着吗 —— 关着时整组设置压灰（「没有启用就不让它配」）。 */
     switchOn: Boolean,
     pageEnabled: Boolean,
-    disabledReason: String? = null,
     /**
      * 摆哪几族行。绑定页那一档用 [LongPressSections.NoDelay]：三档共用的那一根长按延迟不摆在这里
      * （单键那一份在「单键」那张卡、组合那一份在「按住组合」那张卡）。
@@ -342,7 +323,6 @@ internal fun SettingsPage.ClickThenLongCard(
 
     fun write(f: (KeyConfig) -> KeyConfig) = commit(id, f)
     val picked = release()
-    var picking by remember { mutableStateOf(false) }
     LongPressSettingsCard(
         LongPressSpec(
             repeat = repeatOn(),
@@ -367,16 +347,6 @@ internal fun SettingsPage.ClickThenLongCard(
                         else -> key.tripleThenLong
                     },
                 ),
-            blockedReason =
-                disabledReason
-                    ?: when {
-                        !pageEnabled -> I18n.get(Strings.STATUS_KEY_DISABLED)
-
-                        //  这一档没开：整组压灰并说明「先启用」，不是页面停用
-                        !switchOn -> I18n.get(Strings.STATUS_THEN_LONG_NOT_ENABLED)
-
-                        else -> null
-                    },
             onRepeat = { on ->
                 write {
                     when (count) {
@@ -427,37 +397,29 @@ internal fun SettingsPage.ClickThenLongCard(
                     }
                 }
             },
-            onReleasePick = { picking = true },
-        ),
-    )
-    RepeatVibrateBlockedDialog()
-    StepPickerSheet(
-        show = picking,
-        sheet =
-            StepSheetSpec(
-                title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_TITLE),
-                current = picked,
-                onOpenPicker = { page ->
-                    picking = false
-                    when (page) {
-                        StepPickerPage.App -> openAppPickerForRelease(chain = true)
-                        StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, chain = true)
-                        StepPickerPage.Vars -> Unit
-                    }
-                },
-                onPick = { token ->
-                    val action = Action.parse(token)
-                    write {
-                        when (count) {
-                            1 -> it.copy(clickThenLongRelease = action)
-                            2 -> it.copy(doubleThenLongRelease = action)
-                            else -> it.copy(tripleThenLongRelease = action)
+            releasePicker =
+                ActionPickerSpec(
+                    current = picked,
+                    onPick = { token ->
+                        val action = Action.parse(token)
+                        write {
+                            when (count) {
+                                1 -> it.copy(clickThenLongRelease = action)
+                                2 -> it.copy(doubleThenLongRelease = action)
+                                else -> it.copy(tripleThenLongRelease = action)
+                            }
                         }
-                    }
-                },
-                onDismiss = { picking = false },
-                filter = StepSheetFilter(excludeTiles = true, includeNone = true),
-            ),
+                    },
+                    onOpenPicker = { page ->
+                        when (page) {
+                            StepPickerPage.App -> openAppPickerForRelease(chain = true)
+                            StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, chain = true)
+                        }
+                    },
+                    dialogTitle = I18n.get("binding_long_press_release_title"),
+                    filter = ActionPickerFilter(includeNone = true),
+                ),
+        ),
     )
 }
 
@@ -469,7 +431,6 @@ internal fun SettingsPage.ClickThenLongCard(
  *  这里只把这一档的参数递进去、把改动写回这一条组合。
  *
  * @param pageEnabled 整页闸门（总闸 + 链路 + 配置可写）
- * @param disabledReason 非 null ⇒ 整张卡再压一道灰（`pageEnabled` 之外的原因）
  */
 @Composable
 internal fun SettingsPage.ComboMemberChainCard(
@@ -477,7 +438,6 @@ internal fun SettingsPage.ComboMemberChainCard(
     count: Int,
     switchOn: Boolean,
     pageEnabled: Boolean,
-    disabledReason: String? = null,
     sections: LongPressSections = LongPressSections.NoDelay,
 ) {
     val cfg = configState.config.value
@@ -540,7 +500,6 @@ internal fun SettingsPage.ComboMemberChainCard(
 
     fun write(f: (ComboKey) -> ComboKey) = commitCombo(combo.id, f)
     val picked = release()
-    var picking by remember { mutableStateOf(false) }
     LongPressSettingsCard(
         LongPressSpec(
             repeat = repeatOn(),
@@ -565,16 +524,6 @@ internal fun SettingsPage.ComboMemberChainCard(
                         else -> combo.memberTripleThenLong
                     },
                 ),
-            blockedReason =
-                disabledReason
-                    ?: when {
-                        !pageEnabled -> I18n.get(Strings.STATUS_KEY_DISABLED)
-
-                        //  这一档没开：整组压灰并说明「先启用」，不是页面停用
-                        !switchOn -> I18n.get(Strings.STATUS_THEN_LONG_NOT_ENABLED)
-
-                        else -> null
-                    },
             onRepeat = { on ->
                 write {
                     when (count) {
@@ -625,37 +574,29 @@ internal fun SettingsPage.ComboMemberChainCard(
                     }
                 }
             },
-            onReleasePick = { picking = true },
-        ),
-    )
-    RepeatVibrateBlockedDialog()
-    StepPickerSheet(
-        show = picking,
-        sheet =
-            StepSheetSpec(
-                title = I18n.get(Strings.BINDING_LONG_PRESS_RELEASE_TITLE),
-                current = picked,
-                onOpenPicker = { page ->
-                    picking = false
-                    when (page) {
-                        StepPickerPage.App -> openAppPickerForRelease(chain = true)
-                        StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, chain = true)
-                        StepPickerPage.Vars -> Unit
-                    }
-                },
-                onPick = { token ->
-                    val action = Action.parse(token)
-                    write {
-                        when (count) {
-                            1 -> it.copy(memberClickThenLongRelease = action)
-                            2 -> it.copy(memberDoubleThenLongRelease = action)
-                            else -> it.copy(memberTripleThenLongRelease = action)
+            releasePicker =
+                ActionPickerSpec(
+                    current = picked,
+                    onPick = { token ->
+                        val action = Action.parse(token)
+                        write {
+                            when (count) {
+                                1 -> it.copy(memberClickThenLongRelease = action)
+                                2 -> it.copy(memberDoubleThenLongRelease = action)
+                                else -> it.copy(memberTripleThenLongRelease = action)
+                            }
                         }
-                    }
-                },
-                onDismiss = { picking = false },
-                filter = StepSheetFilter(excludeTiles = true, includeNone = true),
-            ),
+                    },
+                    onOpenPicker = { page ->
+                        when (page) {
+                            StepPickerPage.App -> openAppPickerForRelease(chain = true)
+                            StepPickerPage.AppStop -> openAppPickerForRelease(stop = true, chain = true)
+                        }
+                    },
+                    dialogTitle = I18n.get("binding_long_press_release_title"),
+                    filter = ActionPickerFilter(includeNone = true),
+                ),
+        ),
     )
 }
 
@@ -719,9 +660,9 @@ internal object RepeatVibrateBlocked {
 internal fun SettingsPage.RepeatVibrateBlockedDialog() {
     ConfirmDialog(
         show = RepeatVibrateBlocked.open,
-        title = I18n.get(Strings.BINDING_REPEAT_VIBRATE_BLOCKED_TITLE),
-        summary = I18n.get(Strings.BINDING_REPEAT_VIBRATE_BLOCKED_BODY),
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        title = I18n.get("binding_repeat_vibrate_blocked_title"),
+        summary = I18n.get("binding_repeat_vibrate_blocked_body"),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         //  这一窗没有「确认之后做点什么」—— 两颗按钮都只是把窗关掉
         onDismiss = { RepeatVibrateBlocked.clear() },

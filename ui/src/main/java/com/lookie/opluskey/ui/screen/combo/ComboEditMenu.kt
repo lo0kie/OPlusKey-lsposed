@@ -1,13 +1,10 @@
 package com.lookie.opluskey.ui.screen.combo
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +17,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.ComboKey
 import com.lookie.opluskey.core.model.Config
@@ -30,10 +26,6 @@ import com.lookie.opluskey.core.present.comboMemberSeparator
 import com.lookie.opluskey.core.present.comboOrderedAgain
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.chrome.HEADER_ACTION_GAP
-import com.lookie.opluskey.ui.chrome.HeaderIconButton
-import com.lookie.opluskey.ui.chrome.HeaderMenuButton
-import com.lookie.opluskey.ui.feedback.DisabledHint
 import com.lookie.opluskey.ui.kit.ChipSentence
 import com.lookie.opluskey.ui.kit.ConfirmDialog
 import com.lookie.opluskey.ui.kit.MenuEntry
@@ -41,22 +33,18 @@ import com.lookie.opluskey.ui.kit.NameFlow
 import com.lookie.opluskey.ui.kit.PageMenu
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.text.BRANCHES_TITLE
-import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.screen.binding.openKeySettings
 import com.lookie.opluskey.ui.screen.command.scenarioMenuSummary
-import com.lookie.opluskey.ui.screen.pageWritable
 import com.lookie.opluskey.ui.state.binding.ComboEditState
-import com.lookie.opluskey.ui.state.binding.KeysEditState
 import com.lookie.opluskey.ui.state.page.SettingsTarget
-import com.lookie.opluskey.ui.wire.disabledClickReason
-import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.PreciseClickState
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
-import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
- * 「组合按键编辑」页顶栏那颗 ⋮ —— 现在四行：系统场景 / 独立设置 / 停用启用 / 删除。
+ * 「组合按键编辑」页的浮层菜单 —— 现在四行：系统场景 / 独立设置 / 停用启用 / 删除。
+ *
+ *  触发按钮已经不在顶栏：它是底栏右侧那颗附件（与首页底栏的 ⋮ 同一个摆法，
+ *  见 [BindingPagerScreen] 的 `bindingBottomBar`），这里只接「开着没有 + 锚点」并摆菜单与确认窗。
  *
  *  为什么删在这个页而不在列表那一行：列表一行只有「进这一页」一件事，行尾再挂一颗删除图标
  *  会挤掉「进下一页」那枚箭头（`CardRow.Item` 的 `trailing` 与 `arrow` 互斥）——
@@ -70,40 +58,40 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
  *  删完**退回列表**：这一页的内容已经不存在了，留在原地只剩一个空壳。
  */
 @Composable
-internal fun SettingsPage.ComboEditMenu() {
+internal fun SettingsPage.ComboEditMenu(
+    preciseClick: PreciseClickState,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+) {
     val cfg = configState.config.value
     val id = ComboEditState.editingId
     val combo = id?.let { cid -> cfg.combos.firstOrNull { it.id == cid } }
 
     //  三个浮层的开合位（删除 / 停用 / 触发方式）—— 同一时刻至多一个，见 [ComboMenuDialogs]
     val dialogs = remember { ComboMenuDialogs() }
-    var open by remember { mutableStateOf(false) }
-    val preciseClick: PreciseClickState = rememberPreciseClickState()
 
     Box {
-        HeaderMenuButton(preciseClick) { open = true }
-
         PageMenu(
+            show = open && id != null,
             entries =
                 comboMenuEntries(
                     id = id,
                     cfg = cfg,
-                    open = open,
                     actions =
                         ComboMenuActions(
                             //  与顶栏那颗设置键同一个落点（同一条 `openKeySettings`）
                             onOpenSettings = {
-                                open = false
+                                onOpenChange(false)
                                 id?.let { openKeySettings(SettingsTarget.Combo(it)) }
                             },
                             onOpenBranches = {
-                                open = false
+                                onOpenChange(false)
                                 id?.let(::openBranchesForCombo)
                             },
                             //  启用不必确认（那是把它开回来，没有可失去的东西）；停用先弹窗 ——
                             //  这一行与下面「删除组合按键」只差两个字，后果却是两种。
                             onToggleEnabled = {
-                                open = false
+                                onOpenChange(false)
                                 if (id != null) {
                                     if (combo?.enabled == false) {
                                         comboWriteGuard("启用组合按键") { setComboEnabled(id, true) }
@@ -113,13 +101,13 @@ internal fun SettingsPage.ComboEditMenu() {
                                 }
                             },
                             onAskDelete = {
-                                open = false
+                                onOpenChange(false)
                                 dialogs.delete = true
                             },
                         ),
                 ),
             preciseClick = preciseClick,
-            onDismiss = { open = false },
+            onDismiss = { onOpenChange(false) },
         )
     }
 
@@ -191,8 +179,8 @@ private fun SettingsPage.ComboDeleteDialog(
 ) {
     ConfirmDialog(
         show = show,
-        title = I18n.get(Strings.COMBO_DELETE_CONFIRM),
-        action = I18n.get(Strings.COMBO_DELETE),
+        title = I18n.get("combo_delete_confirm"),
+        action = I18n.get("combo_delete"),
         onDismiss = onDismiss,
         onConfirm = onConfirm,
     )
@@ -212,8 +200,8 @@ private fun SettingsPage.ComboDisableDialog(
 ) {
     ConfirmDialog(
         show = show,
-        title = I18n.get(Strings.COMBO_DISABLE),
-        action = I18n.get(Strings.COMMON_DISABLE),
+        title = I18n.get("combo_disable"),
+        action = I18n.get("common_disable"),
         onDismiss = onDismiss,
         onConfirm = onConfirm,
     )
@@ -237,7 +225,7 @@ private class ComboMenuActions(
 /**
  * 这一页 ⋮ 的条目。
  *
- *  四行：最上面两行是**进下一页**（独立设置 / 条件执行），一条加深带隔开，下面是
+ *  四行：最上面两行是**进下一页**（独立设置 / 条件执行），一条分隔线隔开，下面是
  *  对这一档动手（停用 / 启用、删除），删除压最下面。
  *
  *  「独立设置」**跟着这一档的启停走**：停用的组合不接管按键，这一页改的全是它的覆盖项，
@@ -249,12 +237,10 @@ private class ComboMenuActions(
 private fun SettingsPage.comboMenuEntries(
     id: String?,
     cfg: Config,
-    open: Boolean,
     actions: ComboMenuActions,
 ): List<MenuEntry> =
-    if (!open || id == null) {
-        //  一档都没了（刚删完、退场那一帧）就不弹：空菜单在库那层是「不显示」，但 keep 住会
-        //  在去列表的路上留一层看不见的浮层。
+    if (id == null) {
+        //  一档都没了（刚删完、退场那一帧）就没有内容可画；显示开关由调用方的 `open && id != null` 管。
         emptyList()
     } else {
         val combo = cfg.combos.firstOrNull { it.id == id }
@@ -265,7 +251,7 @@ private fun SettingsPage.comboMenuEntries(
         //  同一份实现。上面「系统场景」不跟：停用期间先把场景表配好，是常见顺序。
         val settingsBlocked = SettingsTarget.Combo(id).disabledReason(cfg)
         listOf(
-            //  「系统场景」与下一行同属「进下一页」，与下面那两行不是一类事，用加深带隔开。
+            //  「系统场景」与下一行同属「进下一页」，与下面那两行不是一类事，用分隔线隔开。
             //  顺序（用户口径）：**场景在前、独立设置其次** —— 场景说的是这一档「怎么分流」，
             //  优先级高于「这一档的显示 / 触发怎么调」。
             //  这一行**跟着这一档的启停走**（用户口径：按键 / 组合键禁用时，场景入口也禁用）——
@@ -276,17 +262,15 @@ private fun SettingsPage.comboMenuEntries(
                 summary = scenarioMenuSummary(combo?.scenes.orEmpty()),
                 icon = PageIcons.Scene,
                 submenu = true,
-                trailingIcon = PageIcons.EnterArrow,
                 enabled = settingsBlocked == null,
                 disabledHint = settingsBlocked?.template,
                 disabledChips = settingsBlocked?.chips.orEmpty(),
                 onPick = actions.onOpenBranches,
             ),
             MenuEntry.Row(
-                title = I18n.get(Strings.KEY_SETTINGS_TITLE),
+                title = I18n.get("key_settings_title"),
                 icon = PageIcons.SettingsCog,
                 submenu = true,
-                trailingIcon = PageIcons.EnterArrow,
                 enabled = settingsBlocked == null,
                 disabledHint = settingsBlocked?.template,
                 disabledChips = settingsBlocked?.chips.orEmpty(),
@@ -295,16 +279,16 @@ private fun SettingsPage.comboMenuEntries(
             MenuEntry.Row(
                 title =
                     if (enabled) {
-                        I18n.get(Strings.COMBO_DISABLE)
+                        I18n.get("combo_disable")
                     } else {
-                        I18n.get(Strings.COMBO_ENABLE)
+                        I18n.get("combo_enable")
                     },
                 //  停用 / 启用各一颗（锁 / 开锁）：这一行本来就随状态换文案，图标跟着换才一致
                 icon = if (enabled) PageIcons.KeyLocked else PageIcons.KeyUnlocked,
                 onPick = actions.onToggleEnabled,
             ),
             MenuEntry.Row(
-                title = I18n.get(Strings.COMBO_DELETE),
+                title = I18n.get("combo_delete"),
                 icon = PageIcons.CommandDelete,
                 danger = true,
                 onPick = actions.onAskDelete,
@@ -420,109 +404,3 @@ internal fun KeyNameLines(
         }
     }
 }
-
-// 「按键功能」页顶栏右上角那两颗 —— 编辑态多一颗「全选」，与 `PageTopBar` 的 `PageActions`
-// 同一位置、同一尺寸（那一格是 `RowScope`，两颗按顺序排、中间隔 [HEADER_ACTION_GAP]）。
-
-/**
- * 顶栏右上角那颗「编辑」—— 按一下进这一页的**编辑态**（列表里每一颗键的行换成多选框，
- * 选中任意一颗就从右下角滑进「删除」；见 [KeysListCard] 与 `KeysScreen`）。
- *
- *  编辑态里它自己换成「完成」（用户口径）：**一颗按钮两档**，退出编辑不用去别处找。
- *  退出时选中一起清掉 —— 「完成」的意思是这一趟改完了，留着选中只会让下次进来先看到一排勾。
- *
- *  编辑态里它**左边**还多一颗「全选」（见 [KeysHeaderSelectAll]）：一列键 + 一列组合都勾上
- *  要点十几下，而「删掉全部自定义键」是这一页最常见的整批操作。
- *
- *  整页闸门关着（总闸关 / 链路没通 / 配置只读）时置灰并说清原因：编辑态的终点是删配置，
- *  写不进去的时候让人先勾一堆再发现删不掉，比一开始就按不动更费事。
- */
-@Composable
-internal fun SettingsPage.KeysHeaderEdit() {
-    val editing = KeysEditState.editing
-    val writable = pageWritable()
-    //  「完成」只是退出编辑态，不需要写盘：只读态里也必须按得动，否则用户被困在这一页。
-    val canEdit = editing || writable
-    val iconTint = keysHeaderTint(canEdit)
-
-    //  **只在编辑态出现**：平时这一格没有可勾的东西，摆一颗永远灰着的按钮只是噪音。
-    if (editing) KeysHeaderSelectAll(canEdit)
-
-    //  「按一下振一下」由顶栏那一层统一挂（见 `PageHeader` 的 `headerPressTick`），这里不再自己振
-    //  字形随编辑态换（编辑 与 完成）：同位置替换**不做淡入淡出**（用户口径），直接换这颗字形；
-    //  颜色仍是状态驱动的过渡（`animateColorAsState`），字形与底色同一次到位。
-    DisabledHint(if (canEdit) null else disabledClickReason()) {
-        HeaderIconButton(
-            onClick = { KeysEditState.toggleEditing() },
-            enabled = canEdit,
-        ) {
-            Icon(
-                if (editing) PageIcons.Confirm else PageIcons.CommandEdit,
-                contentDescription =
-                    if (editing) {
-                        I18n.get(Strings.COMMON_DONE)
-                    } else {
-                        I18n.get(Strings.COMMON_EDIT)
-                    },
-                // 顶栏按钮不给图标上色 ⇒ 禁用态得自己给（与行首图标同一个禁用色）
-                tint = iconTint,
-            )
-        }
-    }
-}
-
-/**
- * 编辑态里那颗「全选」—— 按一下把两张清单里能勾的**一次勾满**，已经勾满时再按一下**收回**。
- *
- *  「全勾上了没有」由 [KeysEditState.toggleAll] 现算（两份清单 + 当前选中），这一层只管
- *  画哪一档文案：收回那一档如果还写「全选」，用户会以为按了没反应。
- */
-@Composable
-private fun SettingsPage.KeysHeaderSelectAll(canEdit: Boolean) {
-    val cfg = configState.config.value
-    val allKeys = cfg.allKeys.map { it.id }.toSet()
-    val allCombos = cfg.combos.map { it.id }.toSet()
-    val all = KeysEditState.pickedKeys == allKeys && KeysEditState.pickedCombos == allCombos
-    //  勾满那一档用**强调色**（与「选择应用」页那颗小窗开关选中时同一套）：这颗按钮说的是
-    //  「现在是不是全勾上了」，只看图标本身分不出两档 —— 文案在无障碍里，眼睛看不到。
-    val iconTint = keysHeaderTint(canEdit, active = all)
-    DisabledHint(if (canEdit) null else disabledClickReason()) {
-        HeaderIconButton(
-            onClick = { KeysEditState.toggleAll(allKeys, allCombos) },
-            enabled = canEdit,
-        ) {
-            Icon(
-                PageIcons.SelectAll,
-                contentDescription =
-                    if (all) {
-                        I18n.get(Strings.KEYS_DESELECT_ALL)
-                    } else {
-                        I18n.get(Strings.KEYS_SELECT_ALL)
-                    },
-                tint = iconTint,
-            )
-        }
-    }
-    //  间距挂在**左边那颗**身上（与选择应用页那两颗同一套写法）：两颗都带就会叠成两档
-    Spacer(Modifier.width(HEADER_ACTION_GAP))
-}
-
-/** 顶栏图标在这一页的着色（可点 / 置灰两档，带过渡）—— 两颗按钮共用一份判据。
- *
- *  @param active 这一颗「正生效」（全选已经勾满）—— 走强调色；默认 `false` = 普通那档。
- */
-@Composable
-private fun keysHeaderTint(
-    canEdit: Boolean,
-    active: Boolean = false,
-): Color =
-    animateColorAsState(
-        targetValue =
-            when {
-                !canEdit -> COUITheme.colorScheme.disabledOnSecondaryVariant
-                active -> COUITheme.colorScheme.primary
-                else -> COUITheme.colorScheme.onSurfaceContainer
-            },
-        animationSpec = COLOR_TRANSITION_SPEC,
-        label = "KeysEditIcon",
-    ).value

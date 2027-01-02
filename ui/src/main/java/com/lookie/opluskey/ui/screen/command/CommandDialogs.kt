@@ -7,13 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
+import com.lookie.opluskey.ui.RootTab
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.addCommand
 import com.lookie.opluskey.ui.kit.ConfirmDialog
+import com.lookie.opluskey.ui.kit.rememberLastShown
 import com.lookie.opluskey.ui.model.text.COMMAND_DISCLAIMER_TEXT
 import com.lookie.opluskey.ui.model.text.COMMAND_DISCLAIMER_TITLE
 import com.lookie.opluskey.ui.state.command.CommandListEditState
@@ -67,9 +68,9 @@ internal fun SettingsPage.CommandDialogs(
 private fun SettingsPage.ShellSaveConfirmDialog(ui: CommandUiState) {
     ConfirmDialog(
         show = ui.confirmShellSave,
-        title = I18n.get(Strings.COMMAND_SHELL_WARN_TITLE),
-        summary = I18n.get(Strings.COMMAND_SHELL_WARN_BODY),
-        action = I18n.get(Strings.COMMAND_SHELL_WARN_SAVE),
+        title = I18n.get("command_shell_warn_title"),
+        summary = I18n.get("command_shell_warn_body"),
+        action = I18n.get("command_shell_warn_save"),
         positiveDanger = false,
         onDismiss = { ui.confirmShellSave = false },
         onConfirm = {
@@ -91,9 +92,9 @@ private fun SettingsPage.DeletePickedDialog() {
     val picked = CommandListEditState.picked
     ConfirmDialog(
         show = CommandListEditState.confirmDeletePicked,
-        title = I18n.get(Strings.COMMAND_DELETE_PICKED_TITLE),
-        summary = I18n.format(Strings.COMMAND_DELETE_PICKED_BODY, picked.size),
-        action = I18n.get(Strings.COMMON_DELETE),
+        title = I18n.get("command_delete_picked_title"),
+        summary = I18n.format("command_delete_picked_body", picked.size),
+        action = I18n.get("common_delete"),
         onDismiss = { CommandListEditState.confirmDeletePicked = false },
         onConfirm = {
             CommandListEditState.confirmDeletePicked = false
@@ -115,9 +116,9 @@ private fun SettingsPage.DeletePickedDialog() {
 private fun SettingsPage.LeaveListEditDialog() {
     ConfirmDialog(
         show = CommandListEditState.confirmLeaveEdit,
-        title = I18n.get(Strings.COMMAND_LEAVE_EDIT_TITLE),
-        summary = I18n.format(Strings.COMMAND_LEAVE_EDIT_BODY, CommandListEditState.count),
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        title = I18n.get("command_leave_edit_title"),
+        summary = I18n.format("command_leave_edit_body", CommandListEditState.count),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         onDismiss = { CommandListEditState.confirmLeaveEdit = false },
         onConfirm = {
@@ -139,12 +140,12 @@ private fun SettingsPage.DisclaimerDialog(ui: CommandUiState) {
         show = ui.disclaimerPending,
         title = COMMAND_DISCLAIMER_TITLE,
         summary = COMMAND_DISCLAIMER_TEXT,
-        action = I18n.get(Strings.DIALOG_DISCLAIMER_ACKNOWLEDGE),
+        action = I18n.get("dialog_disclaimer_acknowledge"),
         positiveDanger = true,
         onDismiss = {
             XLog.w("自定义命令：没确认风险提示 ⇒ 退出这一页")
             ui.disclaimerPending = false
-            goBack()
+            if (!goBack()) switchRootTab(RootTab.HOME)
         },
         onConfirm = {
             XLog.w("自定义命令：已确认风险提示")
@@ -163,7 +164,7 @@ private fun SettingsPage.acceptCommandDisclaimer() {
 
 /**
  * 退出这一页时的「放弃未保存的命令 / 场景」（触发点在 `SettingsPage.goBack`，这里只负责画）。
- *  确认 ⇒ 丢掉草稿并**真退**（`popBackStack` 绕开 goBack 的拦截，否则又弹回自己）；
+ *  确认 ⇒ 丢掉草稿并**真退**（切到刚点的底栏 tab / 弹栈 / 关页，绕开 goBack 的拦截）；
  *  取消 ⇒ 关掉窗，留在页里继续编。
  *
  * @param onDiscard 点「放弃」之后、弹栈之前要做的收尾 —— `null` = 什么都不用做，直接弹栈。
@@ -175,22 +176,21 @@ private fun SettingsPage.acceptCommandDisclaimer() {
 @Composable
 internal fun SettingsPage.LeaveDiscardDialog(
     /** 标题由调用页给：这一页的草稿里是命令还是条件，只有调用点知道。 */
-    title: String = I18n.get(Strings.DIALOG_DISCARD_COMMAND_TITLE),
+    title: String = I18n.get("dialog_discard_command_title"),
     onDiscard: (() -> Unit)? = null,
 ) {
     ConfirmDialog(
         show = overlays.confirmLeaveCommands,
         title = title,
-        action = I18n.get(Strings.COMMON_DISCARD),
-        onDismiss = { overlays.confirmLeaveCommands = false },
+        action = I18n.get("common_discard"),
+        onDismiss = { cancelLeaveDiscard() },
         onConfirm = {
-            overlays.confirmLeaveCommands = false
-            //  只弹栈：**当前页**那一份草稿由离栈收尾（`discardPageStateOf`）按 leaving 页清。
+            //  当前页那一份草稿由离栈收尾（`discardPageStateOf`）按 leaving 页清。
             //  两页的草稿是两份，这个窗说的「放弃未保存的命令」只指当前页那份 ——
             //  在这里把另一份也 reset 会无提示吞掉另一页的输入。
             //  要「只丢这一趟」的页由 `onDiscard` 自己回滚那一小块（见参数说明）。
             onDiscard?.invoke()
-            popBackStack()
+            confirmDiscardAndLeave()
         },
     )
 }
@@ -204,15 +204,16 @@ internal fun SettingsPage.LeaveDiscardDialog(
  */
 @Composable
 private fun SettingsPage.SwitchDraftDiscardDialog(onLoaded: (Command) -> Unit) {
+    val shown = rememberLastShown(overlays.pendingDraftLoad != null) { overlays.pendingDraftLoad }
     ConfirmDialog(
         show = overlays.pendingDraftLoad != null,
-        title = I18n.get(Strings.DIALOG_DISCARD_COMMAND_TITLE),
+        title = I18n.get("dialog_discard_command_title"),
         summary =
             I18n.format(
-                Strings.DIALOG_DISCARD_COMMAND_EDIT_MESSAGE,
-                escapeEmphasis(overlays.pendingDraftLoad?.name ?: ""),
+                "dialog_discard_command_edit_message",
+                escapeEmphasis(shown?.name ?: ""),
             ),
-        action = I18n.get(Strings.COMMON_DISCARD),
+        action = I18n.get("common_discard"),
         onDismiss = { overlays.pendingDraftLoad = null },
         onConfirm = {
             val next = overlays.pendingDraftLoad
@@ -229,31 +230,32 @@ private fun SettingsPage.SwitchDraftDiscardDialog(onLoaded: (Command) -> Unit) {
 @Composable
 private fun SettingsPage.DeleteCommandDialog(ui: CommandUiState) {
     val target = ui.deleting
+    val shown = rememberLastShown(target != null) { target }
     ConfirmDialog(
         show = target != null,
-        title = I18n.get(Strings.DIALOG_DELETE_COMMAND_TITLE),
+        title = I18n.get("dialog_delete_command_title"),
         // 文案分两种：多条命令不会被别的命令引用（浮层里只能挑单条），只提按键绑定那一条路。
         summary =
             when {
-                target == null -> {
+                shown == null -> {
                     ""
                 }
 
-                target.kind == CommandKind.SERIAL -> {
+                shown.kind == CommandKind.SERIAL -> {
                     I18n.format(
-                        Strings.DIALOG_DELETE_COMMAND_SERIAL_MESSAGE,
-                        escapeEmphasis(target.name),
+                        "dialog_delete_command_serial_message",
+                        escapeEmphasis(shown.name),
                     )
                 }
 
                 else -> {
                     I18n.format(
-                        Strings.DIALOG_DELETE_COMMAND_SINGLE_MESSAGE,
-                        escapeEmphasis(target.name),
+                        "dialog_delete_command_single_message",
+                        escapeEmphasis(shown.name),
                     )
                 }
             },
-        action = I18n.get(Strings.COMMON_DELETE),
+        action = I18n.get("common_delete"),
         onDismiss = { ui.deleting = null },
         onConfirm = {
             ui.deleting?.let { removeCommand(it) }
@@ -280,6 +282,7 @@ private fun SettingsPage.DeleteCommandDialog(ui: CommandUiState) {
 @Composable
 private fun SettingsPage.FillPrefixDialog(ui: CommandUiState) {
     val prefix = ui.pendingFormatPrefix
+    val shown = rememberLastShown(prefix != null) { prefix }
     // 这一下确认里到底换没换 —— 「取消」与「替换」走的是同一个收场回调，得分开
     var replaced by remember { mutableStateOf(false) }
     // 收场回调**不保证来**（`CollectKeyDialog` 那处也为此留了兜底）：到点还没等到就照样举手。
@@ -295,13 +298,13 @@ private fun SettingsPage.FillPrefixDialog(ui: CommandUiState) {
     }
     ConfirmDialog(
         show = prefix != null,
-        title = I18n.get(Strings.DIALOG_FILL_PREFIX_TITLE),
+        title = I18n.get("dialog_fill_prefix_title"),
         summary =
             I18n.format(
-                Strings.DIALOG_FILL_PREFIX_MESSAGE,
-                escapeEmphasis(prefix ?: ""),
+                "dialog_fill_prefix_message",
+                escapeEmphasis(shown ?: ""),
             ),
-        action = I18n.get(Strings.COMMON_REPLACE),
+        action = I18n.get("common_replace"),
         onDismiss = { ui.pendingFormatPrefix = null },
         onConfirm = {
             ui.pendingFormatPrefix = null

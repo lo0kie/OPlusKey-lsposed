@@ -3,7 +3,6 @@ package com.lookie.opluskey.ui.screen.binding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Config
@@ -12,20 +11,15 @@ import com.lookie.opluskey.core.model.KeyId
 import com.lookie.opluskey.core.model.isSerialCommand
 import com.lookie.opluskey.core.present.ActionCatalog
 import com.lookie.opluskey.core.present.commandTitleOf
-import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.HINT_SLOT_BINDING
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.writeAndNotice
 import com.lookie.opluskey.ui.kit.SectionTitle
-import com.lookie.opluskey.ui.kit.SectionTitleClick
 import com.lookie.opluskey.ui.kit.titleWithCount
-import com.lookie.opluskey.ui.model.text.MODULE_UNAVAILABLE_HINT
 import com.lookie.opluskey.ui.model.text.stepTitle
 import com.lookie.opluskey.ui.state.binding.KeysAsk
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.wire.appNameOf
-import com.lookie.opluskey.ui.wire.blockedReason
 import com.lookie.opluskey.ui.wire.linkReady
 import com.lookie.opluskey.ui.write.BindingTarget
 import com.lookie.opluskey.ui.write.write
@@ -50,13 +44,12 @@ internal fun SettingsPage.pick(
  * 把**不在动作清单里**的一个 token 绑到 [target] 那一格上 —— 与 [pick] 同一条写盘路径。
  *
  *  哪些动作走这一支：它们在清单里没有对应的 `Spec`（取值是运行时才有的，静态表里列不出来）——
- *  · 变量那一步（`setvar:计数+=1`）；
  *  · 结束应用（`proc:stop:包名`，由「应用控制」那一格挑出来）；
  *  · 「选择应用」页 FAB 确认的那一条（`app:包名` / `appshortcut:包名/id`）—— 带包名之后
  *    就不在清单里了，而清单里那个 `Spec` 只为回执文案存在，不值得为它造一条假的。
  *
  *  回执那句话走 [stepTitle]（「怎么念一个动作」全项目只有那一支实现），外面套
- *  [Strings.TOAST_BOUND] 那层「」—— 与 [pick] 的回执同一个形状。
+ *  ["toast_bound"] 那层「」—— 与 [pick] 的回执同一个形状。
  *
  * @param appName 与 [pick] 同一个含义：挑应用那一趟要一并记下的名字（`Config.appNames`）
  */
@@ -69,7 +62,7 @@ internal fun SettingsPage.pickToken(
         //  名字走 `appNameOf`：`proc:` / `app:` 那几档的标题里要带应用名（`结束应用:微信`），
         //  而 `stepTitle` 的回调拿到的是**目标写法**（`999@包名/类名`）而不是包名 ——
         //  `appLabelOf` 只认包名，查不到时把整串原样吐回来（回执就成了「已绑定「999@com.foo/.Bar」」）。
-        I18n.format(Strings.TOAST_BOUND, stepTitle(token) { target -> appNameOf(target) })
+        I18n.format("toast_bound", stepTitle(token) { target -> appNameOf(target) })
     }
 
 /**
@@ -93,7 +86,6 @@ private fun SettingsPage.writeBinding(
         XLog.w("选动作被拦住（页面未就绪）：链路就绪=$linkReady ${target.what} → $token")
         // 与首页那条常驻提示**同一句话**（判据见 [blockedReason]）：被拦住时看到的原因
         //  不该因为你从哪条路点进来而不同。
-        hint(blockedReason() ?: MODULE_UNAVAILABLE_HINT, slot = HINT_SLOT_BINDING)
         return false
     }
     return try {
@@ -113,11 +105,6 @@ private fun SettingsPage.writeBinding(
         //  **场景目标不走这条路**（见 [commitBinding]）：它写的是草稿，没有「名字表」可落 ——
         //  那一页的显示名由 `appNameOf` 按包名现取，与网格里那行小字同一把尺子。
         val result = commitBinding(cfg, target, action, appName)
-        // 绑成了才报：被拦 / 写盘失败时 [write] 自己已经报过原因；广播没发出去时它报的那条
-        //  「已保存，但通知注入侧失败」更不能被一句「已绑定…」顶掉（底部只有一行回执）。
-        //  归到**整页那一个位**（[HINT_SLOT_BINDING]）：这一页连改几格时屏幕上改字，
-        //  不叠出「已绑定甲」「已绑定乙」两串。
-        if (result == CommandsSave.Ok) hint(notice(action), slot = HINT_SLOT_BINDING)
         //  返回值仍按「配置有没有落盘」给（见 [write] 的三态口径）：广播失败时文件与本地状态
         //  都已经是新值，调用方不该把它当成「没绑上」。
         result != CommandsSave.Failed
@@ -125,7 +112,6 @@ private fun SettingsPage.writeBinding(
         XLog.w("选动作失败（忽略）：$token", e)
         //  点了格子必须有个说法：只记日志的话用户看到的就是「点了一下没反应」。
         //  同一页只有一条回执 ⇒ 它**顶掉**上一条（而不是叠一条）—— 失败本该盖住那句「已绑定」。
-        hint(I18n.get(Strings.TOAST_CONFIG_SAVE_FAILED), slot = HINT_SLOT_BINDING)
         false
     }
 }
@@ -334,7 +320,7 @@ private fun SettingsPage.boundNotice(
         } else {
             commandTitleOf(action).forSentence(action, { appName ?: appNameOf(target) }, action.token)
         }
-    return I18n.get(Strings.TOAST_BOUND).format(shown)
+    return I18n.get("toast_bound").format(shown)
 }
 
 /**
@@ -414,42 +400,17 @@ internal fun SettingsPage.setKeyEnabledFromMenu(
         chips = { listOf(id.label) },
     ) {
         I18n.get(
-            if (on) Strings.COMBO_ENABLED else Strings.COMBO_DISABLED,
+            if (on) "combo_enabled" else "combo_disabled",
         )
     }
 }
 
-/**
- * 「已保存的命令」那一块的小标题 —— **两页共用**（按键绑定 / 组合键编辑）。
- *
- *  有命令时可点：进「自定义命令」页去管命令库，落点是**命令列表**那一格（不是上次停着的表单页：
- *  留在列表页看得出全部命令，落在表单页只能看到一条草稿），草稿原样留着。
- *  **一条命令都没有时不接点击**：那一格里已经是「去创建自定义命令」（它会先 `reset()`，
- *  是「新增」那条路），同一趟去处摆两个入口，点哪个都行反而让人以为标题是另一件事。
- *
- *  **这一份自己被停用时也不接点击**（用户口径）：停用的键 / 组合不进「自定义命令」页 ——
- *  那一趟是「给这一档配命令」，而这一档根本不接管按键。标题仍照画（条数是事实），只是不再可点。
- *
- *  抽成一支有两个理由：两页的判据必须同一份（组合键那一页原先压根没接点击）；以及两边
- *  各写一遍迟早会漂。
- */
+/** 「已保存的命令」那一块的小标题 —— 两页共用，只报条数。 */
 @Composable
-internal fun SettingsPage.SavedCommandsTitle(clickable: Boolean = true) {
+internal fun SettingsPage.SavedCommandsTitle() {
     val commands = configState.commands.value
-    val hasCommands = commands.isNotEmpty()
     SectionTitle(
-        //  条数拼进标题（`自定义命令 (3)`）—— 与上面那几组同一个写法；0 条时也写出来，
-        //  那一格里摆的是「去创建自定义命令」，标题上写 0 正好对得上。
-        text = titleWithCount(I18n.get(Strings.COMMAND_SAVED_COMMANDS), commands.size),
-        click =
-            if (hasCommands && clickable) {
-                SectionTitleClick.Jump {
-                    commandDraft.openListPage = true
-                    navTo(Screen.COMMANDS)
-                }
-            } else {
-                null
-            },
+        text = titleWithCount(I18n.get("command_saved_commands"), commands.size),
     )
 }
 
@@ -465,7 +426,6 @@ internal fun SettingsPage.BindingGroups(
     target: BindingTarget,
     enabled: Boolean,
     st: BindingGridState,
-    onCreateCommand: () -> Unit,
 ) {
     val g = target.gesture
     //  「按键设置」那一段 —— 只摆**这一档确实就是某颗键**的页面。
@@ -508,7 +468,7 @@ internal fun SettingsPage.BindingGroups(
         val settingsEnabled = enabled && !followsDefault
         val followHint =
             if (followsDefault) {
-                I18n.get(Strings.BINDING_FOLLOW_NO_SETTINGS)
+                I18n.get("binding_follow_no_settings")
             } else {
                 null
             }
@@ -530,8 +490,8 @@ internal fun SettingsPage.BindingGroups(
         //  `KeySettingsScreen`）—— 所以这里传的是 `NoDelay` 那一形态。
         //  能排到这一页的档位必然已经开着（`GestureTrigger.slotsOn` 只排开着的档），开关位给 true。
         if (keyScoped && g is GestureTrigger.ClickThenLong) {
-            SectionTitle(I18n.get(Strings.BINDING_SETTINGS_SECTION))
-            ClickThenLongCard(g.count, switchOn = true, pageEnabled = settingsEnabled, disabledReason = followHint)
+            SectionTitle(I18n.get("binding_settings_section"))
+            ClickThenLongCard(g.count, switchOn = true, pageEnabled = settingsEnabled)
         }
 
         //  组合键那一侧同理：成员「后长按」这一档自己的那几族摆在这里。
@@ -540,19 +500,18 @@ internal fun SettingsPage.BindingGroups(
                 configState.config.value.combos
                     .firstOrNull { it.id == target.id }
             if (combo != null) {
-                SectionTitle(I18n.get(Strings.BINDING_SETTINGS_SECTION))
+                SectionTitle(I18n.get("binding_settings_section"))
                 ComboMemberChainCard(
                     combo = combo,
                     count = g.count,
                     switchOn = true,
                     pageEnabled = settingsEnabled,
-                    disabledReason = followHint,
                 )
             }
         }
 
         if (g == GestureTrigger.LongPress && target.longPress(configState.config.value) != null) {
-            SectionTitle(I18n.get(Strings.BINDING_SETTINGS_SECTION))
+            SectionTitle(I18n.get("binding_settings_section"))
             LongPressCard(target, enabled, followHint)
         }
 
@@ -564,8 +523,8 @@ internal fun SettingsPage.BindingGroups(
         //  组合的场景页没有这一档（`sceneGesturePages` 只给单击 / 长按），于是那一侧也不该出现。
         //  单键 / 组合那一页的松手格在 `ClickThenLongCard` 里，不在这里。
         if (target is BindingTarget.Scene && g is GestureTrigger.ClickThenLong && g.count == 1) {
-            SectionTitle(I18n.get(Strings.BINDING_SETTINGS_SECTION))
-            SceneChainReleaseCard(target, settingsEnabled, followHint)
+            SectionTitle(I18n.get("binding_settings_section"))
+            SceneChainReleaseCard(target, settingsEnabled)
         }
 
         //  —— 常用命令：**在按键设置下面、网格上面** ——
@@ -576,10 +535,11 @@ internal fun SettingsPage.BindingGroups(
 
         BuiltInGrid(st, enabled)
 
-        // 「自定义命令」这一段**始终在**：没有命令时给一行「去创建自定义命令」。
-        //  小标题的跳转跟着这一份的启停走（停用了就不接点击，见 `SavedCommandsTitle`）。
-        SavedCommandsTitle(clickable = bindingTargetStopped(target) == null)
-        CustomCommandsGrid(st, enabled, onCreateCommand)
+        // 「自定义命令」这一段只在命令库非空时出现；进入自定义命令页统一走底栏 tab。
+        if (configState.commands.value.isNotEmpty()) {
+            SavedCommandsTitle()
+            CustomCommandsGrid(st, enabled)
+        }
     }
 
     //  页底留白**不在这里**：这一页原先在末尾补 32 + 12 两个 Spacer（比别的页多出 12dp），
@@ -589,12 +549,7 @@ internal fun SettingsPage.BindingGroups(
     // 入口格那一层的菜单（见 `BindingGridState.tileMenu`）。它**不占布局位置** ——
     // 真正的落点由那一格记下的触点决定，挂在这里只是让它跟着这一页一起进 / 出组合。
     BindingTileMenu(st)
-
-    // 「自定义变量」那一格点开的两层抽屉（挑变量 → 挑对它做什么），同样不占布局。
 }
 
 /** 这一档是不是「单击」「双击」—— 两张设置卡按它分（`Click(n≥3)` 两样都不是，那两页不摆卡）。 */
 internal val GestureTrigger.isSingle: Boolean get() = this == GestureTrigger.Click(1)
-
-/** 见 [isSingle]。 */
-internal val GestureTrigger.isDouble: Boolean get() = this == GestureTrigger.Click(2)

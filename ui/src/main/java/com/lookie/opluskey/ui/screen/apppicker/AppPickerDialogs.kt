@@ -8,13 +8,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.withFrameNanos
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.wire.ModuleWire
 import com.lookie.opluskey.core.wire.PageWire
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.kit.ConfirmDialog
+import com.lookie.opluskey.ui.kit.rememberLastShown
 import com.lookie.opluskey.ui.state.picker.AppPickerUiState
 import com.lookie.opluskey.ui.state.picker.PickedDetail
 import com.lookie.opluskey.ui.state.picker.PickerToggle
@@ -70,9 +70,9 @@ private fun SettingsPage.turnOff(toggle: PickerToggle) {
 private fun SettingsPage.UnopenableDialog(ui: AppPickerUiState) {
     ConfirmDialog(
         show = ui.blockedUnopenable != null,
-        title = I18n.get(Strings.DIALOG_APP_UNOPENABLE_TITLE),
+        title = I18n.get("dialog_app_unopenable_title"),
         summary = null,
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         onDismiss = { ui.blockedUnopenable = null },
         onConfirm = { ui.blockedUnopenable = null },
@@ -98,25 +98,26 @@ private fun SettingsPage.BlockedToggleDialog(
     onPick: (PickedDetail, Boolean) -> Unit,
 ) {
     val blocked = ui.blockedToggle
-    val kind = blocked?.toggle
+    val shown = rememberLastShown(blocked != null) { blocked }
+    val kind = shown?.toggle
     ConfirmDialog(
         show = blocked != null,
         title =
             when (kind) {
-                PickerToggle.StockAnim -> I18n.get(Strings.DIALOG_STOCK_ANIM_DROPPED_TITLE)
-                else -> I18n.get(Strings.DIALOG_APP_UNSUPPORTED_MINI_WINDOW_TITLE)
+                PickerToggle.StockAnim -> I18n.get("dialog_stock_anim_dropped_title")
+                else -> I18n.get("dialog_app_unsupported_mini_window_title")
             },
         summary =
-            blocked?.let {
+            shown?.let {
                 I18n.format(
                     when (it.toggle) {
-                        PickerToggle.StockAnim -> Strings.DIALOG_STOCK_ANIM_DROPPED_MESSAGE
-                        PickerToggle.MiniWindow -> Strings.DIALOG_APP_UNSUPPORTED_MINI_WINDOW_MESSAGE
+                        PickerToggle.StockAnim -> "dialog_stock_anim_dropped_message"
+                        PickerToggle.MiniWindow -> "dialog_app_unsupported_mini_window_message"
                     },
                     escapeEmphasis(it.label),
                 )
             },
-        action = I18n.get(Strings.DIALOG_CONFIRM),
+        action = I18n.get("dialog_confirm"),
         positiveDanger = false,
         onDismiss = { ui.blockedToggle = null },
         onConfirm = {
@@ -167,11 +168,11 @@ private fun SettingsPage.DiscardPickDialog() {
     val picked = picker.draft
     ConfirmDialog(
         show = overlays.confirmLeavePick,
-        title = I18n.get(Strings.DIALOG_DISCARD_PICK_TITLE),
+        title = I18n.get("dialog_discard_pick_title"),
         summary =
             picked?.let {
                 I18n.format(
-                    Strings.DIALOG_DISCARD_PICK_MESSAGE,
+                    "dialog_discard_pick_message",
                     escapeEmphasis(
                         appTargetLabelOf(
                             target = it.target,
@@ -183,7 +184,7 @@ private fun SettingsPage.DiscardPickDialog() {
                     ),
                 )
             },
-        action = I18n.get(Strings.COMMON_DISCARD),
+        action = I18n.get("common_discard"),
         onDismiss = { overlays.confirmLeavePick = false },
         onConfirm = {
             overlays.confirmLeavePick = false
@@ -214,42 +215,65 @@ internal class LoadNotes {
 // 抽出来是因为两页的几何是同一件事（都是「顶栏 + 固定带」下面起画），而校准只有一份口径。
 
 /**
- * 定位滚完之后，按**实测布局**把目标行收进该在的位置。
+ * 把列表滚到「某张分组卡里的第 [rowInCard] 行」，并返回那一行最后落在视窗顶下方多少像素。
  *
- * ## 为什么不只信算术
+ *  分组改造后每个应用 / 界面不再是独立的 Lazy item，而是一整张 `AppPickerSectionCard` 里的
+ *  一行 —— `scrollToItem` 只能把整张卡顶到目标位置，卡内第几行还得按卡高均摊后再补一段滚动。
+ *  卡高里含底部 [cardBottomMarginPx] 的卡间距，必须先扣掉再按行数均分。
  *
- *  落点是按库的两个槽位常量算的（展开 / 折叠两档，见两页 `Locate*Selected` 的注释）。
- *  常量与实际之间总会差几 dp（字号档、系统栏高度、库版本），而 `scrollToItem` 的位移还可能被
- *  顶栏吃掉一点。所以滚完读一次布局结果，差多少收多少 —— 判断标准是**那一行此刻在屏幕上的位置**。
- *
- * ## 只往**上**收
- *
- *  目标行比预期低（`arrived > targetPx`）才补：低一点只是多留一段空白，不会看错行；
- *  而往回滚会让顶栏重新展开、遮挡变高，越纠越糟。
- *
- * ## 必须先等一帧
- *
- *  `scrollToItem` 是挂起的，但它返回那一刻 `layoutInfo` 还是滚动**之前**的那一份。
- *  上一版就是因为没等这一帧，读到旧落点、照着它「纠正」，结果首屏多滚了一整屏
- *  （真机反馈「滚动距离偏多」）。
- *
- * @param index 列表里那一项的下标（**含**顶上那个「顶栏让位」占位项，见 `APP_LIST_HEADER_ITEMS`）
- * @param targetPx 这一项的顶边该落在视窗顶下方多少像素
- * @return 收完之后那一项的落点（px）。**第一次就看不到**（这一项还没进视窗）返回 `-1`；
- *   补滚一帧之后仍读不到时返回 [targetPx] —— 那是「按差值补过了」的估计值，
- *   不是「没找到」（写 `-1` 的话调用方会把一次成功的定位当成失败）
+ * @param cardItemIndex 这张卡在 LazyColumn 里的下标（含顶上那个「顶栏让位」占位项）
+ * @param rowInCard 目标行在卡内的下标（0 起）
+ * @param rowCount 卡内总行数
+ * @param targetPx 目标行顶边该落在视窗顶下方多少像素
+ * @param cardBottomMarginPx 卡片底部那档外边距实测像素
+ * @param fallbackRowHeightPx 卡片还没量到时的行高兜底
+ * @return 落点（px）；卡还没进视窗时返回 `-1`
  */
-internal suspend fun LazyListState.settleRowBelow(
-    index: Int,
+internal suspend fun LazyListState.scrollToCardRow(
+    cardItemIndex: Int,
+    rowInCard: Int,
+    rowCount: Int,
     targetPx: Int,
+    cardBottomMarginPx: Int,
+    fallbackRowHeightPx: Float,
 ): Int {
+    scrollToItem(cardItemIndex, scrollOffset = -targetPx)
+    //  `scrollToItem` 返回时 layoutInfo 还是滚动前那一份，必须等一帧才量得到卡高
     withFrameNanos { }
-    val arrived = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset ?: return -1
-    if (arrived <= targetPx) return arrived
-    scrollBy((arrived - targetPx).toFloat())
-    //  再等一帧才读得到补完之后的真值；读不到就按「按差值补过」报，日志里不会说谎
-    withFrameNanos { }
-    return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.offset ?: targetPx
+    val card = layoutInfo.visibleItemsInfo.firstOrNull { it.index == cardItemIndex }
+    val rowHeightPx =
+        if (card != null && rowCount > 0) {
+            ((card.size - cardBottomMarginPx).coerceAtLeast(1) / rowCount.toFloat())
+        } else {
+            fallbackRowHeightPx
+        }
+    if (rowInCard > 0) {
+        scrollBy(rowInCard * rowHeightPx)
+        withFrameNanos { }
+    }
+    val settled = layoutInfo.visibleItemsInfo.firstOrNull { it.index == cardItemIndex } ?: return -1
+    return (settled.offset + rowInCard * rowHeightPx).toInt()
+}
+
+/**
+ * 分组卡里的第 [rowInCard] 行此刻是不是**已经完整落在挡板下面**。
+ *
+ *  与旧版按 Lazy item 下标判断的区别：现在 `visibleItemsInfo` 里是整张卡，需要先按卡高与行数
+ *  算出目标行的实际位置，再和 [coveredPx] / 视窗底边比较。
+ */
+internal fun LazyListState.cardRowFullyVisible(
+    cardItemIndex: Int,
+    rowInCard: Int,
+    rowCount: Int,
+    coveredPx: Int,
+    cardBottomMarginPx: Int,
+): Boolean {
+    if (rowCount <= 0) return false
+    val info = layoutInfo
+    val card = info.visibleItemsInfo.firstOrNull { it.index == cardItemIndex } ?: return false
+    val rowHeightPx = (card.size - cardBottomMarginPx).coerceAtLeast(1) / rowCount.toFloat()
+    val top = card.offset + rowInCard * rowHeightPx
+    return top >= coveredPx && top + rowHeightPx <= info.viewportEndOffset
 }
 
 /**

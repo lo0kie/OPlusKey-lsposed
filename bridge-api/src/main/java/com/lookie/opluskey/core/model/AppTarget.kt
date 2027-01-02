@@ -1,6 +1,5 @@
 package com.lookie.opluskey.core.model
 
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.judge.ThenLongParams
 import com.lookie.opluskey.core.rom.RomProfile
 
@@ -723,30 +722,30 @@ object SystemSwitches {
     /** 页面上的开关清单，顺序即显示顺序。 */
     val ITEMS: List<Item> =
         listOf(
-            Item(SwitchKind.BT, Strings.SYS_SETTING_BT),
-            Item(SwitchKind.WIFI, Strings.SYS_SETTING_WIFI),
+            Item(SwitchKind.BT, "system_setting_bt"),
+            Item(SwitchKind.WIFI, "system_setting_wifi"),
             //  热点紧挨着 WIFI：两者都是「这台机器怎么对外联网」，一个收一个放。
             //  它没有 Settings 键，整条走 system_server 的 `wifi` 服务（见 [SwitchKind.HOTSPOT]）。
-            Item(SwitchKind.HOTSPOT, Strings.SYS_SETTING_HOTSPOT),
-            Item(SwitchKind.CELL, Strings.SYS_SETTING_CELL),
-            Item(SwitchKind.ROTATION, Strings.SYS_SETTING_ROTATION),
-            Item(SwitchKind.NFC, Strings.SYS_SETTING_NFC),
-            Item(SwitchKind.AIRPLANE, Strings.SYS_SETTING_AIRPLANE),
+            Item(SwitchKind.HOTSPOT, "system_setting_hotspot"),
+            Item(SwitchKind.CELL, "system_setting_cell"),
+            Item(SwitchKind.ROTATION, "system_setting_rotation"),
+            Item(SwitchKind.NFC, "system_setting_nfc"),
+            Item(SwitchKind.AIRPLANE, "system_setting_airplane"),
             //  定位服务：紧挨着飞行模式（两者都是「无线电开不开」那一类）。宿主能直接写
             //  `Settings.Secure.location_mode`，见 [SwitchKind.LOCATION]。
-            Item(SwitchKind.LOCATION, Strings.SYS_SETTING_LOCATION),
+            Item(SwitchKind.LOCATION, "system_setting_location"),
             //  免打扰与手电筒**也收进 `setting:` 这一族** —— 三态（切换 / 打开 / 关闭）要求
             //  「目标状态」能写在 token 里，而 `oplus:no_disturb` / `flashlight` 这两种老写法
             //  只能表达「切一下」。执行侧各自分派（见 `ActionRunner` 与 `SettingCalls`），
             //  老配置里那两种写法仍然按原路跑，不迁移、不丢。
-            Item(SwitchKind.DND, Strings.SYS_SETTING_DND),
-            Item(SwitchKind.FLASHLIGHT, Strings.SYS_SETTING_FLASHLIGHT),
-            Item(SwitchKind.DARKMODE, Strings.SYS_SETTING_DARKMODE),
+            Item(SwitchKind.DND, "system_setting_dnd"),
+            Item(SwitchKind.FLASHLIGHT, "system_setting_flashlight"),
+            Item(SwitchKind.DARKMODE, "system_setting_darkmode"),
             //  护眼模式：挂在显示那一簇里（暗色模式之后、亮度那两条之前）。
-            Item(SwitchKind.EYEPROTECT, Strings.SYS_SETTING_EYEPROTECT),
-            Item(SwitchKind.POWERSAVE, Strings.SYS_SETTING_POWERSAVE),
+            Item(SwitchKind.EYEPROTECT, "system_setting_eyeprotect"),
+            Item(SwitchKind.POWERSAVE, "system_setting_powersave"),
             //  旁路充电：与省电模式同一簇（都是「电怎么用」）。
-            Item(SwitchKind.BYPASSCHARGE, Strings.SYS_SETTING_BYPASSCHARGE),
+            Item(SwitchKind.BYPASSCHARGE, "system_setting_bypasscharge"),
             //  极暗：真开关在**颜色显示服务**里（AOSP 的 reduce bright colors）——
             //  `dumpsys color_display` 有一节 `Reduce bright colors: Activated: ...`。
             //  它要 `CONTROL_DISPLAY_COLOR_TRANSFORMS`（signature|privileged），宿主拿不到这个权限
@@ -754,10 +753,10 @@ object SystemSwitches {
             //  （`SettingCalls.extraDim` 调 `color_display` 服务）。
             //  注意 **不是** `PowerManager`（这台机器上反射不到），也**不是**
             //  `Settings.*.reduce_brightness`（那两个键没人维护，写了没反应）。
-            Item(SwitchKind.EXTRADIM, Strings.SYS_SETTING_EXTRADIM),
+            Item(SwitchKind.EXTRADIM, "system_setting_extradim"),
             //  自动亮度：`Settings.System.SCREEN_BRIGHTNESS_MODE`（1 = 自动）。宿主有
             //  `WRITE_SETTINGS`，写这个键 DisplayPowerController 自己会跟。
-            Item(SwitchKind.AUTOBRIGHTNESS, Strings.SYS_SETTING_AUTOBRIGHTNESS),
+            Item(SwitchKind.AUTOBRIGHTNESS, "system_setting_autobrightness"),
         )
 
     /**

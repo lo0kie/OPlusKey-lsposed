@@ -3,7 +3,6 @@ package com.lookie.opluskey.core.model
 import com.lookie.opluskey.core.judge.ThenLongParams
 import com.lookie.opluskey.core.param.GlobalParams
 import com.lookie.opluskey.core.param.KeyParams
-import com.lookie.opluskey.core.param.Param
 import com.lookie.opluskey.core.param.Params
 import com.lookie.opluskey.core.rom.RomProfile
 
@@ -174,22 +173,6 @@ class KeyConfig(
      *  `0` = 这一位没给 ⇒ 判定侧退回 [boundClicks] 的兜底。
      */
     val judgeClicks: Int get() = params[KeyParams.JUDGE_CLICKS]
-
-    /** 写入口：改一项设置。 */
-    fun <T> with(
-        spec: Param<T>,
-        value: T,
-    ): KeyConfig = KeyConfig(id, enabled, actions, params.with(spec, value), scenes, useOwnSettings)
-
-    /**
-     * 写入口：整体换动作表。
-     *
-     *  只给「导入 / 复位 / 迁移」那一类需要一次改多档的地方用；界面改单档走 [withAction]。
-     */
-    fun withActions(next: Map<GestureTrigger, Action>): KeyConfig = KeyConfig(id, enabled, next, params, scenes, useOwnSettings)
-
-    /** 写入口：整体换设置项（`Config.effectiveFor` 的兜底复制、迁移）。 */
-    fun withParams(next: Params): KeyConfig = KeyConfig(id, enabled, actions, next, scenes, useOwnSettings)
 
     /**
      * 与 data class 那一版 `copy` **逐参数同名同义**：没传的字段保持原值。
@@ -392,12 +375,10 @@ class KeyConfig(
     override fun toString(): String =
         "KeyConfig(id=$id, enabled=$enabled, actions=$actions, params=${params.toMap()}, useOwnSettings=$useOwnSettings)"
 
-    fun actionOf(gesture: Gesture): Action = actionOf(gesture.trigger())
-
     /**
      * 按**触发条件**取动作 —— 自定义手势（第 3 击起）只有这一条通路。
      *
-     *  三档与 [actionOf] 完全同源（那边就是转调这里）；`Click(n≥3)` 去 [extraClicks] 取，
+     *  `Click(n≥3)` 去 [extraClicks] 取，
      *  没配就是「无操作」—— **不退回单击**：少配一档就少一档，拿单击顶替等于按两下执行了一下。
      *
      *  [extraClicksOn] 里没有这一档时第 3 击起一律「无操作」：表里配着的东西不算数（见那一项的说明）。
@@ -673,17 +654,6 @@ class KeyConfig(
         trigger: GestureTrigger,
         matches: (BranchCondition) -> Boolean,
     ): Action = pickAction(scenes, trigger, actionOf(trigger), matches)
-
-    /**
-     * 这一档**有没有被某个场景块接管** —— 「松手执行额外动作」要靠它让位。
-     *
-     *  与 [actionFor] 同一条判据（条件成立 + 这一档有值），只是不要动作、只要一个是非：
-     *  长按那一档被场景接管了，松手那一刻就不该再补一刀。
-     */
-    fun sceneTakes(
-        trigger: GestureTrigger,
-        matches: (BranchCondition) -> Boolean,
-    ): Boolean = sceneTakes(scenes, trigger, matches)
 
     /**
      * **松手那一刻执行什么** —— 长按被某一块接管时用那一块的松手格，否则用 [longRelease]。
@@ -1239,6 +1209,9 @@ class GlobalConfig(
     val showCommonCommands: Boolean get() = params[GlobalParams.SHOW_COMMON_COMMANDS]
     val reduceIcons: Boolean get() = params[GlobalParams.REDUCE_ICONS]
 
+    /** 底部一级页导航用悬浮胶囊还是非悬浮栏 —— 默认开（纯显示偏好）。 */
+    val floatingBottomBar: Boolean get() = params[GlobalParams.FLOATING_BOTTOM_BAR]
+
     /** 两种组合的排序（`wait` / `hold` 各一份）—— 认不出的 id 原样留着，界面落回「不排序」。 */
     val waitComboSort: String get() = params[GlobalParams.WAIT_COMBO_SORT]
     val holdComboSort: String get() = params[GlobalParams.HOLD_COMBO_SORT]
@@ -1261,12 +1234,6 @@ class GlobalConfig(
 
     /** 公共这一层永远是「自己的值」（没有更上一层可跟随）。 */
     override val useOwnSettings: Boolean get() = true
-
-    /** 写入口：改一项设置。 */
-    fun <T> with(
-        spec: Param<T>,
-        value: T,
-    ): GlobalConfig = GlobalConfig(params.with(spec, value), commonCommands)
 
     /**
      * 与 data class 那一版 `copy` 逐参数同名同义：没传的字段保持原值（调用点零改动）。
@@ -1304,6 +1271,7 @@ class GlobalConfig(
         iconTintSeed: Int? = null,
         showCommonCommands: Boolean? = null,
         reduceIcons: Boolean? = null,
+        floatingBottomBar: Boolean? = null,
         waitComboSort: String? = null,
         holdComboSort: String? = null,
         colorOsApi: Boolean? = null,
@@ -1348,6 +1316,7 @@ class GlobalConfig(
         if (iconTintSeed != null) p = p.with(GlobalParams.ICON_TINT_SEED, iconTintSeed)
         if (showCommonCommands != null) p = p.with(GlobalParams.SHOW_COMMON_COMMANDS, showCommonCommands)
         if (reduceIcons != null) p = p.with(GlobalParams.REDUCE_ICONS, reduceIcons)
+        if (floatingBottomBar != null) p = p.with(GlobalParams.FLOATING_BOTTOM_BAR, floatingBottomBar)
         if (waitComboSort != null) p = p.with(GlobalParams.WAIT_COMBO_SORT, waitComboSort)
         if (holdComboSort != null) p = p.with(GlobalParams.HOLD_COMBO_SORT, holdComboSort)
         if (colorOsApi != null) p = p.with(GlobalParams.COLOR_OS_API, colorOsApi)
@@ -1398,6 +1367,7 @@ class GlobalConfig(
                 ConfigFields.F_ICON_TINT_SEED to iconTintSeed,
                 ConfigFields.F_SHOW_COMMON_COMMANDS to showCommonCommands,
                 ConfigFields.F_REDUCE_ICONS to reduceIcons,
+                ConfigFields.F_FLOATING_BOTTOM_BAR to floatingBottomBar,
                 ConfigFields.F_WAIT_COMBO_SORT to waitComboSort,
                 ConfigFields.F_HOLD_COMBO_SORT to holdComboSort,
                 ConfigFields.F_GLOBAL_DOUBLE_CLICK_MS to doubleClickMs,
@@ -1535,7 +1505,7 @@ class GlobalConfig(
         const val DEFAULT_COLOR_OS_API = true
 
         /** 界面缩放的三档：下限 / 出厂值 / 上限（百分比）。 */
-        const val PAGE_SCALE_MIN = 70
+        const val PAGE_SCALE_MIN = 75
 
         /** 随机图标配色：`0` = 关（默认），其余值当种子用。 */
         const val DEFAULT_ICON_TINT_SEED = 0
@@ -1545,6 +1515,9 @@ class GlobalConfig(
 
         /** [GlobalConfig.reduceIcons] 的默认值：**关**（图标照旧画，不改变任何人的现状）。 */
         const val DEFAULT_REDUCE_ICONS = false
+
+        /** [GlobalConfig.floatingBottomBar] 的默认值：悬浮胶囊。 */
+        const val DEFAULT_FLOATING_BOTTOM_BAR = true
 
         /**
          * 组合列表那两列的排序三档 —— 与界面层 `ComboSort` 的 code 一一对应。
@@ -1560,7 +1533,7 @@ class GlobalConfig(
         /** [GlobalConfig.detailedKeySettings] 的默认值 —— 默认只显示常用项。 */
         const val DEFAULT_DETAILED_KEY_SETTINGS = false
         const val DEFAULT_PAGE_SCALE = 100
-        const val PAGE_SCALE_MAX = 150
+        const val PAGE_SCALE_MAX = 125
 
         /** [GlobalConfig.miniWindowAnim] 的默认值：默认关闭（原地收、无动画）。 */
         const val DEFAULT_MINI_WINDOW_ANIM = false
@@ -1686,6 +1659,7 @@ class GlobalConfig(
                         .with(GlobalParams.ICON_TINT_SEED, v.number(ConfigFields.F_ICON_TINT_SEED))
                         .with(GlobalParams.SHOW_COMMON_COMMANDS, v.bool(ConfigFields.F_SHOW_COMMON_COMMANDS))
                         .with(GlobalParams.REDUCE_ICONS, v.bool(ConfigFields.F_REDUCE_ICONS))
+                        .with(GlobalParams.FLOATING_BOTTOM_BAR, v.bool(ConfigFields.F_FLOATING_BOTTOM_BAR))
                         .with(GlobalParams.WAIT_COMBO_SORT, v.text(ConfigFields.F_WAIT_COMBO_SORT))
                         .with(GlobalParams.HOLD_COMBO_SORT, v.text(ConfigFields.F_HOLD_COMBO_SORT))
                         .with(GlobalParams.DOUBLE_CLICK_MS, v.number(ConfigFields.F_GLOBAL_DOUBLE_CLICK_MS))
@@ -2258,33 +2232,6 @@ data class Config(
     fun keyForRawCode(code: Int): KeyConfig? = keysByRawCode[code]
 
     /**
-     * 当前按着 [down] 这几颗键（`KeyId.id`）时，该由哪一档组合键接管 —— 没有就是 `null`。
-     *
-     *  **成员多的优先**：`{侧键, 音量上}` 与 `{侧键, 音量上, 音量下}` 同时成立时，用户按了三颗
-     *  显然是冲更具体的那一档去的。成员数一样时取 [combos] 里靠前的那一档 —— 与界面上谁排在
-     *  前面是同一个口径（`maxByOrNull` 保留第一个最大值）。
-     *
-     *  判据只看**集合包含**（[ComboKey.matches]），不看按下的先后：两颗键「同时按」时上报顺序
-     *  由驱动决定，拿它当判据等于让配置依赖硬件细节。
-     *
-     *  成员里可能有**已经删掉的键**（自定义键删了、组合键还指着它）：那一档这辈子凑不齐，等于
-     *  停用。不在读取时清理，是因为「删键」与「改组合」是两条独立的路，清理要跨两处同步 ——
-     *  少一个成员反而会把用户写的「三键组合」悄悄降成两键。
-     *
-     *  ## 判据与 [comboOff] 的差别（**不是同一份**，别照那句话改）
-     *
-     *  这一处只问 [ComboKey.isUsable]（自己没关、成员够数）。**「成员键还都接管着」那一半不在
-     *  这里判**：它由调用方按手上的真值补 —— 判定侧是 `inject/ConfigChannel.comboFor`
-     *  （`ownedKeyIds`：任一颗不归模块管就整组不成立），界面 / 计划那一侧走 [liveCombos]
-     *  （= [comboOff] 为假）。两处合起来才等于 [liveCombos]，这里单独用会把「成员被停用」的
-     *  一档也选出来。
-     *
-     *  这里是「底层接口」那一半：判定侧（`inject/input`）判出「这几颗键一起按着」之后调它取档位，
-     *  再按短按 / 长按取 [ComboKey.actionOf]。接线不在此刻。
-     */
-    fun comboFor(down: Set<String>): ComboKey? = combosFor(down).firstOrNull()
-
-    /**
      * [down] 这几颗键能凑成的**全部**档位 —— 成员多的在前，成员数相同时保持配置顺序。
      *
      *  为什么是列表而不是「最大那一档」：同一组键可以有**几档、各自一种触发方式**
@@ -2292,7 +2239,7 @@ data class Config(
      *  得逐档问「这一次按压符不符合你」，不能只看成员数就把别的档排除掉。
      *  判定侧（`ComboDetector.pairFor`）按这个顺序逐档试，按住那几档优先（前提更严）。
      *
-     *  判据与 [comboFor] 完全一样（只问 [ComboKey.isUsable]；「成员键还都接管着」由调用方补），
+     *  判据只问 [ComboKey.isUsable]；「成员键还都接管着」由调用方补。
      *  排序也是原来那一份：`maxByOrNull { keys.size }` 等价于「按成员数降序取第一个」。
      */
     fun combosFor(down: Set<String>): List<ComboKey> {
@@ -2361,15 +2308,6 @@ data class Config(
      *  白等到秒级（整串跨度 = 窗口 × (n-1)），且列表上已经显示「已停用」。
      */
     fun liveCombos(): List<ComboKey> = combos.filterNot(::comboOff)
-
-    /** 顶层那两位的取值 —— 与另两段同一套（见 `KeyConfig.fieldValues` 的说明）。 */
-    fun fieldValues(): ConfigFields.Values =
-        ConfigFields.Values(
-            mapOf(
-                ConfigFields.F_DISCLAIMER to disclaimerAccepted,
-                ConfigFields.F_COMMAND_DISCLAIMER to commandDisclaimerAccepted,
-            ),
-        )
 
     companion object {
         val DEFAULT =

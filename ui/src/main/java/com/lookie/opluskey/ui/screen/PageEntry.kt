@@ -1,6 +1,14 @@
 package com.lookie.opluskey.ui.screen
 
 import android.view.View
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,17 +22,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.AppTarget
@@ -39,14 +48,16 @@ import com.lookie.opluskey.core.model.appKeyOf
 import com.lookie.opluskey.core.model.mergeCommandSeeds
 import com.lookie.opluskey.core.model.trigger
 import com.lookie.opluskey.core.model.withLongPress
+import com.lookie.opluskey.ui.RootTab
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.chrome.LocalHeaderBoxHeight
+import com.lookie.opluskey.ui.chrome.LocalPageBottomInset
 import com.lookie.opluskey.ui.chrome.headerReady
 import com.lookie.opluskey.ui.chrome.loadPageState
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.tickNow
-import com.lookie.opluskey.ui.screen.about.AboutScreen
+import com.lookie.opluskey.ui.model.theme.EASING_EMPHASIZED_ACCEL
+import com.lookie.opluskey.ui.model.theme.VISIBILITY_EXIT_MS
 import com.lookie.opluskey.ui.screen.apppicker.ActivityPickerScreen
 import com.lookie.opluskey.ui.screen.apppicker.AppPickerScreen
 import com.lookie.opluskey.ui.screen.binding.BindingPagerScreen
@@ -54,26 +65,37 @@ import com.lookie.opluskey.ui.screen.binding.KeySettingsScreen
 import com.lookie.opluskey.ui.screen.binding.comboGestureSlots
 import com.lookie.opluskey.ui.screen.binding.pickToken
 import com.lookie.opluskey.ui.screen.combo.KeysScreen
+import com.lookie.opluskey.ui.screen.command.ActionPickerPage
 import com.lookie.opluskey.ui.screen.command.BranchScreen
+import com.lookie.opluskey.ui.screen.command.COMMAND_LIST_PAGE
 import com.lookie.opluskey.ui.screen.command.COMMAND_PAGE_COUNT
 import com.lookie.opluskey.ui.screen.command.CommandScreen
+import com.lookie.opluskey.ui.screen.command.ConditionPickerPage
 import com.lookie.opluskey.ui.screen.command.branchDraftNow
 import com.lookie.opluskey.ui.screen.command.sceneGesturePages
 import com.lookie.opluskey.ui.screen.command.writeBranchCondition
+import com.lookie.opluskey.ui.screen.common.CommonCommandsEditFloatingToolbar
 import com.lookie.opluskey.ui.screen.common.CommonCommandsScreen
 import com.lookie.opluskey.ui.screen.donate.DonateListScreen
+import com.lookie.opluskey.ui.screen.general.CommandBehaviorPage
 import com.lookie.opluskey.ui.screen.general.GeneralScreen
+import com.lookie.opluskey.ui.screen.help.HelpScreen
 import com.lookie.opluskey.ui.screen.home.HomeScreen
-import com.lookie.opluskey.ui.screen.variables.VarManageState
-import com.lookie.opluskey.ui.screen.variables.VariableScreen
+import com.lookie.opluskey.ui.screen.settings.SettingsScreen
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
+import com.lookie.opluskey.ui.state.binding.KeysEditState
+import com.lookie.opluskey.ui.state.command.CommandListEditState
 import com.lookie.opluskey.ui.state.command.CommandsSave
+import com.lookie.opluskey.ui.state.common.CommonCommandsEditState
 import com.lookie.opluskey.ui.state.host.installI18nBridge
 import com.lookie.opluskey.ui.state.page.CommandSeed
 import com.lookie.opluskey.ui.state.picker.AppPickerState
 import com.lookie.opluskey.ui.state.picker.PickTarget
 import com.lookie.opluskey.ui.state.picker.PickedDetail
 import com.lookie.opluskey.ui.state.signal.BandHeight
+import com.lookie.opluskey.ui.style.MaterialBackdropProviderScope
+import com.lookie.opluskey.ui.style.MaterialBlurProviderScope
+import com.lookie.opluskey.ui.style.MaterialFloatingBarBlurScope
 import com.lookie.opluskey.ui.style.pageBackgroundColor
 import com.lookie.opluskey.ui.style.systemNight
 import com.lookie.opluskey.ui.wire.appNameOf
@@ -84,12 +106,12 @@ import com.lookie.opluskey.ui.write.addStep
 import com.lookie.opluskey.ui.write.replaceStep
 import com.lookie.opluskey.ui.write.saveCommands
 import com.lookie.opluskey.ui.write.write
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarState
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
+import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.delay
 
@@ -105,33 +127,32 @@ internal fun SettingsPage.PageEntry(
     s: Screen,
     pagers: PagePagers,
 ) {
-    val scrollBehavior = pageScrollBehavior(s)
-    // 顶栏 / 浮层菜单 / 底部工具栏的磨砂**取样源**（Haze 的 `hazeSource`）。
+    val scrollBehavior = pageScrollBehavior()
+    // 顶栏 / 浮层菜单 / 底部工具栏的模糊**取样源**（COUI `layerBackdrop`）。
     //
-    //  `hazeSource` **只抓这个节点往里的那一串**，不含父级背景 ——
-    //  所以底色得挂在它**之后**（见下面那句 `background`）：写在它前面
-    //  就成了记录层外的另一笔，透明区域照样把颜色扩散进去、糊成色块。
-    val surfaceColor = COUITheme.colorScheme.surface
-    val hazeState = rememberHazeState()
-    //  登记给页面级：浮层菜单 / 底部工具栏按**栈顶页**取用（见 [pageHazeState]）。
+    //  `backgroundColor` 只画进捕获层、接在内容后面；屏幕仍由外层 Box 的不透明底负责。
+    //  内容每帧只录一次，透明区域不会把背景颜色扩散成色块。
+    val surfaceColor = COUITheme.colorScheme.backgroundWithCard
+    val backdrop = rememberLayerBackdrop(backgroundColor = surfaceColor)
+    //  登记给页面级：提示条与根级浮窗按**栈顶页**取用（见 [pageBackdrop]）。
     //  写在 effect 里而不是组合期：组合期写共享可变结构是反模式（写普通 Map
     //  不触发重组，读到的是不是这一帧说不准）；页被 cull / 出栈时由 `onDispose`
     //  把本条摘掉，旧实例（源节点已 detach）不会一直留在表里。
     DisposableEffect(s) {
-        chrome.hazeStatesByPage[s] = hazeState
+        chrome.backdropsByPage[s] = backdrop
         onDispose {
             //  **只在「表里还是我这一份」时才摘**：退场动画期间同一个 `Screen` 可能已经被新实例
             //  重新登记（手快时「返回上一页 → 立刻再点进同一页」必现）—— 无条件 `remove(s)`
             //  抹掉的是**新那一份**，之后顶栏取样到一个 attach 不上的节点：磨砂不跟着内容走、
-            //  或者整条带子发黑。判等用引用比（`===`）：新实例的 `hazeState` 一定是另一个对象。
-            if (chrome.hazeStatesByPage[s] === hazeState) chrome.hazeStatesByPage.remove(s)
+            //  或者整条带子发黑。判等用引用比（`===`）：新实例的 `backdrop` 一定是另一个对象。
+            if (chrome.backdropsByPage[s] === backdrop) chrome.backdropsByPage.remove(s)
         }
     }
     //  这一页组合完成时若它正是栈顶，就把取样源摆过来 —— 与 [PageEffects] 里那个
-    //  `LaunchedEffect(navStack.lastOrNull())` 互为兜底（那边可能早一帧，见它自己的注释）。
+    //  `LaunchedEffect(screen)` 互为兜底（那边可能早一帧，见它自己的注释）。
     //  幂等：同一个实例写回去不会触发重组。
     LaunchedEffect(s) {
-        if (navStack.lastOrNull() == s) chrome.pageHazeState = hazeState
+        if (screen == s) chrome.pageBackdrop = backdrop
     }
     //  从**上一次量到的值**起步（按页缓存）：出栈再回来时不至于先按兜底常量排一帧
     //  ——那一帧的差就是「回首页内容上移一点点」。
@@ -142,7 +163,29 @@ internal fun SettingsPage.PageEntry(
                 onReport = { chrome.headerHeights[s] = it },
             )
         }
-    CompositionLocalProvider(LocalHeaderBoxHeight provides headerBand) {
+    //  进编辑态平滑抬升（与 FAB 的 `edgeSlideOut` 同步）；退编辑态立即归零，
+    //  让 FAB 从最终位置由 `edgeSlideIn` 一次滑入，不两段位移叠加。
+    val editToolbarInset =
+        if (s == Screen.COMMON_COMMANDS && CommonCommandsEditState.editing) {
+            rememberFloatingToolbarHeight()
+        } else {
+            0.dp
+        }
+    val bottomInset by
+        animateDpAsState(
+            targetValue = editToolbarInset,
+            animationSpec =
+                if (editToolbarInset > 0.dp) {
+                    tween(VISIBILITY_EXIT_MS, easing = EASING_EMPHASIZED_ACCEL)
+                } else {
+                    snap()
+                },
+            label = "CommonCommandsEditBottomInset",
+        )
+    CompositionLocalProvider(
+        LocalHeaderBoxHeight provides headerBand,
+        LocalPageBottomInset provides bottomInset,
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -153,21 +196,17 @@ internal fun SettingsPage.PageEntry(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .hazeSource(hazeState)
-                    //  采集层的底色（挂在 `hazeSource` **之后**，见上）
-                    .background(surfaceColor),
+                    .layerBackdrop(backdrop),
             ) {
-                PageBody(s, scrollBehavior, pagers)
+                MaterialBlurProviderScope(backdrop) {
+                    PageBody(s, scrollBehavior, pagers)
+                }
             }
-
-            // 首页那条「模块未生效」提示与操作回执一起挂在根 `Scaffold` 的**浮层槽**
-            //  （`popupHost`，排在弹窗宿主之后，见 [PageSnackbars]）—— 那里不随页走、也不跟着
-            //  内容滚，所以这里不再有它。
 
             // —— 自定义命令页的**底部操作悬浮工具栏** ——
             //
             //  它必须挂在这里（页内、但那个取样源**之外**）：
-            // 顶栏取样的就是上面那个 `hazeSource` 节点 ——
+            // 顶栏取样的就是上面那个 `layerBackdrop` 节点 ——
             // 取样的节点**不能落进它自己取样那一份**，
             // 否则记录层为了画自己得再画它、它又去取样记录层……渲染节点链
             // 无限增长，最终 RenderThread **栈溢出**（`RenderNode::prepareTreeImpl`
@@ -181,10 +220,153 @@ internal fun SettingsPage.PageEntry(
             //  有改动才出现，见 `BranchScreen`），落盘点跟着动作走，不再单独占一条底栏。
             // 顶栏：叠在内容**之上**（`Box` 里后声明的画在上面），
             // 半透明底 + 模糊从它底下滚过去的内容 —— 见 [PageHeader]。
-            PageTopBar(s, scrollBehavior, hazeState, pagers)
+            MaterialBlurProviderScope(backdrop) {
+                PageTopBar(s, scrollBehavior, backdrop, pagers)
+            }
+            if (s == Screen.COMMON_COMMANDS) {
+                MaterialBackdropProviderScope(backdrop) {
+                    MaterialFloatingBarBlurScope(backdrop) {
+                        CommonCommandsEditFloatingToolbar(
+                            visible = CommonCommandsEditState.editing,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+/**
+ * 根壳 —— 四个一级页共用的栈底 entry：当前一级页的内容 + 持久底栏。
+ *
+ *  底栏在页面容器之外，节点不随一级页切换重建，点击后的按压回弹可以完整播完。
+ *  页内容只过渡源页与目标页 —— 跨多档切换时不会把中间那几页一起滚过去。
+ */
+@Composable
+internal fun SettingsPage.RootShell(pagers: PagePagers) {
+    val selected = rootTabState
+    val surfaceColor = COUITheme.colorScheme.backgroundWithCard
+    val rootBackdrop = rememberLayerBackdrop(backgroundColor = surfaceColor)
+    val onCommandList = pagers.commands.currentPage == COMMAND_LIST_PAGE
+    val barVisible = rootBottomBarVisible(selected.screen, onCommandList)
+    val bottomBarHeight = rememberPageBottomBarHeight()
+    val toolbarHeight = rememberFloatingToolbarHeight()
+    val editToolbarVisible =
+        when (selected) {
+            RootTab.KEYS -> KeysEditState.editing
+            RootTab.COMMANDS -> CommandListEditState.editing && onCommandList
+            else -> false
+        }
+    val bottomInset = if (editToolbarVisible) toolbarHeight else bottomBarHeight
+    val scrollBehaviors = List(RootTab.entries.size) { pageScrollBehavior() }
+    val saveableStateHolder = rememberSaveableStateHolder()
+
+    CompositionLocalProvider(LocalPageBottomInset provides bottomInset) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(surfaceColor),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(rootBackdrop),
+            ) {
+                AnimatedContent(
+                    targetState = selected,
+                    transitionSpec = {
+                        val forward = targetState.ordinal > initialState.ordinal
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 300, easing = EaseInOut),
+                            ) { fullWidth ->
+                                if (forward) fullWidth else -fullWidth
+                            } togetherWith
+                                slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = 300, easing = EaseInOut),
+                                ) { fullWidth ->
+                                    if (forward) -fullWidth else fullWidth
+                                }
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "root-tab",
+                ) { tab ->
+                    saveableStateHolder.SaveableStateProvider(tab.name) {
+                        RootTabPage(
+                            tab = tab,
+                            pagers = pagers,
+                            scrollBehavior = scrollBehaviors[tab.ordinal],
+                            surfaceColor = surfaceColor,
+                        )
+                    }
+                }
+            }
+
+            PageBottomChrome(
+                selected = selected,
+                visible = barVisible,
+                backdrop = rootBackdrop,
+                pagers = pagers,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage.RootTabPage(
+    tab: RootTab,
+    pagers: PagePagers,
+    scrollBehavior: ScrollBehavior,
+    surfaceColor: Color,
+) {
+    val pageBackdrop = rememberLayerBackdrop(backgroundColor = surfaceColor)
+    val headerBand =
+        remember(tab.screen) {
+            BandHeight(
+                initialPx = chrome.headerHeights[tab.screen] ?: 0,
+                onReport = { chrome.headerHeights[tab.screen] = it },
+            )
+        }
+    val contentReady = headerReady(headerBand)
+
+    DisposableEffect(tab.screen) {
+        chrome.backdropsByPage[tab.screen] = pageBackdrop
+        onDispose {
+            if (chrome.backdropsByPage[tab.screen] === pageBackdrop) {
+                chrome.backdropsByPage.remove(tab.screen)
+            }
+        }
+    }
+    LaunchedEffect(tab.screen) {
+        if (screen == tab.screen) chrome.pageBackdrop = pageBackdrop
+    }
+
+    CompositionLocalProvider(LocalHeaderBoxHeight provides headerBand) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                MaterialBlurProviderScope(pageBackdrop) {
+                    //  顶栏量到高度之前不组合内容，避免首帧白组合一整棵树后报回高度再组合一遍。
+                    if (contentReady) PageBody(tab.screen, scrollBehavior, pagers)
+                }
+            }
+            MaterialBlurProviderScope(pageBackdrop) {
+                PageTopBar(tab.screen, scrollBehavior, pageBackdrop, pagers)
+            }
+        }
+    }
+}
+
+/** 当前一级页要不要显示底栏 —— 进入编辑态后底栏隐藏，让位给底部居中的编辑工具栏。 */
+internal fun rootBottomBarVisible(
+    s: Screen,
+    onCommandList: Boolean,
+): Boolean =
+    RootTab.of(s) != null &&
+        !(s == Screen.KEYS && KeysEditState.editing) &&
+        !(s == Screen.COMMANDS && CommandListEditState.editing && onCommandList)
 
 /**
  * 大标题的滚动折叠（COUI「TopAppBar → 大标题顶部栏滚动行为」）—— **每页各持一份**：
@@ -193,9 +375,8 @@ internal fun SettingsPage.PageEntry(
  *  顶栏与滚动容器**必须吃同一个实例**：顶栏读它的 `state` 画折叠进度，滚动容器把
  *  `nestedScrollConnection` 挂在链上把余量喂进来。只给一头等于没接（顶栏恒停在展开态）。
  *
- *  **只有首页**的标题不折叠（定案），其余每一页都折：库的开关是 `canScroll` ——
- *  false 时顶栏不再消费滚动事件（`ExitUntilCollapsedScrollBehavior` 里
- *  `if (!canScroll()) return Zero`），大标题钉在原位、内容照常从它底下滚过。
+ *  **所有页面**（含顶级页）的大标题都折叠（用户口径：顶级页标题也折叠）；
+ *  副标题不随折叠隐藏（见 `PageHeader` 的 `hideSubtitleOnCollapse = false`）。
  *
  *  注意：**每页都必须自己给初始 `heightOffsetLimit`**（只给钉住的几页的话，
  *  折叠那几页靠「频繁重组自愈」，实测会卡在坏态）：库默认是 `-Float.MAX_VALUE`，而那个
@@ -207,7 +388,7 @@ internal fun SettingsPage.PageEntry(
  *  初始值给「展开 − 折叠」那一档（像素）；[currentHeaderHeight] 另有一道认哨兵的兜底，双保险。
  */
 @Composable
-private fun SettingsPage.pageScrollBehavior(s: Screen) =
+private fun SettingsPage.pageScrollBehavior() =
     COUIScrollBehavior(
         state =
             rememberTopAppBarState(
@@ -219,16 +400,8 @@ private fun SettingsPage.pageScrollBehavior(s: Screen) =
                         ).roundToPx().toFloat()
                     },
             ),
-        // **只有首页**钉住标题（不折叠），其余全部照常折叠（用户口径：除首页外都允许折叠）。
-        //  首页是这一趟的起点、内容又短，顶栏折起来只剩一条细线，退回到这里时看着像没加载完。
-        //  原先「关于模块」「捐赠列表」也在不折叠名单里（理由是「短内容页没什么可折」）——
-        //  用户口径改为一律可折：这两页在字体放大 / 小屏上照样会超一屏。
-        //
-        //  **「组合键列表」与「按键设置」原先也在这份名单里**，用户口径两页都改成允许折叠：
-        //  前者五档加设置块也过一屏；后者本来就一屏多一点，折起来能多露几行。
-        canScroll = {
-            s != Screen.SHORTCUTS
-        },
+        //  所有页面标题都折叠（用户口径：顶级页标题也折叠）；副标题不隐藏，见 `PageHeader`。
+        canScroll = { true },
     )
 
 /**
@@ -250,6 +423,10 @@ private fun SettingsPage.PageBody(
     when (s) {
         Screen.SHORTCUTS -> {
             HomeScreen(scrollBehavior)
+        }
+
+        Screen.SETTINGS -> {
+            SettingsScreen(scrollBehavior)
         }
 
         //  「一档手势一屏动作」的那一页 —— **三个入口共用同一份实现**（`BindingPagerScreen`）：
@@ -287,6 +464,21 @@ private fun SettingsPage.PageBody(
             BranchScreen(scrollBehavior)
         }
 
+        // 「挑一个动作」：普通路由页，替代原先的整页浮层；后续选择器叠在本页上继续选。
+        Screen.ACTION_PICKER -> {
+            ActionPickerPage(scrollBehavior)
+        }
+
+        // 「挑一条场景条件」：场景页条件行的路由页，后续时间 / 电量窗叠在本页上。
+        Screen.CONDITION_PICKER -> {
+            ConditionPickerPage(scrollBehavior)
+        }
+
+        // 「命令级按键行为」：按动作目录分组挑一条命令，设置窗直接叠在本页上。
+        Screen.COMMAND_BEHAVIOR -> {
+            CommandBehaviorPage(scrollBehavior)
+        }
+
         // 挑应用。**两个入口共用这一页**（挑中的东西不一样）；点一行进下一级，
         // 二级页只记草稿（[onDraftPicked]），落盘在我们这一支的 FAB 上（[onAppPicked]）。
         Screen.APP_PICKER -> {
@@ -301,14 +493,14 @@ private fun SettingsPage.PageBody(
         // 「自定义按键」：**已不是一页** —— 收集改成「按键绑定」页顶栏 ⋮ 里那一项弹的
         //  对话框（见 `BindingKeyMenu` / `CollectKeyDialog`），这里不再有分支。
 
-        // 「关于模块」：版本 / 仓库地址两行，从首页 ⋮ 菜单进
-        Screen.ABOUT -> {
-            AboutScreen(scrollBehavior)
-        }
-
         // 「捐赠列表」：名单是手写常量（见 `ui/model/target/Donor.kt`）
         Screen.DONATE_LIST -> {
             DonateListScreen(scrollBehavior)
+        }
+
+        // 「帮助」：模块自带的使用说明（目前是占位文档）
+        Screen.HELP -> {
+            HelpScreen(scrollBehavior)
         }
 
         // 「按键设置」：接口选择 + 按键行为 + 组合按键（三节都是全局项）
@@ -319,11 +511,6 @@ private fun SettingsPage.PageBody(
         // 「按键功能」页：按键列表 + 组合按键列表（两个清单收在一页）
         Screen.KEYS -> {
             KeysScreen(scrollBehavior)
-        }
-
-        // 「自定义变量」：一列变量 + 顶栏那颗新建；点一行弹编辑 / 删除那张窗
-        Screen.VARIABLES -> {
-            VariableScreen(scrollBehavior)
         }
     }
 }
@@ -775,11 +962,6 @@ internal fun SettingsPage.onAppPicked(
     //  而中间那一下读到的配置只有新绑定、没有名字，顶栏会当场闪一下包名。
     //  快捷方式带的是它自己的名字（「扫一扫」），其余按目标现取应用名。
     val name = picker.draft?.label ?: picked.label ?: appNameOf(picked.target)
-    //  **这一笔账在写之前清**：`writeToken` 里那两条分支路径会当场 `popBackStack()` 退回来源页，
-    //  来源页的 effect 立刻读 `resumeSheetAt` 把抽屉支起来 —— 写成功后再清已经晚了一帧，
-    //  真机上就是「点了确认、抽屉照样弹出来」（用户口径）。
-    //  没写成的极小概率（配置只读 / 链路未就绪）会少一次「回来支抽屉」，那也比每次确认都弹好。
-    picker.cancelResume()
     if (!writeToken(token, name)) {
         XLog.w("选择应用：${picked.target} 没写进绑定，留在本页（不 goBack）")
         return
@@ -910,7 +1092,6 @@ internal fun SettingsPage.addCommonCommand(action: Action): Boolean {
     //  已经有这条就先进了上面那一支（「本来就在里面」不算新增）：上限只拦**真的多一条**。
     if (list.size >= GlobalConfig.MAX_COMMON_COMMANDS) {
         XLog.w("常用命令：已到上限（${GlobalConfig.MAX_COMMON_COMMANDS} 个），拒绝添加 ${action.token}")
-        hint(I18n.format(Strings.COMMON_COMMANDS_LIMIT, GlobalConfig.MAX_COMMON_COMMANDS))
         return false
     }
     val ok =
@@ -974,13 +1155,6 @@ internal fun SettingsPage.addBuiltInCommands(seeds: List<CommandSeed>): Boolean 
     }
     XLog.w("内置命令：命令库 +$added，常用命令 +${pins.size}（跳过 ${seeds.size - pins.size}）")
     val skipped = seeds.size - pins.size
-    hint(
-        if (skipped > 0) {
-            I18n.format(Strings.COMMON_COMMANDS_BUILTIN_SKIPPED, pins.size, skipped)
-        } else {
-            I18n.format(Strings.COMMON_COMMANDS_BUILTIN_ADDED, pins.size)
-        },
-    )
     return true
 }
 
@@ -1043,11 +1217,6 @@ private fun SettingsPage.writeCommonCommand(
         //  **这一趟做了什么就说什么**：这两支原先一声不响地退页 —— 回到清单页只看见多了一行 /
         //  换了一行，而「已经加进去了」「换的是哪一条」全靠用户自己认。与固定 / 改名 / 换图标
         //  那几处同一套说法：动作做成之后报动作，不报「已保存」。
-        hint(
-            I18n.get(
-                if (replaceToken != null) Strings.COMMON_COMMANDS_EDIT_DONE else Strings.COMMON_COMMANDS_ADDED,
-            ),
-        )
         popBackStack()
         return true
     }
@@ -1079,31 +1248,6 @@ internal fun SettingsPage.onDraftPicked(
     picker.draft = detail
     appPickerUi.pending = detail
     goBack()
-}
-
-/**
- * 网格里点「自定义变量」那一格 → 进「自定义变量」列表页（**为这一格**挑一步）。
- *
- *  与 `openAppPickerForTarget` 一样先记下「为谁挑」，但**不碰挑应用那几笔账**
- *  （搜索词 / 小窗口 / 列表选中复位）—— 那些只属于那一页。
- *
- *  变量只有**那一个页面**：两趟入口的区别只写进 `VarManageState.enter`（这一趟是「挑一步」），
- *  点列表里的一颗才会弹那张操作窗，挑完落成一步。
- */
-internal fun SettingsPage.openVarOpsForTarget(target: BindingTarget) {
-    picker.openForGesture(target.gesture, (target as? BindingTarget.Combo)?.id, sceneAt = target.sceneAt)
-    VarManageState.enter(VarManageState.Mode.Step)
-    navTo(Screen.VARIABLES)
-}
-
-/**
- * 「添加 / 选择命令」抽屉里点「自定义变量」那一行 → 进同一页，挑完**落成一步**
- * （[replaceIndex] `< 0` = 追加一步，否则换掉那一步）。
- */
-internal fun SettingsPage.openVarOpsForStep(replaceIndex: Int) {
-    picker.openForStep(replaceIndex)
-    VarManageState.enter(VarManageState.Mode.Step)
-    navTo(Screen.VARIABLES)
 }
 
 // 建页 → 首帧，以及把页面 View 交出去。

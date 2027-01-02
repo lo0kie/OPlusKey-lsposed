@@ -2,35 +2,47 @@ package com.lookie.opluskey.ui.screen.binding
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.present.keyName
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.chrome.PageTabBand
-import com.lookie.opluskey.ui.chrome.rememberFabVisibleOnScroll
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_PAGE
 import com.lookie.opluskey.ui.feedback.HintText
-import com.lookie.opluskey.ui.feedback.hint
+import com.lookie.opluskey.ui.feedback.LocalTick
 import com.lookie.opluskey.ui.feedback.tickNow
 import com.lookie.opluskey.ui.kit.plain
+import com.lookie.opluskey.ui.model.icon.PageIcons
+import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.text.gestureLabel
 import com.lookie.opluskey.ui.screen.PagePagers
 import com.lookie.opluskey.ui.screen.command.LeaveDiscardDialog
 import com.lookie.opluskey.ui.screen.command.SceneBlockSave
 import com.lookie.opluskey.ui.screen.command.branchDraftNow
 import com.lookie.opluskey.ui.screen.command.saveSceneBlock
-import com.lookie.opluskey.ui.screen.command.sceneBlockEnabled
 import com.lookie.opluskey.ui.screen.command.sceneGesturePages
 import com.lookie.opluskey.ui.screen.keyEnabled
 import com.lookie.opluskey.ui.screen.openAppPickerForControl
@@ -38,16 +50,20 @@ import com.lookie.opluskey.ui.screen.pageWritable
 import com.lookie.opluskey.ui.state.binding.ComboEditState
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.page.SettingsTarget
-import com.lookie.opluskey.ui.state.signal.BandHeight
+import com.lookie.opluskey.ui.style.LocalReduceRowIcons
 import com.lookie.opluskey.ui.write.BindingTarget
+import io.github.suqi8.coui.kmp.basic.ChipTab
+import io.github.suqi8.coui.kmp.basic.ChipTabDefaults
+import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollHorizontal
+import kotlinx.coroutines.launch
 
 // 「一档手势一屏动作」的那一页 —— **三个入口共用这一份实现**。
 //
 //  三页（「按键绑定」一颗键 / 「组合键」一档组合 / 「场景动作」一个场景块）的骨架完全一样：
-//  顶栏底下一条手势带、下面是可横向翻的动作网格、右下角一颗进「自定义命令」的 FAB。
+//  顶栏底下一条手势带、下面是可横向翻的动作网格。
 //  差别只有三处，全是**数据**、不是流程：
 //    · 这一页在编的**几档**（三档 / 组合两档 / 场景块按表里那张定）；
 //    · 这一页**开不开**（那颗键的 `enabled` / 那一组组合的 / 那一块场景的）；
@@ -86,50 +102,79 @@ private fun SettingsPage.saveSceneBinding(): Boolean {
     //  「这一页改没改」的基准跟着挪到刚确认的那一块：还没退成（转场被取消 / 用户手快又按了一下）
     //  时，这一位就是唯一判据。
     sceneBinding = sceneBinding.withBaseline(branchDraftNow().scenes.getOrNull(at))
-    if (result == SceneBlockSave.Saved) {
-        hint(I18n.get(Strings.COMMAND_BRANCH_ACTION_SAVED), slot = HINT_SLOT_PAGE)
-    }
     return true
 }
 
 /**
- * 顶栏底下那条**手势带** —— 三页共用这一条（原来三处分段控件各写一遍）。
+ * 顶栏底下那条手势标签带 —— 三页共用，与「自定义命令」页同款居中 COUI `ChipTab`。
+ * 亮哪一档由分页器说了算，点击照旧 `animateScrollToPage`，左右滑动仍由分页器负责。
  *
- * @param s 这一页是三个入口里的哪一个（取「几档、叫什么、开不开、量到哪份高度」）
+ *  每颗芯片行首带这一档的手势图标（与按键设置 / 场景动作行同一份映射，`PageIcons.gestureIcon`）；
+ *  颜色走 `ChipTab` 的 `LocalContentColor`，选中与禁用时跟着标签一起变；开着「减少界面图标」时不画。
  */
 @Composable
-internal fun SettingsPage.bindingTabBand(
+internal fun SettingsPage.BindingTabBand(
     s: Screen,
     pagers: PagePagers,
 ) {
-    val labels = bindingBandLabels(bindingTargetsOf(s).orEmpty())
-    //  在编的那一份已经不在了（退场那一帧）：带子不画 —— 标签为空时分段控件也没有意义，
-    //  这一页自己会在下一个 effect 里退掉。
-    if (labels.isEmpty()) return
-    //  **只剩一档时整条不画**：分段控件要的是「把这些段分开」，只剩一段就没有可分的了，
-    //  留着只是一颗占地方的胶囊。眼下只有「按顺序触发的组合」会落到这一支（它没有长按那一档，
-    //  见 `comboGestureSlots`）。
-    //
-    //  高度要**显式报 0**：这一页上一次可能画过两档的带子，实测高度按页缓存在 `BandHeight` 里，
-    //  不报的话内容顶上会一直空着那条已经不存在的带子（见 `BindingScroll.tabBlock`）。
-    if (labels.size < 2) {
-        LaunchedEffect(Unit) { bindingBandOf(s).report(0) }
-        return
+    val targets = bindingTargetsOf(s).orEmpty()
+    if (targets.isEmpty()) return
+    val labels = bindingBandLabels(targets)
+    val pager = pagers.gesturesOf(s)
+    val enabled = bindingTargetEnabled(s)
+    val tick = LocalTick.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val reduceIcons = LocalReduceRowIcons.current
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val scrollState = rememberScrollState()
+        Row(
+            modifier =
+                Modifier
+                    .horizontalScroll(scrollState)
+                    .widthIn(min = maxWidth)
+                    .padding(horizontal = PAGE_MARGIN, vertical = ChipTabDefaults.RowVerticalPadding)
+                    .onSizeChanged { bands[s].report(it.height) },
+            horizontalArrangement =
+                Arrangement.spacedBy(
+                    ChipTabDefaults.ItemSpacing,
+                    Alignment.CenterHorizontally,
+                ),
+        ) {
+            val selected = pager.targetPage.coerceIn(0, labels.lastIndex)
+            labels.forEachIndexed { index, label ->
+                ChipTab(
+                    selected = index == selected,
+                    onClick = {
+                        tick()
+                        focusManager.clearFocus()
+                        scope.launch { pager.animateScrollToPage(index) }
+                    },
+                    label = label,
+                    enabled = enabled,
+                    icon =
+                        if (reduceIcons) {
+                            null
+                        } else {
+                            {
+                                Icon(
+                                    imageVector = PageIcons.gestureIcon(targets[index].gesture),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(ChipTabDefaults.IconSize),
+                                )
+                            }
+                        },
+                )
+            }
+        }
     }
-    PageTabBand(
-        pagers.gesturesOf(s),
-        labels = labels,
-        //  与网格同一把尺子：这一份停用 / 整页不可写时带子灰掉，且翻不动
-        enabled = bindingTargetEnabled(s),
-        band = bindingBandOf(s),
-    )
 }
 
 /**
  * 一档手势一屏的那一页。
  *
  * @param s 这一趟是三个入口里的哪一个 —— 只用来取「在编谁、几档、开不开、写哪儿」
- * @param pager 这一页的手势分页器（`PagePagers.gesturesOf`）—— 顶上那条手势带在**顶栏**那棵树里，
+ * @param pager 这一页的手势分页器（`PagePagers.gesturesOf`）—— 顶栏那条手势标签带在**顶栏底带**里，
  *   两边只有共用同一个实例才对得上
  */
 @Composable
@@ -146,28 +191,10 @@ internal fun SettingsPage.BindingPagerScreen(
     }
 
     val enabled = bindingTargetEnabled(s)
-    //  带子高度由顶栏那条手势带量出来，内容顶上照它让位
-    val bandBlock = bindingBandOf(s).dp()
     //  每档一份滚动位置 —— 寄在页面级而不是就地 `remember`，理由见 `bindingScrollsFor`
     val scrolls = bindingScrollsFor(s, targets.size)
     //  页数会变（三档 / 两档），而分页器是页面级的、上一次可能停在第三页 —— 夹一道再取
     val page = pager.currentPage.coerceIn(0, targets.lastIndex)
-
-    /**
-     * 进「自定义命令」页**新增**一条 —— 「按键绑定」与「组合键」两页的唯一入口
-     * （右下角那颗 FAB 与网格末尾那行）。
-     *
-     * 这里必须 reset：`goBack` 只在草稿脏时才 reset，「点开一条已保存的命令看一眼、原样返回」
-     * 那种不脏的退页不会清 `editingName`，于是下次点这颗 FAB 进来表单还挂着「修改命令」。
-     * 「进编辑」那条路（网格里已选中的那一格再点一次）走的是 `draft.load`，不经过这里。
-     *
-     *  清的是**落下那一页**（`draft.kind`，分页器按它定位 tab），另一页不动 —— 两页是两个独立
-     *  会话，把另一页也清等于无提示吞掉那边正编着的东西（整页归零只在出栈时发生）。
-     */
-    val navigateToCommands: () -> Unit = {
-        commandDraft.draft.reset()
-        navTo(Screen.COMMANDS)
-    }
 
     //  「这一页停在哪一档」要落到页面级（见 [PersistGesturePage]）
     PersistGesturePage(s, page)
@@ -176,7 +203,7 @@ internal fun SettingsPage.BindingPagerScreen(
         Modifier
             .fillMaxSize()
             // 这一层自带不透明底：push 转场交叠时不透出下层残影（浮层布局下由这个 Box 承担）
-            .background(COUITheme.colorScheme.surface),
+            .background(COUITheme.colorScheme.backgroundWithCard),
     ) {
         HorizontalPager(
             state = pager,
@@ -189,36 +216,25 @@ internal fun SettingsPage.BindingPagerScreen(
             userScrollEnabled = enabled,
         ) { index ->
             BindingList(
+                s = s,
                 target = targets[index],
                 //  pager 会把相邻页一起留在组合里：只有当前那一页该抢焦点、收浮层、吃方向键
                 page = BindingPageState(enabled = enabled, active = page == index),
                 pickers = BindingPickers { t, stop -> openAppPickerForControl(t, stop) },
-                onCreateCommand = navigateToCommands,
-                scroll = BindingScroll(scrollBehavior, scrolls[index], bandBlock),
+                scroll = BindingScroll(scrollBehavior, scrolls[index]),
             )
         }
 
-        //  FAB 是**几档共用**的一颗（它不属于某一张 tab 的内容），跟着整页转场一起滑
-        BindingPageFab(
-            scenePage = s == Screen.SCENE_BINDING,
-            //  「场景动作」页只看**这一块**改没改（见 `sceneBindingDirty`），不跟滚动、也不跟
-            //  整份草稿的 `dirty`：那一份里还有上一页别的块的改动，与这一颗无关
-            sceneDirty = sceneBindingDirty(),
-            //  这一份自己被停用（键 / 组合）时**整颗不出现**（用户口径）：停用的绑定不接管按键，
-            //  「进自定义命令新增一条」这一趟没有去处。整页闸门（主开关 / 链路 / 只读）**不**据此
-            //  隐藏 —— 那是另一件事，命令库与某颗键开没开无关（见 `BindingFab` 的说明）。
-            scrollVisible = rememberFabVisibleOnScroll(scrolls[page]) && bindingTargetStopped(targets[page]) == null,
-            //  FAB 不经过 `CardRow`，那层默认振动管不到它 —— 自己叫一声
-            onCommands = {
-                tickNow()
-                navigateToCommands()
-            },
-            onConfirm = {
-                tickNow()
-                //  写完才退：写盘失败时人留在页里（提示已说明原因）
-                if (saveSceneBinding()) popBackStack()
-            },
-        )
+        if (s == Screen.SCENE_BINDING) {
+            BoundConfirmFab(
+                visible = sceneBindingDirty(),
+                onClick = {
+                    tickNow()
+                    //  写完才退：写盘失败时人留在页里（提示已说明原因）
+                    if (saveSceneBinding()) popBackStack()
+                },
+            )
+        }
     }
 
     //  「场景动作」页改了还没确认就按返回时，`goBack` 会先置这一位 —— 这个窗必须挂上，
@@ -226,7 +242,7 @@ internal fun SettingsPage.BindingPagerScreen(
     //  另外两页不挂：它们点一格就当场落盘，没有「未确认」这一说。
     if (s == Screen.SCENE_BINDING) {
         LeaveDiscardDialog(
-            title = I18n.get(Strings.DIALOG_DISCARD_CONDITION_TITLE),
+            title = I18n.get("dialog_discard_condition_title"),
             //  放弃 = **把这一块还原成进来时那份**。这一页改的是共享草稿的其中一块，
             //  草稿不会随离栈整份清（它属于还留在栈里的「系统场景」页）—— 只弹栈的话，
             //  改动仍躺在草稿里，退回上一页后那颗「确认」照样能把它写下去。
@@ -289,7 +305,7 @@ private fun SettingsPage.PersistGesturePage(
  *
  *  **寄在页面级**（[SettingsPage.bindingScrolls]）而不是就地 `remember`：被「选择应用」盖住时
  *  这一页的整棵组合会被销毁，就地 remember 的那份跟着没 —— 退回来列表直接回顶部
- *  （用户口径「点 FAB 返回绑定页后滚动距离会归零」）。
+ *  （用户口径「从子页返回绑定页后滚动距离会归零」）。
  *
  *  档数会变（组合键三档 / 场景两档 / 按键三档），上一次那一份尺寸对不上就重开一份 ——
  *  把旧的那份按新档数续用会张冠李戴（第 2 档用上第 3 档的偏移）。
@@ -376,8 +392,8 @@ internal fun SettingsPage.bindingTargetEnabled(s: Screen): Boolean =
 /**
  * 这一份**现在不能给它配动作**的原因 —— 能配回 `null`。
  *
- *  四个读者都在这一页族里，判据必须同一份：页面顶部那条「系统场景」入口、⋮ 菜单里那一行、
- *  「自定义命令」小标题要不要接跳转、右下角那颗「进自定义命令」的 FAB 显不显示。
+ *  三个读者都在这一页族里，判据必须同一份：页面顶部那条「系统场景」入口、⋮ 菜单里那一行、
+ *  「自定义命令」小标题要不要接跳转。
  *  （用户口径：按键 / 组合键禁用时，这几处一并不给用。）
  *
  * ## 两个来源，同一条结论
@@ -385,14 +401,14 @@ internal fun SettingsPage.bindingTargetEnabled(s: Screen): Boolean =
  *  · **这一份自己被停用**（`enabled = false`）—— 用户把它关了；
  *  · **「只参与非首键的按住组合」**（`KeyConfig.comboOnly`）—— 这颗键不判单键手势，配一档动作没处执行。
  *
- *  后者原先只拦住绑定页整页（见 [bindingTargetEnabled]），这一族四处却还亮着：系统场景能点进去、
- *  FAB 还在、菜单里那行还能选 —— 而那里配出来的东西永远不会被执行。用户口径是「一并不给用」，
+ *  后者原先只拦住绑定页整页（见 [bindingTargetEnabled]），这一族三处却还亮着：系统场景能点进去、
+ *  菜单里那行还能选 —— 而那里配出来的东西永远不会被执行。用户口径是「一并不给用」，
  *  所以两者在这里收成同一个答案：**现在不能往它身上配动作**。
  *
  *  说法**不在这里另写**：停用那句与「独立设置」入口、两页顶栏那颗设置键同一个出口
  *  （[SettingsTarget.disabledReason]，`按键「X」已停用` / `组合键「X」已停用`）；
  *  「只参与非首键的按住组合」那句与绑定页整页灰共用 `BINDING_COMBO_ONLY_BLOCKED` —— 同一件事在页面上
- *  与这四个入口上说成两句不同的话，用户会以为是两个毛病。
+ *  与这三个入口上说成两句不同的话，用户会以为是两个毛病。
  *
  *  **只认「这一份」**：整页闸门（主开关 / 链路 / 只读）不在这里 —— 那是另一件事，
  *  页面另有整片压灰与自己那句原因（见 [bindingTargetEnabled] / `disabledClickReason`）。
@@ -406,7 +422,7 @@ internal fun SettingsPage.bindingTargetStopped(target: BindingTarget): String? {
                 SettingsTarget.Key(target.id).disabledReason(cfg)
                     ?: if (cfg.key(target.id).comboOnly) {
                         HintText(
-                            I18n.get(Strings.BINDING_COMBO_ONLY_BLOCKED),
+                            I18n.get("binding_combo_only_blocked"),
                             listOf(keyName(target.id)),
                         )
                     } else {
@@ -426,27 +442,7 @@ internal fun SettingsPage.bindingTargetStopped(target: BindingTarget): String? {
 }
 
 /**
- * 在编的那一份**自己被停用**了吗 —— 只服务顶栏那行小标题的压暗。
- *
- *  与 [bindingTargetEnabled] **不是一回事**：压暗只在「这一份被停用」时说，
- *  不掺整页闸门 —— 主开关关掉时内容已经整片在渐变，标题跟着一起压暗会读成「这一份坏了」。
- */
-internal fun SettingsPage.bindingTargetOff(s: Screen): Boolean =
-    when (s) {
-        Screen.COMBO_EDIT -> editingComboOrNull()?.let { !it.enabled } == true
-        Screen.SCENE_BINDING -> !sceneBlockEnabled(sceneBinding.at)
-        else -> !keyEnabled(KeyWatchState.editing(configState.config.value))
-    }
-
-/**
- * 这一页那条手势带**量到哪一份高度** —— 按页索引（[SettingsPage.bands]）。
- *
- *  不共用：转场时相邻两页同时在组合里，共用一个值只会互相改对方的占位。
- */
-internal fun SettingsPage.bindingBandOf(s: Screen): BandHeight = bands[s]
-
-/**
- * 手势带上那几档的**文案** —— 组合键那两档叫「短按 / 长按」，其余叫「单击 / 双击 / 长按 / 三击 / 四击」。
+ * 手势底栏上那几档的**文案** —— 组合键那两档叫「短按 / 长按」，其余叫「单击 / 双击 / 长按 / 三击 / 四击」。
  *
  *  这套叫法与「组合键」页其余文案一致（`ComboKey` 只有短按 / 长按），不能统一成一套：
  *  多成员组合没有双击，把短按写成「单击」会让人去找那颗并不存在的单击。
@@ -462,11 +458,11 @@ internal fun bindingBandLabels(targets: List<BindingTarget>): List<String> =
             when (val g = target.gesture) {
                 //  短按在组合页上一直叫「短按」（不叫「单击」）：同一档，但主语是这一组
                 is GestureTrigger.Click -> {
-                    if (g.count == 1) I18n.get(Strings.COMBO_SHORT) else gestureLabel(g)
+                    if (g.count == 1) I18n.get("combo_short") else gestureLabel(g)
                 }
 
                 GestureTrigger.LongPress -> {
-                    I18n.get(Strings.COMBO_LONG)
+                    I18n.get("combo_long")
                 }
 
                 //  成员连击那几档（双击 / 三击 / 单击后长按）用本名

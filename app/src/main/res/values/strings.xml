@@ -6,7 +6,7 @@
   才走 `values-zh/`，其余一律走这里（见 `core/i18n/I18n.kt` 的 `AppLanguage.AUTO`）。
   所以这里的文案是**英文**，不是中文。
 
-  注意：这两串**不在** `assets/locales/*.json` 那套字典里，也**不能**放进去 ——
+  注意：这两串**不在** `bridge-api/src/main/res/values/strings.xml` 那套界面文案里，也**不能**混进那张表 ——
   它们是 `AndroidManifest.xml` 的 `android:label` / `android:description` 引用的资源，
   由**系统**按设备语言解析，管理器读的也是系统解析后的那一份；
   应用内的文案走 `I18n`（跟着模块自己的语言档走）。两者是两件东西、各有各的用途。
@@ -18,6 +18,5 @@
     <string name="module_description">Remap the OnePlus / OPPO side key (Plus Key) with single tap,
         double tap and long press. Entry: System Settings - Shortcuts</string>
     <string name="entry_open_failed">Couldn\'t open the module interface. A restart is required after installation; restart the device first. If it still won\'t open after restarting, your system may not support it.</string>
-    <string name="wake_channel">Background bridge</string>
     <string name="keep_text">Background bridge is on — the side key runs Shizuku commands through this app</string>
 </resources>

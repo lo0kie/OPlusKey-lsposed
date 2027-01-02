@@ -86,7 +86,7 @@ MOVE_PLAN = [
             "KeysEditState", "KeyWatchState", "ComboEditState", "KeysAsk",
             "BranchDraftState",
         ],
-        "signal": ["BandHeight", "VarListSignal", "HintCenter", "HintQueue"],
+        "signal": ["BandHeight", "HintCenter"],
         "host": ["I18nBridge", "LinkCheckState", "UpdateState"],
         "picker": ["AppPickerState", "AppPickerUiState"],
     }),

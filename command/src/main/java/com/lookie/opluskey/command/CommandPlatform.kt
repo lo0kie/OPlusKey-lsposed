@@ -19,9 +19,9 @@ import android.graphics.Rect
  *
  * ## 为什么方法名不照抄 bridge 的那几个
  *
- *  照抄就把「本模块的私有协议」写进了这一层的词汇表（`CMD_MINI` 这种字符串一旦出现在这里，
- *  接入方也只能跟着叫这个名字）。所以这里按**意图**命名：`collapseToMini` / `animateToMini`
- *  —— 本模块的实现把它们翻成自己那两条广播。
+ *  照抄就把「本模块的私有协议」写进了这一层的词汇表（`CMD_MINI_ANIM` 这种字符串一旦出现在这里，
+ *  接入方也只能跟着叫这个名字）。所以这里按**意图**命名：`animateToMini` ——
+ *  本模块的实现把它翻成自己那条广播。
  */
 interface CommandPlatform {
     /**
@@ -81,18 +81,6 @@ interface CommandPlatform {
      *   （「动作执行了、屏幕没反应」在用户侧等于没反应）。
      */
     fun injectKey(keyCode: Int): Boolean
-
-    /**
-     * 把某个任务收成小窗。
-     *
-     * @param bounds 应用配置矩形（**不是**屏幕矩形）；`null` = 用接入方的兜底值
-     * @param scale 显示缩放；`null` = 用接入方的兜底值
-     */
-    fun collapseToMini(
-        taskId: Int,
-        bounds: Rect?,
-        scale: Float?,
-    )
 
     /** 让窗口从「全屏外观」缩到「小窗外观」—— 动画参数由调用方算好。 */
     fun animateToMini(

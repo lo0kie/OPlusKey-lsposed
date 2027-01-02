@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.seal.Seal
 import com.lookie.opluskey.ui.SettingsPage
@@ -47,8 +46,8 @@ import kotlinx.coroutines.withContext
  *  自己搭的那一版面板不磨砂、区距自定，同一页里它和确认窗一眼看上去像两个应用的控件。
  *  居中由 [FrostedDialog] 的 `centered` 传下去（库在窗口宽度不到 840dp 时默认是**底部滑入**）。
  *
- *  **窗口是「标题 + 副标题 + 图 + 一行备注」**：那句「您的慷慨…」（[Strings.DONATE_HINT]）是
- *  这一窗的说明，归外壳头区的副标题；备注（[Strings.DONATE_NAME_NOTE]）要在**图下面** ——
+ *  **窗口是「标题 + 副标题 + 图 + 一行备注」**：那句「您的慷慨…」（["donate_hint"]）是
+ *  这一窗的说明，归外壳头区的副标题；备注（["donate_name_note"]）要在**图下面** ——
  *  它说的是「转完怎么留名」，得紧跟着那张码，所以留在正文槽里，而 `summary` 槽在库里固定排在
  *  内容**之上**。
  *
@@ -75,7 +74,7 @@ internal fun SettingsPage.DonateDialog(
         title = last.value?.label.orEmpty(),
         //  那句「您的慷慨…」是这一窗的说明，不是正文 —— 与标题同属头区，正文只有图与备注。
         //  文案是常量，退场那一帧照旧画得出来（不像标题那样要留上一份）。
-        subTitle = I18n.get(Strings.DONATE_HINT),
+        subTitle = I18n.get("donate_hint"),
         onDismiss = onDismiss,
         // 强制居中：库默认按窗口尺寸自动判，手机上一律是底部滑入
         centered = true,
@@ -95,7 +94,7 @@ private val DONATE_CODE_TEXT_GAP = 18.dp
 /**
  * 内容槽里那一块：**图在上、备注在下**。
  *
- *  只有备注（[Strings.DONATE_NAME_NOTE]）要在**图下面** —— 它说的是「转完怎么留名」，得紧跟着那张码；
+ *  只有备注（["donate_name_note"]）要在**图下面** —— 它说的是「转完怎么留名」，得紧跟着那张码；
  *  而那句「您的慷慨…」是这一窗的说明，归外壳的 `subTitle`（标题下面），不进正文。
  *
  *  **上下留白不在这里补**：那归 `FrostedDialog` 的三区排版（头 / 正文 / 底之间统一一档），
@@ -110,7 +109,7 @@ private fun DonateBody(target: DonateTarget?) {
     ) {
         DonateCode(target)
         Spacer(Modifier.height(DONATE_CODE_TEXT_GAP))
-        DonateNote(I18n.get(Strings.DONATE_NAME_NOTE))
+        DonateNote(I18n.get("donate_name_note"))
     }
 }
 
@@ -154,8 +153,8 @@ private fun DonateCode(target: DonateTarget) {
 /**
  * 图下面那行备注 —— 待遇与库里那个 `summary` 槽一致：左右按 [dialogSideMargin]、整行居中。
  *
- *  颜色也照 `summary` 走（`DialogDefaults.summaryColor` = `onBackground`）：这一句是窗口的正文，
- *  不是次级备注，压成灰的会读成「可以不看」。
+ *  颜色取主文字色 `labelPrimary`：这一句是窗口的正文，不是次级备注，压成灰的会读成「可以不看」。
+ *  库的 `DialogDefaults.summaryColor` 用的是次级色，这里有意不用它。
  */
 @Composable
 private fun DonateNote(text: String) {
@@ -165,7 +164,7 @@ private fun DonateNote(text: String) {
             Modifier
                 .fillMaxWidth()
                 .dialogSideMargin(),
-        style = COUITheme.textStyles.body2.copy(color = COUITheme.colorScheme.onBackground),
+        style = COUITheme.textStyles.bodyM.copy(color = COUITheme.colorScheme.labelPrimary),
         textAlign = TextAlign.Center,
     )
 }

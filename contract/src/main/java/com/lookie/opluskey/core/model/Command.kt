@@ -314,11 +314,6 @@ data class BranchCondition(
          */
         const val MAX_APP_PACKAGES = 25
 
-        fun app(pkg: String): BranchCondition = BranchCondition(ConditionKind.APP.id, pkg)
-
-        /** 多选版：几个包名装进同一条条件（判定为「或」）。 */
-        fun apps(packages: List<String>): BranchCondition = apps(ConditionKind.APP, packages)
-
         /**
          * 同上，种类由调用点给 —— 挑应用页那一趟写回时要知道自己是在配「前台应用」还是
          * 「前台应用以外」（见 `AppPickerState.branchKind`）。

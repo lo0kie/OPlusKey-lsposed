@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.highcapable.yukihookapi.YukiHook
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.config.CommandLibrary
 import com.lookie.opluskey.core.config.ConfigStore
@@ -45,6 +46,8 @@ internal class PageLoadSnapshot(
      * 判「某一侧跑的是不是盘上这份」要的三样事实，打包在一起：这三项本来也只在同一个判据里用。
      */
     val linkBaseline: LinkBaseline,
+    /** YukiHook 的模块激活判据（`YukiHook.Status.isModuleActive`）—— 建页时采一次。 */
+    val yukiActive: Boolean,
 )
 
 /**
@@ -99,6 +102,7 @@ internal fun readPageLoadSnapshot(context: Context): PageLoadSnapshot =
                     injectEverAlive = prefs.injectEverAlive,
                     injectAliveBoot = prefs.injectAliveBoot,
                 ),
+            yukiActive = readYukiModuleActive(),
         )
     } catch (e: Throwable) {
         XLog.w("建页读盘失败（两份都进只读、界面用默认值）：${e.message}", e)
@@ -124,8 +128,21 @@ internal fun readPageLoadSnapshot(context: Context): PageLoadSnapshot =
                     injectEverAlive = prefs?.injectEverAlive,
                     injectAliveBoot = prefs?.injectAliveBoot ?: 0L,
                 ),
+            yukiActive = readYukiModuleActive(),
         )
     }
+
+/**
+ * 读一次 YukiHook 的激活判据。
+ *
+ *  `isModuleActive` 在已注入的宿主进程里短路成 `isHostEnvironment` 的结果，不会走 binder；
+ *  这里仍放在建页那次 IO 里读，并兜住异常，避免任何静态初始化问题把建页链路打断。
+ */
+private fun readYukiModuleActive(): Boolean =
+    runCatching { YukiHook.Status.isModuleActive }
+        .onFailure {
+            XLog.w("读取 YukiHook 激活状态失败：${it.message ?: it.javaClass.simpleName}")
+        }.getOrDefault(false)
 
 /**
  * 读主配置，并把「读不懂」翻成只读位。
@@ -148,7 +165,7 @@ private fun loadConfigOrReadOnly(): ConfigRead =
         //  页面照常可写 —— 用户一改，`write` 就把这份写回去，主文件当场修好。
         is ConfigStore.Load.Recovered -> {
             XLog.w("配置从 .bak 恢复（比最后一次成功写入旧一个版本）—— 页面照常可写，改一次即修好主文件")
-            ConfigRead(l.config, readOnly = false, recovered = true)
+            ConfigRead(l.config, readOnly = false)
         }
 
         ConfigStore.Load.Unreadable -> {
@@ -158,13 +175,11 @@ private fun loadConfigOrReadOnly(): ConfigRead =
         }
     }
 
-/** 主配置读出来的三个结论 —— 用类而不是 `Triple`：三个布尔/对象并排时解构很容易看错位。 */
+/** 主配置读出来的两个结论 —— 用类而不是 `Pair`。 */
 internal class ConfigRead(
     val config: Config,
     /** 读不懂 ⇒ 页面只读、绝不写回。 */
     val readOnly: Boolean,
-    /** 从 `.bak` 恢复的（可写，但比最新那次改动旧一版）。 */
-    val recovered: Boolean = false,
 )
 
 /** 命令库读盘结果 —— 只读位要和命令表一起往上传。 */

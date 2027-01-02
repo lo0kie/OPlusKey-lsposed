@@ -1,42 +1,36 @@
 package com.lookie.opluskey.ui.screen.command
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommandKind
 import com.lookie.opluskey.ui.Screen
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.chrome.PageCornerFab
-import com.lookie.opluskey.ui.chrome.PageFabButton
-import com.lookie.opluskey.ui.chrome.PageFabIcon
-import com.lookie.opluskey.ui.chrome.PageTabBand
 import com.lookie.opluskey.ui.chrome.addCommand
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_DISABLED
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.feedback.rememberTick
-import com.lookie.opluskey.ui.input.IconInputView
+import com.lookie.opluskey.ui.input.InputCardView
 import com.lookie.opluskey.ui.input.InputSpec
 import com.lookie.opluskey.ui.input.hideIme
 import com.lookie.opluskey.ui.input.isImeVisible
@@ -46,11 +40,12 @@ import com.lookie.opluskey.ui.kit.codePointLength
 import com.lookie.opluskey.ui.model.icon.PageIcons
 import com.lookie.opluskey.ui.model.page.PAGE_MARGIN
 import com.lookie.opluskey.ui.model.text.commandKindLabel
-import com.lookie.opluskey.ui.model.theme.COLOR_TRANSITION_SPEC
 import com.lookie.opluskey.ui.screen.configWritable
 import com.lookie.opluskey.ui.state.command.CommandListEditState
 import com.lookie.opluskey.ui.state.command.CommandUiState
 import com.lookie.opluskey.ui.state.page.CommandForm
+import io.github.suqi8.coui.kmp.basic.ChipTab
+import io.github.suqi8.coui.kmp.basic.ChipTabDefaults
 import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollHorizontal
@@ -107,12 +102,12 @@ internal val FORMAT_ROW_CORNER = 8.dp
 /**
  * 「支持的命令格式」卡里两列之间的间距（左列写法与右列说明之间）。
  *
- *  跟着 `footnote1` 的字号走：比一个全角字的宽度略窄，够把两列分开又不像两栏表格。
+ *  跟着 `bodyS` 的字号走：比一个全角字的宽度略窄，够把两列分开又不像两栏表格。
  */
 internal val FORMAT_COLUMN_GAP = 12.dp
 
 /**
- * 「支持的命令格式」卡里行首那颗图标的边长 —— 18dp，与那一行的 `footnote1` 字配。
+ * 「支持的命令格式」卡里行首那颗图标的边长 —— 18dp，与那一行的 `bodyS` 字配。
  *
  *  比行高（[FORMAT_ROW_TOUCH]，32dp）小一档：图标是图例记号，不是主体，撑满行高会让六行
  *  变成六块色块。
@@ -127,33 +122,53 @@ internal val FORMAT_ROW_ICON = 18.dp
  */
 internal val FORMAT_ICON_GAP = 8.dp
 
-/**
- * 「命令列表」那个页签的页号 —— 排在单条 / 多条两个**表单页**之后。
- *
- *  三个页签不再是「同一张表单的三种类型」：前两页是表单，第三页是**整个命令库**
- *  （不分单条 / 多条）。所以凡是「只属于表单」的控件（保存那颗 FAB）都要按它判显隐。
- */
-internal val COMMAND_LIST_PAGE = CommandKind.FORM_TABS.size
+/** 「命令列表」那个页签的页号 —— 三个页签里排在最左。 */
+internal const val COMMAND_LIST_PAGE = 0
 
-/** 这一页的页签数：两个表单页 + 第三页「命令列表」。 */
-internal val COMMAND_PAGE_COUNT = COMMAND_LIST_PAGE + 1
+/** 这一页的页签数：最左的命令列表 + 单条 / 多条两个表单页。 */
+internal val COMMAND_PAGE_COUNT = 1 + CommandKind.FORM_TABS.size
+
+/** 某一类命令表单所在的页号 —— 紧跟最左的命令列表。 */
+internal fun commandFormPage(kind: CommandKind): Int = 1 + CommandKind.FORM_TABS.indexOf(kind).coerceAtLeast(0)
+
+/** 页签页号对应的表单类型；`null` = 最左那一页「命令列表」。 */
+internal fun commandKindAtPage(page: Int): CommandKind? = CommandKind.FORM_TABS.getOrNull(page - 1)
 
 /**
- * 「自定义命令」页那条类型选择器带（单条 / 多条 / 命令列表）—— 挂在顶栏的 `bottomContent` 里。
+ * 「自定义命令」页那条胶囊类型选择器带（命令列表 / 单条 / 多条）—— 挂在顶栏的 `bottomContent` 里。
  *
- * 亮哪一个由 `pagerState.currentPage` 说了算，点它则去翻页；滑块位置另按浮点页码实时插值
- * （横向滑动时跟手）；高度报给 [SettingsPage.bands]，内容顶上那个占位 Spacer 读它。
+ * 亮哪一个由 `pagerState.targetPage` 说了算，点它则去翻页；显隐与高度由 [SettingsPage.PageBottomBand] 管。
  */
 @Composable
 internal fun SettingsPage.CommandKindBand(pagerState: PagerState) {
-    PageTabBand(
-        pagerState = pagerState,
-        labels =
-            CommandKind.FORM_TABS.map { commandKindLabel(it) } +
-                I18n.get(Strings.COMMAND_TAB_LIST),
-        enabled = true,
-        band = bands[Screen.COMMANDS],
-    )
+    val labels =
+        listOf(I18n.get("command_tab_list")) +
+            CommandKind.FORM_TABS.map { commandKindLabel(it) }
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val scrollState = rememberScrollState()
+        Row(
+            modifier =
+                Modifier
+                    .horizontalScroll(scrollState)
+                    .widthIn(min = maxWidth)
+                    .padding(horizontal = PAGE_MARGIN, vertical = ChipTabDefaults.RowVerticalPadding),
+            horizontalArrangement =
+                Arrangement.spacedBy(
+                    ChipTabDefaults.ItemSpacing,
+                    Alignment.CenterHorizontally,
+                ),
+        ) {
+            val selected = pagerState.targetPage.coerceIn(0, labels.lastIndex)
+            labels.forEachIndexed { index, label ->
+                ChipTab(
+                    selected = index == selected,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                    label = label,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -187,7 +202,7 @@ internal fun SettingsPage.CommandScreen(
     //  这里负责**跳到它所属那一类的表单页**、再把那一页滚回顶部 ——
     //  停在列表页等于「点开了一条，眼前什么都没变」。
     val openSaved: (Command) -> Unit = { cmd ->
-        val page = CommandKind.FORM_TABS.indexOf(cmd.kind).coerceAtLeast(0)
+        val page = commandFormPage(cmd.kind)
         scope.launch {
             //  顺序是「先把那一页滚回顶部、再让它滑进来」：
             //  反过来的话（先瞬移到那一页、再播一段滚动动画）看起来是「内容猛地换成另一份、
@@ -211,17 +226,18 @@ internal fun SettingsPage.CommandScreen(
     }
     CommandTabSync(pagerState)
 
-    // —— 三页：单条 / 多条两个表单页 + 最右那个「命令列表」 ——
+    // —— 三页：最左的「命令列表」+ 单条 / 多条两个表单页 ——
     // 分页器承载内容，顶栏那条带子驱动它；`draft.kind` 始终跟停下来的那一页走，
     // 保存 / 载入 / 工具条显隐都读它。
     Box(
         Modifier
             .fillMaxSize()
-            .background(COUITheme.colorScheme.surface),
+            .background(COUITheme.colorScheme.backgroundWithCard),
     ) {
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = true,
+            //  命令列表编辑态锁住切页：顶部类型带已隐藏，滑动只剩误触。
+            userScrollEnabled = !(CommandListEditState.editing && pagerState.currentPage == COMMAND_LIST_PAGE),
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -229,11 +245,12 @@ internal fun SettingsPage.CommandScreen(
                     .overScrollHorizontal(),
         ) { page ->
             val scroll = CommandPageScroll(pageScrolls[page], scrollBehavior, tabBlockDp)
-            if (page == COMMAND_LIST_PAGE) {
+            val kind = commandKindAtPage(page)
+            if (kind == null) {
                 CommandListPage(scroll = scroll, ui = ui, tick = tick, onOpen = openSaved)
             } else {
                 // 这一页是哪一类 —— 页内所有 `kind` 判断都指它，不是 `draft.kind`
-                CommandPage(kind = CommandKind.FORM_TABS[page], scroll = scroll, ui = ui, tick = tick)
+                CommandPage(kind = kind, scroll = scroll, ui = ui, tick = tick)
             }
         }
 
@@ -241,144 +258,26 @@ internal fun SettingsPage.CommandScreen(
         //  （滚回顶部再滑进去）。给在这里而不是让窗自己拼 —— 窗拿不到 `pagerState` / `scope`。
         CommandDialogs(ui, onLoaded = openSaved)
 
-        CommandFloatingButton(
-            scope = this,
-            tick = tick,
-            onListPage = pagerState.currentPage == COMMAND_LIST_PAGE,
-            ui = ui,
-        )
-
         //  详情浮层摆在**最上面**：它自己带遮罩，要盖住底下的 FAB 与列表
         CommandDetailOverlay(ui)
     }
 }
 
 /**
- * 右下角那颗 FAB —— 底栏撤掉之后落盘点回到这里。
- *
- *  · 平时是「保存」：先判 [saveBlockedReason]，不满足就用页内提示说明原因。
- *
- *  空表单时**不显示**这颗（那会儿没有可保存的东西）。
- *  停在「命令列表」那一页时也不显示：那一页没有表单，一颗「保存」摆在那儿没有宾语
- *  （[onListPage] 由调用点按页号给）。
- */
-@Composable
-private fun SettingsPage.CommandFloatingButton(
-    /** 落点（页面右下角）由 [PageCornerFab] 决定，它要的是外层那个 `Box` 的作用域。 */
-    scope: BoxScope,
-    tick: () -> Unit,
-    /** 现在停在「命令列表」那一页 —— 那一页平时没有 FAB，编辑态里才有一颗「删除」。 */
-    onListPage: Boolean,
-    /** 「保存前先问一句」那一问挂在页面上（`confirmShellSave`），FAB 只负责置位。 */
-    ui: CommandUiState,
-) {
-    //  列表编辑态那颗「删除」：**勾了任意一条就滑进**（与「按键功能」页同一套，见 `KeysScreen`）
-    val listEditing = onListPage && CommandListEditState.editing && CommandListEditState.count > 0
-    //  「保存」这一档在**步骤不足两步**时压暗 —— 那一档点下去本来就只会得到那句原因
-    //  （见 [saveBlockedReason]），先把它画出来，免得一颗亮着的按钮读作「能存」。
-    val dimmed = !onListPage && saveFabDimmed
-    //  出现条件按页分开：单条页仍是「有没有值得保存的东西」（`commandDraftHasContent`）；
-    //  多条页看**步数**与**是不是在改一条已存的** —— 新写一条只有一步时那颗是灰的、按了也只有
-    //  一句「至少两步才能保存」，摆着只会让人反复去点，不如不画（用户口径）。
-    val saveShown =
-        if (commandDraft.draft.kind == CommandKind.SERIAL) {
-            commandDraft.draft.steps.size >= Command.MIN_STEPS ||
-                commandDraft.draft.editingName != null
-        } else {
-            commandDraftHasContent()
-        }
-    with(scope) {
-        //  与其它页那颗 FAB 同一档滑入滑出（[PageCornerFab] 的默认规格）：硬切在真机上像「闪了一下」，
-        //  页脚那颗按钮本来就在同一角落，进出不带过渡会读成两次不同的东西。
-        PageCornerFab(visible = listEditing || (!onListPage && saveShown)) {
-            //  压暗**换底色与字形色**，不在外面套 `Modifier.alpha` —— 那一层会把阴影裁进按钮方框
-            //  （见 `PageFabButton` 的注释）。两段都跟着状态渐变：加上第二步时是「亮回来」，
-            //  直接切过去读作闪了一下。
-            val containerColor by animateColorAsState(
-                targetValue =
-                    if (dimmed) {
-                        COUITheme.colorScheme.surfaceContainerHighest
-                    } else {
-                        COUITheme.colorScheme.primary
-                    },
-                animationSpec = COLOR_TRANSITION_SPEC,
-                label = "CommandFabContainer",
-            )
-            val iconTint by animateColorAsState(
-                targetValue =
-                    if (dimmed) {
-                        COUITheme.colorScheme.disabledOnSecondaryVariant
-                    } else {
-                        COUITheme.colorScheme.onPrimary
-                    },
-                animationSpec = COLOR_TRANSITION_SPEC,
-                label = "CommandFabIcon",
-            )
-            PageFabButton(
-                onClick = {
-                    tick()
-                    onFabTap(listEditing, ui)
-                },
-                containerColor = containerColor,
-            ) {
-                val face = fabFace(listEditing)
-                PageFabIcon(face.first, contentDescription = face.second, tint = iconTint)
-            }
-        }
-    }
-}
-
-/**
- * 这颗 FAB 按下去的三档去向 —— 抠成一支独立函数（原先是同一个函数里套三层判断）。
- *
- *  列表编辑态 ⇒ 弹「删除选中」的确认（删了不可撤销，那几条的绑定一起改）；
- *  其余 ⇒ 「保存」：不满足条件时把**为什么不能存**交给页内提示，与行级说法同一条。
+ * 「保存」按下去的去向 —— 不满足条件时把**为什么不能存**交给页内提示，与行级说法同一条。
  *
  *  保存那一档还有一只岔口：命令**存得下、但按下去不会有任何效果**时（见 [shellSaveNeedsConfirm]）
  *  先把那一问挂到页面上（`ui.confirmShellSave`），由 `ShellSaveConfirmDialog` 画出来；
  *  这里是**只置位、不落盘** —— 用户点「仍然保存」之后才由那个窗调 [addCommand]。
  */
-private fun SettingsPage.onFabTap(
-    listEditing: Boolean,
-    ui: CommandUiState,
-) {
+internal fun SettingsPage.onFabTap(ui: CommandUiState) {
+    val blocked = saveBlockedReason()
     when {
-        listEditing -> {
-            CommandListEditState.confirmDeletePicked = true
-        }
-
-        else -> {
-            val blocked = saveBlockedReason()
-            when {
-                blocked != null -> hint(blocked, slot = HINT_SLOT_DISABLED)
-                shellSaveNeedsConfirm() -> ui.confirmShellSave = true
-                else -> addCommand()
-            }
-        }
+        blocked != null -> Unit
+        shellSaveNeedsConfirm() -> ui.confirmShellSave = true
+        else -> addCommand()
     }
 }
-
-/**
- * 「保存」这一档现在要不要压暗 —— 多条命令页的步骤不足 [Command.MIN_STEPS] 时。
- *
- *  判据与保存门槛同源（`payloadBlockedReason` 的 SERIAL 那一支）：这里只把同一件事画出来，
- *  不另立一条规则。列表页由调用点排除 —— 那时这颗是「删除」，不是「保存」。
- */
-private val SettingsPage.saveFabDimmed: Boolean
-    get() =
-        commandDraft.draft.kind == CommandKind.SERIAL &&
-            commandDraft.draft.steps.size < Command.MIN_STEPS
-
-/**
- * 这颗 FAB 此刻长什么样：字形 + 无障碍文案（两样同一个判据，拆开写容易改一处忘一处）。
- *
- *  列表编辑态 ⇒ 「删除」；其余 ⇒ 「确定」。
- */
-private fun fabFace(listEditing: Boolean): Pair<ImageVector, String> =
-    when {
-        listEditing -> PageIcons.CommandDelete to I18n.get(Strings.COMMON_DELETE)
-        else -> PageIcons.Confirm to I18n.get(Strings.DIALOG_CONFIRM)
-    }
 
 /**
  * 分页器停下时把 `draft.kind` 拨到那一页，顺带处理「换 tab」的那几件事。
@@ -405,12 +304,12 @@ private fun SettingsPage.CommandTabSync(pagerState: PagerState) {
             focusManager.clearFocus()
             //  「命令列表」那一页不是表单：**草稿一点不动**（`kind` 属于表单那两页），
             //  软键盘要收：这一页没有输入框。
-            if (page >= COMMAND_LIST_PAGE) {
+            val kind = commandKindAtPage(page)
+            if (kind == null) {
                 hideCommandIme()
                 return@collect
             }
-            // 剩下两页是单条 / 多条（分叉是独立页，见 `Screen.BRANCHES`）
-            val kind = CommandKind.FORM_TABS[page]
+            // 另外两页是单条 / 多条（分叉是独立页，见 `Screen.BRANCHES`）
             //  名称与编辑态**一个都不清**：它们现在各自属于一页（见 `CommandForm`）——
             //  原先只有一份时，切 tab 必须把载入进来的名字与编辑标记一起摘掉（否则新 tab 拿旧名字
             //  判重必撞），代价就是「翻一下就变成新增态、手输的名字也没了」。
@@ -463,8 +362,8 @@ internal fun SettingsPage.CommandNameField(
     form: CommandForm,
     enabled: Boolean = true,
 ) {
-    IconInputView(
-        spec = InputSpec(PageIcons.LabelImportant, I18n.get(Strings.COMMAND_NAME_HINT), MAX_NAME_LENGTH),
+    InputCardView(
+        spec = InputSpec(PageIcons.LabelImportant, I18n.get("command_name_hint"), MAX_NAME_LENGTH),
         value = form.name,
         //  换行由输入框那一层折掉（`AppInputField` 的 `foldLineBreaks`）—— 这里不再清第二道。
         //  trim 在保存（[addCommand]）与解析（`CommandLibrary.commandOf`）时做：带 trim 的版本

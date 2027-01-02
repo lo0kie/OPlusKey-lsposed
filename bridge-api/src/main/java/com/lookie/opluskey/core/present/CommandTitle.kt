@@ -1,7 +1,6 @@
 package com.lookie.opluskey.core.present
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ActionReading
 import com.lookie.opluskey.core.model.Command
@@ -10,7 +9,7 @@ import com.lookie.opluskey.core.model.CommandKind
 // 「一个动作怎么念」—— 全项目**唯一**实现。
 //
 // 原先这句话有四个拼装函数（`ActionLabels.builtInTitle` / `ModeHit.detail` /
-// `ActionLabels.appControlTitle` / `ActionLabels.varSetTitle`）和五个对外包装，调用点各挑一个，
+// `ActionLabels.appControlTitle`）和几个对外包装，调用点各挑一个，
 // 同一个动作能出三种句子。改一处漏一处就是这么来的。
 // 现在只剩这里：一个 `join`（private，谁碰不到）拼句子，两个**按位置命名**的出口。
 //
@@ -180,13 +179,13 @@ class CommandTitle internal constructor(
     ): String {
         val body = link(listOfNotNull(seg.name.takeIf { it.isNotEmpty() }, seg.state))
         val parent = seg.parent.takeIf { withParent } ?: return body
-        return I18n.format(Strings.COMMON_PREFIX_NAME_FORMAT, parent, body)
+        return I18n.format("common_prefix_name_format", parent, body)
     }
 }
 
 /** 一串名字逐段用横杠连起来；只有一段时就是它自己。空段在这里被滤掉。 */
 private fun link(names: List<String>): String =
-    names.reduceOrNull { acc, part -> I18n.format(Strings.COMMON_NAME_STATE_FORMAT, acc, part) }.orEmpty()
+    names.reduceOrNull { acc, part -> I18n.format("common_name_state_format", acc, part) }.orEmpty()
 
 /**
  * 内置动作的三段 —— 从清单里那一格取。
@@ -268,7 +267,7 @@ private val timerTitle =
         segmentsOf = { action, _, _ ->
             TitleSegments(
                 parent = null,
-                name = I18n.get(Strings.CATALOG_CLOCK),
+                name = I18n.get("catalog_clock"),
                 state = ClockCatalog.durationOf(action),
                 nameIsTheTile = true,
             )
@@ -291,24 +290,9 @@ private fun targetSegments(
 ): (Action, (Action) -> String, String) -> TitleSegments =
     { action, appName, _ ->
         TitleSegments(
-            parent = I18n.get(Strings.TOOL_APP_CONTROL),
+            parent = I18n.get("tool_app_control"),
             name = I18n.getOr(verbKey, verbFallback),
             state = appName(action).takeIf { it.isNotBlank() },
-        )
-    }
-
-/**
- * 自定义变量 —— `自定义变量: 「计数」+= 1`。
- *
- *  表达式那一段（`+= 1`）是**名字的一部分**，不是状态：它是配置里写的原文，
- *  里面可能还写着变量占位符，展开是执行时的事。
- */
-private val variableSegments: (Action, (Action) -> String, String) -> TitleSegments =
-    { action, _, _ ->
-        TitleSegments(
-            parent = I18n.get(Strings.TOOL_VARIABLES),
-            name = if (action is Action.VarSet) varSetTitle(action) else "",
-            state = null,
         )
     }
 
@@ -319,11 +303,11 @@ private val builtInTitle =
 
 /** `打开应用` 那一族（app: / window: / appshortcut:）。 */
 private val openAppTitle =
-    CommandTitle(targetSegments(Strings.TOOL_OPEN_APP, "打开应用"))
+    CommandTitle(targetSegments("tool_open_app", "打开应用"))
 
 /** `结束应用`（`proc:stop:`）。 */
 private val stopAppTitle =
-    CommandTitle(targetSegments(Strings.TOOL_STOP_APP, "结束应用"))
+    CommandTitle(targetSegments("tool_stop_app", "结束应用"))
 
 /**
  * `结束前台应用`（`proc:stop:foreground`）—— 与 [stopAppTitle] 同一支拼法，只是**没有目标那一段**。
@@ -332,10 +316,11 @@ private val stopAppTitle =
  *  整句是 `应用控制: 结束前台应用`。
  */
 private val stopForegroundTitle =
-    CommandTitle(targetSegments(Strings.TOOL_STOP_FOREGROUND_APP, "结束前台应用"))
+    CommandTitle(targetSegments("tool_stop_foreground_app", "结束前台应用"))
 
-/** 自定义变量。 */
-private val variableTitle = CommandTitle(variableSegments)
+/** `关闭小窗`（`zoom:close`）—— 没有目标那一段；ColorOS 17 的两个小窗会一起关。 */
+private val closeMiniWindowsTitle =
+    CommandTitle(targetSegments("tool_close_mini_windows", "关闭小窗"))
 
 /**
  * 动作 → 文案对象。
@@ -352,7 +337,7 @@ fun commandTitleOf(action: Action): CommandTitle =
 
         is Action.ProcessForeground -> stopForegroundTitle
 
-        is Action.VarSet -> variableTitle
+        is Action.CloseMiniWindows -> closeMiniWindowsTitle
 
         //  计时器：**没有父动作**（格子本身就是那个动作），拼法与内置那一支不同，见 [timerTitle]
         is Action.Timer -> timerTitle
@@ -407,8 +392,8 @@ fun actionDetail(action: Action): String? =
 fun commandExecIdentity(cmd: Command): String? {
     if (cmd.kind != CommandKind.SINGLE) return null
     return when {
-        cmd.viaShizuku -> I18n.get(Strings.COMMAND_SHIZUKU_TITLE)
-        cmd.root -> I18n.get(Strings.COMMAND_ROOT_TITLE)
+        cmd.viaShizuku -> I18n.get("command_shizuku_title")
+        cmd.root -> I18n.get("command_root_title")
         else -> null
     }
 }

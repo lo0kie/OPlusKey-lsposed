@@ -1,7 +1,6 @@
 package com.lookie.opluskey.ui.model.page
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.model.GlobalConfig
 
 // 组合两列的**排列次序** —— 那两列小标题行尾「更多」里的三档。
@@ -47,9 +46,9 @@ internal enum class ComboSort(
 internal fun comboSortLabel(sort: ComboSort): String =
     I18n.get(
         when (sort) {
-            ComboSort.CREATED -> Strings.COMBO_SORT_CREATED
-            ComboSort.ORDERED_FIRST -> Strings.COMBO_SORT_ORDERED_FIRST
-            ComboSort.UNORDERED_FIRST -> Strings.COMBO_SORT_UNORDERED_FIRST
+            ComboSort.CREATED -> "combo_sort_created"
+            ComboSort.ORDERED_FIRST -> "combo_sort_ordered_first"
+            ComboSort.UNORDERED_FIRST -> "combo_sort_unordered_first"
         },
     )
 
@@ -59,6 +58,6 @@ internal fun comboSortLabel(sort: ComboSort): String =
  */
 internal fun comboSortSummary(sort: ComboSort): String? =
     when (sort) {
-        ComboSort.CREATED -> I18n.get(Strings.COMBO_SORT_CREATED_DESC)
+        ComboSort.CREATED -> I18n.get("combo_sort_created_desc")
         ComboSort.ORDERED_FIRST, ComboSort.UNORDERED_FIRST -> null
     }

@@ -4,14 +4,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.CommonCommand
 import com.lookie.opluskey.core.model.ConditionKind
-import com.lookie.opluskey.core.model.Gesture
 import com.lookie.opluskey.core.model.GestureTrigger
 import io.github.lyxnx.compose.ui.tablericons.TablerIcons
 import io.github.lyxnx.compose.ui.tablericons.filled.CircleCheck
+import io.github.lyxnx.compose.ui.tablericons.filled.Home
+import io.github.lyxnx.compose.ui.tablericons.filled.Keyboard
+import io.github.lyxnx.compose.ui.tablericons.filled.Settings
 import io.github.lyxnx.compose.ui.tablericons.outline.Abc
 import io.github.lyxnx.compose.ui.tablericons.outline.AdjustmentsAlt
 import io.github.lyxnx.compose.ui.tablericons.outline.AlertCircle
-import io.github.lyxnx.compose.ui.tablericons.outline.AlertSquare
 import io.github.lyxnx.compose.ui.tablericons.outline.AlignBoxCenterMiddle
 import io.github.lyxnx.compose.ui.tablericons.outline.AlphabetChinese
 import io.github.lyxnx.compose.ui.tablericons.outline.AppWindow
@@ -19,9 +20,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Apps
 import io.github.lyxnx.compose.ui.tablericons.outline.AppsOff
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowLeft
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsDoubleNeSw
-import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsExchange
 import io.github.lyxnx.compose.ui.tablericons.outline.ArrowsRight
-import io.github.lyxnx.compose.ui.tablericons.outline.Backspace
 import io.github.lyxnx.compose.ui.tablericons.outline.Battery1
 import io.github.lyxnx.compose.ui.tablericons.outline.BatteryEco
 import io.github.lyxnx.compose.ui.tablericons.outline.Bell
@@ -47,45 +46,39 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ClockBolt
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockPause
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockPlay
 import io.github.lyxnx.compose.ui.tablericons.outline.ClockStop
-import io.github.lyxnx.compose.ui.tablericons.outline.CloudSearch
-import io.github.lyxnx.compose.ui.tablericons.outline.CodePlus
 import io.github.lyxnx.compose.ui.tablericons.outline.ColorFilter
 import io.github.lyxnx.compose.ui.tablericons.outline.ColorSwatch
 import io.github.lyxnx.compose.ui.tablericons.outline.Contrast
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceAirpods
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobile
-import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileQuestion
 import io.github.lyxnx.compose.ui.tablericons.outline.DeviceMobileVibration
-import io.github.lyxnx.compose.ui.tablericons.outline.DotsCircleHorizontal
 import io.github.lyxnx.compose.ui.tablericons.outline.DotsVertical
 import io.github.lyxnx.compose.ui.tablericons.outline.Download
 import io.github.lyxnx.compose.ui.tablericons.outline.Edit
-import io.github.lyxnx.compose.ui.tablericons.outline.Eraser
 import io.github.lyxnx.compose.ui.tablericons.outline.ExternalLink
 import io.github.lyxnx.compose.ui.tablericons.outline.EyeCode
 import io.github.lyxnx.compose.ui.tablericons.outline.EyeOff
 import io.github.lyxnx.compose.ui.tablericons.outline.FileDownload
-import io.github.lyxnx.compose.ui.tablericons.outline.FileMinus
 import io.github.lyxnx.compose.ui.tablericons.outline.FilePlus
 import io.github.lyxnx.compose.ui.tablericons.outline.FileUpload
 import io.github.lyxnx.compose.ui.tablericons.outline.FileX
 import io.github.lyxnx.compose.ui.tablericons.outline.Filter2X
 import io.github.lyxnx.compose.ui.tablericons.outline.Fingerprint
-import io.github.lyxnx.compose.ui.tablericons.outline.Flag
 import io.github.lyxnx.compose.ui.tablericons.outline.GridDots
 import io.github.lyxnx.compose.ui.tablericons.outline.HandClick
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFinger
 import io.github.lyxnx.compose.ui.tablericons.outline.HandFingerLeft
+import io.github.lyxnx.compose.ui.tablericons.outline.HandMove
 import io.github.lyxnx.compose.ui.tablericons.outline.HandThreeFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.HandTwoFingers
 import io.github.lyxnx.compose.ui.tablericons.outline.Hash
+import io.github.lyxnx.compose.ui.tablericons.outline.HelpCircle
+import io.github.lyxnx.compose.ui.tablericons.outline.Home
 import io.github.lyxnx.compose.ui.tablericons.outline.HomeCancel
 import io.github.lyxnx.compose.ui.tablericons.outline.HomeCheck
 import io.github.lyxnx.compose.ui.tablericons.outline.Infinity2
+import io.github.lyxnx.compose.ui.tablericons.outline.Keyboard
 import io.github.lyxnx.compose.ui.tablericons.outline.LabelImportant
-import io.github.lyxnx.compose.ui.tablericons.outline.Link
-import io.github.lyxnx.compose.ui.tablericons.outline.ListDetails
-import io.github.lyxnx.compose.ui.tablericons.outline.Loader2
 import io.github.lyxnx.compose.ui.tablericons.outline.Location
 import io.github.lyxnx.compose.ui.tablericons.outline.Lock
 import io.github.lyxnx.compose.ui.tablericons.outline.LockCog
@@ -108,7 +101,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PhoneCall
 import io.github.lyxnx.compose.ui.tablericons.outline.Photo
 import io.github.lyxnx.compose.ui.tablericons.outline.PhotoOff
 import io.github.lyxnx.compose.ui.tablericons.outline.PictureInPictureOn
-import io.github.lyxnx.compose.ui.tablericons.outline.Pin
 import io.github.lyxnx.compose.ui.tablericons.outline.Pinned
 import io.github.lyxnx.compose.ui.tablericons.outline.PinnedOff
 import io.github.lyxnx.compose.ui.tablericons.outline.Plane
@@ -124,6 +116,7 @@ import io.github.lyxnx.compose.ui.tablericons.outline.PointerPin
 import io.github.lyxnx.compose.ui.tablericons.outline.PointerShare
 import io.github.lyxnx.compose.ui.tablericons.outline.PointerUp
 import io.github.lyxnx.compose.ui.tablericons.outline.Reload
+import io.github.lyxnx.compose.ui.tablericons.outline.Restore
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber1
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber2
 import io.github.lyxnx.compose.ui.tablericons.outline.RosetteNumber3
@@ -161,7 +154,6 @@ import io.github.lyxnx.compose.ui.tablericons.outline.ToggleRight
 import io.github.lyxnx.compose.ui.tablericons.outline.Tooltip
 import io.github.lyxnx.compose.ui.tablericons.outline.TransitionTop
 import io.github.lyxnx.compose.ui.tablericons.outline.Trash
-import io.github.lyxnx.compose.ui.tablericons.outline.UserScreen
 import io.github.lyxnx.compose.ui.tablericons.outline.Versions
 import io.github.lyxnx.compose.ui.tablericons.outline.WashDryDip
 import io.github.lyxnx.compose.ui.tablericons.outline.Wifi
@@ -184,6 +176,25 @@ import io.github.lyxnx.compose.ui.tablericons.outline.Zzz
 internal object PageIcons {
     /** 顶栏返回键。 */
     val Back: ImageVector get() = TablerIcons.Outline.ArrowLeft
+
+    /** 底部一级导航的四颗固定图标。 */
+    val TabHome: ImageVector get() = TablerIcons.Outline.Home
+
+    val TabHomeFilled: ImageVector get() = TablerIcons.Filled.Home
+
+    val TabKeys: ImageVector get() = TablerIcons.Outline.Keyboard
+
+    val TabKeysFilled: ImageVector get() = TablerIcons.Filled.Keyboard
+
+    //  3.52.0 的 Maven 图标包里还没有 `terminal-2` 的填充版；这两颗走按引用从上游 3.60 生成的
+    //  `TablerUpstream`（见 ui/build.gradle.kts）。
+    val TabCommands: ImageVector get() = TablerUpstream.Outline.Terminal2
+
+    val TabCommandsFilled: ImageVector get() = TablerUpstream.Filled.Terminal2
+
+    val TabSettings: ImageVector get() = TablerIcons.Outline.Settings
+
+    val TabSettingsFilled: ImageVector get() = TablerIcons.Filled.Settings
 
     /**
      * 「按键设置」那一行 / 那一页 —— `settings-2`（两颗滑块的齿轮）。
@@ -286,14 +297,6 @@ internal object PageIcons {
      */
     val MenuRename: ImageVector get() = TablerIcons.Outline.Edit
 
-    /**
-     * 常用命令行菜单里「修改」那一行 —— `arrows-exchange`（两条反向箭头）。
-     *
-     *  与 [MenuRename]（`edit`，只改名字）分开：这一行换的是**这一条指向哪个动作**，
-     *  名字与图标都留着 —— 反向箭头读作「换成另一个」，铅笔读作「改这一行字」。
-     */
-    val MenuChange: ImageVector get() = TablerIcons.Outline.ArrowsExchange
-
     /** 浮层菜单「打开默认界面」—— 窗口框，读作「另一个界面」。 */
     val MenuStock: ImageVector get() = TablerIcons.Outline.AppWindow
 
@@ -305,16 +308,8 @@ internal object PageIcons {
      */
     val CollectWindow: ImageVector get() = TablerIcons.Outline.Window
 
-    /** 浮层菜单「重置配置」—— `eraser`（橡皮擦）。 */
-    val MenuReset: ImageVector get() = TablerIcons.Outline.Eraser
-
-    /**
-     * 「自定义命令」页顶栏那颗「重置」—— `backspace`（退格键）。
-     *
-     *  与 [MenuReset]（橡皮擦）分开：这一颗清的是**正在编辑的草稿** —— 「把刚打进去的退掉」
-     *  正是退格的意思；擦掉一整份配置才用橡皮。
-     */
-    val CommandReset: ImageVector get() = TablerIcons.Outline.Backspace
+    /** 浮层菜单里的重置动作 —— `restore`。 */
+    val MenuReset: ImageVector get() = TablerIcons.Outline.Restore
 
     /** 浮层菜单「导出日志」—— `logs`（一叠日志行）。 */
     val MenuExport: ImageVector get() = TablerIcons.Outline.Logs
@@ -357,54 +352,22 @@ internal object PageIcons {
     val MenuKeyAdd: ImageVector get() = TablerIcons.Outline.Plus
 
     /**
-     * 「添加常用命令」那一行的行首 —— `plus`（加号），与 [MenuKeyAdd] / [CommandAdd] 同字形。
-     *
-     *  这一行虽然点进去还有一页（行尾那颗箭头），字形仍取**加号**（用户口径）：它读起来是
-     *  「往这张清单里加一条」，与 [CommandCode] 那种「这一页是干什么的」不是一回事。
-     *  与另两个加号分开留名：三处的对象不同（按键 / 命令里的步骤 / 常用命令清单）。
+     * 「添加常用命令」那一行的行首 —— `plus`（加号），与 [MenuKeyAdd] 同字形。
      */
     val CommonCommandAdd: ImageVector get() = TablerIcons.Outline.Plus
 
     /**
-     * 首页「按键操作」卡那一行「按键列表」（指向按键列表页）—— `list-details`（一份带条目的清单）。
+     * 一档**触发条件**的行首字形 —— 场景块的动作行、按键设置里的手势行，以及
+     *  按键绑定 / 组合键编辑 / 场景动作三页的手势标签带都按它画。
      *
-     *  用户口径指定这一颗：那一行说的是「点进去看清单」（按键列表 + 组合按键），
-     *  清单字形比手指更贴 —— 手指说的是「按下」，而这一行是「去哪儿」。
-     *
-     *  页内那两处（列表的空态行、设置卡的行首）用全项目通用那颗空态字形
-     *  （[NoMatch]，`mood-empty`）—— 那里说的是「这一类东西 / 还没配」，不是「按键」。
-     */
-    val MenuKeyList: ImageVector get() = TablerIcons.Outline.ListDetails
-
-    /**
-     * 场景块里那三档动作行的行首 —— **一档一颗手势字形**（用户指定）：
-     * 单击 `hand-finger`（一根手指指点）、双击 `hand-two-fingers`（两根手指）、
-     * 长按 `hand-click`（按下那一下）。
-     *
-     *  这一列原先画的是**动作自己的字形**：三行扫下来分不出哪一行是哪一档，只剩标题里
-     *  那两个字能区分。手势是这一行的骨架 —— 换成手势字形之后，一列看下去先认出
-     *  「这一行是哪一档」，再看它右边写的是什么。
-     *
-     *  与 [MenuKeyList] 不同名也不同形：那一颗说的是「按键列表」这个去处。
-     */
-    fun gestureIcon(gesture: Gesture): ImageVector =
-        when (gesture) {
-            Gesture.SINGLE -> TablerIcons.Outline.HandFinger
-            Gesture.DOUBLE -> TablerIcons.Outline.HandTwoFingers
-            Gesture.LONG -> TablerIcons.Outline.HandClick
-        }
-
-    /**
-     * 一档**触发条件**的行首字形 —— 场景块的动作行与「场景动作」页的手势带都按它画。
-     *
-     *  三档沿用原来那三颗（一根手指 / 两根手指 / 按下那一下）；第 3 击起那几档与双击**共用**
+     *  三档沿用原来那三颗（一根手指 / 两根手指 / 长按用 `hand-move`）；第 3 击起那几档与双击**共用**
      *  「两根手指」—— 连击本来就是「多按几下」，波形上没有新东西可画。哪一档由标题里那两个字
      *  （「三击 | 手电筒」）说，与其它行「左边图标管去处、右边文字管具体」的分工一致。
      */
     fun gestureIcon(trigger: GestureTrigger): ImageVector =
         when (trigger) {
             GestureTrigger.LongPress -> {
-                TablerIcons.Outline.HandClick
+                TablerIcons.Outline.HandMove
             }
 
             //  松手那一档不单独占一行（它是长按的收尾，见 `GestureTrigger.Release`）
@@ -444,25 +407,6 @@ internal object PageIcons {
         }
 
     /**
-     * 首页「其他 → 更多选项」那一行的行首 —— 圈里三点（`dots-circle-horizontal`，
-     * 用户指定；先试过 `table-options`，换回这颗）。
-     *
-     * 圈里三点（Tabler 的 `dots-circle-horizontal`，网格入口格原先也用这颗）：读作「还有更多」，
-     * 而这一行是「进另一个页面」（行尾另有 [EnterArrow] 说明这件事），不是弹菜单。
-     */
-    val MoreOptions: ImageVector get() = TablerIcons.Outline.DotsCircleHorizontal
-
-    /**
-     * 「更多外观设置」那把手风琴的表头 —— `settings-plus`（齿轮带一个加号）：
-     * 齿轮说「这些是设置」、加号说「这一格里还多出几项」。
-     *
-     *  与行尾的 [AccordionChevron] 各管一半：表头说「这里还有东西」，箭头说「现在开着没有」。
-     *  与 [DetailedKeySettings] 同一颗不算重复：那里是「同一页里多放出一批参数」，
-     *  这里是「这一格里多收着几项」，两颗分处不同的卡、不同页，各自读一遍都成立。
-     */
-    val MoreAppearance: ImageVector get() = TablerIcons.Outline.SettingsPlus
-
-    /**
      * 「反馈问题」菜单三行的字形 —— 菜单里三行都是「一个去处」，只有各自的字形能一眼分清。
      *
      *  **三支全是品牌字形**（QQ / Telegram / GitHub）：「QQ 群」那一档用的就是 `brand-qq`，
@@ -492,7 +436,7 @@ internal object PageIcons {
     /**
      * 捐赠菜单三行的品牌字形 —— 菜单里三行都是「一个去处」，只有品牌图能一眼分清。
      *
-     *  三支同族、各留一份名字（以后要分开改时不用先拆共用）。「作者」菜单里酷安那一行的字形
+     *  三支同族、各留一份名字（以后要分开改时不用先拆共用）。「反馈与交流」菜单里酷安那一行的字形
      *  **不在这张表里**：图标库没有它的品牌字形，那颗是手绘的（见 `DrawnIcons.BrandCoolapk`）。
      */
     val BrandQq: ImageVector get() = TablerIcons.Outline.BrandQq
@@ -537,6 +481,9 @@ internal object PageIcons {
      * **图形**，不是整行内容的显隐。
      */
     val ReduceIcons: ImageVector get() = TablerIcons.Outline.PhotoOff
+
+    /** 「使用悬浮底栏」行的行首。 */
+    val FloatingBottomBar: ImageVector get() = TablerUpstream.Outline.LayoutBottombarInactive
 
     /** 「更多选项」页「界面颜色」—— `sun-moon`（一半日一半月：深浅由这一行定）。 */
     val Theme: ImageVector get() = TablerIcons.Outline.SunMoon
@@ -713,15 +660,14 @@ internal object PageIcons {
     /** **新建配置** —— `file-plus`：加一份。 */
     val ProfileAdd: ImageVector get() = TablerIcons.Outline.FilePlus
 
-    //  配置菜单里**对某一份动手**的那两行 —— 重置 / 删除，与 [ProfileAdd] 同一套形状
-    //  （一张纸 + 中间那一笔）：摆在一起读得出「这一组改的都是同一份配置」，只差中间那一笔。
+    //  新建与删除仍是同一套文件形状；重置改用全项目统一的 `restore`。
     //
     //  「重命名」不在这套形状里：全项目所有「改名」都用 [MenuRename]（`edit`）—— 按键改名、
     //  常用命令改名、配置改名是同一个动作，同一个记号（用户口径「重命名图标统一用重命名按键的那个」）。
     //  原先这里有一颗 `file-pencil`（[ProfileRename]），与按键菜单那颗并存，同一件事长出两种长相。
 
-    /** **重置配置** —— `file-minus`：把这一份的内容清空（纸还在，内容没了）。 */
-    val ProfileReset: ImageVector get() = TablerIcons.Outline.FileMinus
+    /** **重置配置** —— 与其它重置一样用 `restore`。 */
+    val ProfileReset: ImageVector get() = TablerIcons.Outline.Restore
 
     /** **删除配置** —— `file-x`：整份删掉。 */
     val ProfileDelete: ImageVector get() = TablerIcons.Outline.FileX
@@ -735,22 +681,6 @@ internal object PageIcons {
     val AppFront: ImageVector get() = TablerIcons.Outline.Apps
 
     /**
-     * 「按键绑定」页右下角那颗 FAB —— 进「自定义命令」页新增一条命令（`Plus`）。
-     *
-     * 与 [StepAdd] 同字形但语义不同（新增命令 / 给多条命令加一步），各留一个名字。
-     */
-    val CommandAdd: ImageVector get() = TablerIcons.Outline.Plus
-
-    /**
-     * 「自定义命令」那两处入口的行首 —— `code-plus`（代码符号 + 加号）。
-     *
-     *  两处：首页「其他」卡那一行、以及「按键绑定」页那块同名入口卡。
-     *  与 [CommandAdd]（纯加号）分开：[CommandAdd] 是「**加一条**」这个动作（FAB / 加一步 /
-     *  添加分支），这一颗是「**那一页**」这个去处 —— 入口行的图标该表示目的地，不是动作。
-     */
-    val CommandCode: ImageVector get() = TablerIcons.Outline.CodePlus
-
-    /**
      * 「管理常用命令」那一行 —— `notes`（一页写满字的纸，用户指定，原名单页那一行用的字形）。
      *
      *  说的是「清单里有哪几条、哪些勾着要出现」：这一行点开就是一整页清单，一页纸正好是它。
@@ -758,19 +688,10 @@ internal object PageIcons {
     val CommonCommandsManage: ImageVector get() = TablerIcons.Outline.Notes
 
     /**
-     * 「固定显示在按键绑定页」—— `pin`（一枚图钉）。
-     *
-     *  这一项**不再是开关**：常用命令一律出现在按键绑定页那段里（用户口径「改成固定」），
-     *  所以字形要表达的是「钉住了」而不是「可以选择要不要」。
-     */
-    val PinnedInBinding: ImageVector get() = TablerIcons.Outline.Pin
-
-    /**
      * 「固定」那一档 —— `pinned`（带底座的那颗图钉），给编辑态右下角那颗按钮用。
      *
-     *  与 [PinnedInBinding] 的 `pin` 分开：那一颗是**行尾的静态标记**（说的是「这条已固定」），
      *  这两颗是**按钮的两档**（说的是「按下去会固定 / 会取消固定」）。按钮那两颗在画的时候
-     *  还会顺时针转 45°（见 `CommonCommandsEditFabs`），看着像斜插进去。
+     *  还会顺时针转 45°（见 `CommonCommandsEditToolbar`），看着像斜插进去。
      */
     val Pinned: ImageVector get() = TablerIcons.Outline.Pinned
 
@@ -914,19 +835,13 @@ internal object PageIcons {
     /** 「版本」行的行首 —— `versions`（版本 / 分支符号，比通用信息符号更具体）。 */
     val Versions: ImageVector get() = TablerIcons.Outline.Versions
 
-    /**
-     * 「版本」菜单里**检查更新**那一行 —— `cloud-search`（云 + 放大镜）：去远端问一句有没有新版。
-     *
-     *  不能借用 [ModuleRestart]（`reload`，回转箭头 + 竖线）：那一颗是首页顶栏的「重启模块」，
-     *  两颗同形会被读成同一个动作。这一颗说的是「去远端查一下」，与「重启」分得开。
-     */
-    val CheckUpdate: ImageVector get() = TablerIcons.Outline.CloudSearch
+    /** 「帮助」行的行首 —— `help-circle`（圈里一个问号）。 */
+    val Help: ImageVector get() = TablerIcons.Outline.HelpCircle
 
     /**
      * 「版本」菜单里**已经查到新版**时那一行 —— `download`（向下的箭头落进托盘）。
      *
-     *  替掉平时那颗 [CheckUpdate]：那时这一行的意思已经变成「有新东西，
-     *  下一步是去拿」，再挂一个「查一遍」的图标就与它自己那句话对不上。
+     *  这一行的意思已经变成「有新东西，下一步是去拿」。
      */
     val Download: ImageVector get() = TablerIcons.Outline.Download
 
@@ -967,21 +882,13 @@ internal object PageIcons {
      * 提示条的前置图标**默认档** —— `alert-circle`（圈里一个感叹号）。
      *
      *  提示条上的图标是「这句话是什么性质」的记号，不是每条都要单独挑一颗：调用方不指定时
-     *  一律用它（见 `PageSnackbar.HintCapsule`）。圈里感叹号读作「告诉你一件事」，比打勾 / 打叉
+     *  一律用它（见 `PageSnackbar`）。圈里感叹号读作「告诉你一件事」，比打勾 / 打叉
      *  中性 —— 绝大多数回执（已保存、已删除、已切换）本来就没有成败可言。
      */
     val HintAlert: ImageVector get() = TablerIcons.Outline.AlertCircle
 
-    /**
-     * 提示条里「**还在进行、没有结论**」那一档的前置图标 —— `loader-2`（三段圆弧）。
-     *
-     *  它不静止：界面按它转圈（见 `PageSnackbar.HintCapsule` 的 `loading`）。选圆弧而不是
-     *  「转盘 / 三颗点」：旋转之后仍是同一条圆轨，动态干净，与旁边那句「正在检查…」是一件事。
-     *
-     *  只有**没有结论**的提示才用它（正在检查模块 / Shizuku 授权 / 更新）；有结论的一律回
-     *  [HintAlert] 那一档 —— 结论挂一个转圈的图标会让人以为它还在等。
-     */
-    val HintLoading: ImageVector get() = TablerIcons.Outline.Loader2
+    /** 提示条里「还在等、没有结论」那一档的前置图标 —— 界面按它转圈（见 `PageSnackbar`）。 */
+    val HintLoading: ImageVector get() = TablerIcons.Outline.AlertCircle
 
     /**
      * 「名称」这一类输入框的行首图标 —— `label-important`（标签）。
@@ -990,34 +897,6 @@ internal object PageIcons {
      *  —— 填的都是**一个名字**，用同一颗字形，用户在两处看到的是同一件事。
      */
     val LabelImportant: ImageVector get() = TablerIcons.Outline.LabelImportant
-
-    /**
-     * 变量表单里「初始值」那一格的行首图标 —— `flag`（一面起点旗）。
-     *
-     *  这一格填的是「这个变量**一开始**是什么」，旗读作「起点」，与同排另外两格分得开
-     *  （名称是标签、类型是 `abc` / `123` / 开关）。
-     *
-     *  原先借用的是变量自己的字形（`variable`）：与列表页每一行行首那颗**一模一样**，
-     *  抽屉里看就成了「又是一行变量」，看不出这一格是在填值。
-     */
-    val VarInitial: ImageVector get() = TablerIcons.Outline.Flag
-
-    /**
-     * 「关于」卡里「作者 / 查看地址 / 反馈问题」**三行的行尾** —— 链接符号（`link`）。
-     *
-     *  三行点了都是**开一个外部链接**，行尾摆这一颗读作「点了会跳出去」—— 比通用的右箭头具体
-     *（那一颗只说「点了有反应」）。
-     */
-    val Link: ImageVector get() = TablerIcons.Outline.Link
-
-    /** 「关于」卡里「作者」那一行的行首 —— `user-screen`（人的名片，读作「个人页」）。 */
-    val UserScreen: ImageVector get() = TablerIcons.Outline.UserScreen
-
-    /** 「关于本机」那一行：**适配命中** —— `device-mobile`（这台机器认得）。 */
-    val DeviceAdapted: ImageVector get() = TablerIcons.Outline.DeviceMobile
-
-    /** 「关于本机」那一行：**没命中**（等待适配 / 不在清单）—— `device-mobile-question`。 */
-    val DeviceUnsupported: ImageVector get() = TablerIcons.Outline.DeviceMobileQuestion
 
     /**
      * 「关于」卡里「反馈与交流」那一行的行首 —— `message-2`（对话气泡）。
@@ -1031,7 +910,6 @@ internal object PageIcons {
      * 进下一层的行尾右箭头（「按键绑定」格子、浮层菜单里进二级的行）。
      *
      * 只给点了会进下一页的地方 —— 其余格子是取值，给箭头会被读成「点进去还有一层」。
-     * 菜单那颗由补丁 `patches/coui/0003` 的 `chevronIcon` 覆盖口传进来按 24dp 正方形画。
      */
     val EnterArrow: ImageVector get() = TablerIcons.Outline.ChevronRight
 
@@ -1082,19 +960,6 @@ internal object PageIcons {
      *  用同一颗对勾会把两种意思混成一个。
      */
     val SelectAll: ImageVector get() = TablerIcons.Outline.SelectAll
-
-    /**
-     * 浮层菜单里「这一档就是当前值」的对勾 —— 画在**行首**（选中那一行的图标位换成它）。
-     *
-     *  以前它在**行尾**（补丁 `0003` 给 `DropdownItem` 开的 `checkIcon` 覆盖口）：那一格是恒画的
-     *  —— 一颗 24dp 字形 + 起始间距，未选中时只是画成透明，**布局上照样占着**，每行右边都挂着
-     *  一块永远空着的位子。补丁 `0006` 加了 `showCheck = false` 之后连那一格都不占，选中态改由
-     *  行首这颗表示（见 `PageMenuPopup` 的 `MenuRow`）。
-     *
-     *  字形仍是 Tabler 这颗 `Check`：库自带的 `COUIIcons.Basic.Check` 描边 1.4，与页面其余
-     *  Tabler 图标（描边 2）不是一支笔。
-     */
-    val MenuCheck: ImageVector get() = TablerIcons.Outline.Check
 
     /**
      * 「熄屏判定时短暂唤醒 CPU」—— `zzz`（睡眠记号）。
@@ -1174,22 +1039,17 @@ internal object PageIcons {
      *  下面四条明细各自有自己的字形（见 [LinkService] / [LinkKeyResponse] / [LinkConfig] /
      *  [LinkUsage]），汇总这一行则回答「合起来怎么样」，所以它只分两档 ——
      *  **字形说结论，颜色也一起说**（红 / 常规色）。
-     *
-     *  **首页那条顶栏提示不用这两颗**：它统一 `alert-square`（见 [HomeStatusAlert]）。
      */
     val LinkOk: ImageVector get() = TablerIcons.Outline.HomeCheck
 
     /** 同 [LinkOk]，整体状态**不正常**时那一颗 —— `home-cancel`。 */
     val LinkBroken: ImageVector get() = TablerIcons.Outline.HomeCancel
 
-    /**
-     * 首页顶部**那条「有一件事要处理」**的行首图标 —— `alert-square`（方框里一个叹号）。
-     *
-     *  只给这一条用：它可能是「系统侧旧版」，也可能是「某一段异常」，两种都是**待办**。
-     *  旁边那条「有新版本」仍是 `download`（[PageIcons.Download]）—— 那条说的是「有东西可取」，
-     *  与「有事要处理」不是一回事，别混成一颗。
-     */
-    val HomeStatusAlert: ImageVector get() = TablerIcons.Outline.AlertSquare
+    /** 「运行状态」明细：**模块激活** —— `plug-connected`（YukiHook 判据已接通）。 */
+    val LinkModuleActive: ImageVector get() = TablerIcons.Outline.PlugConnected
+
+    /** 同 [LinkModuleActive]，这一段**不 ok** 时那一颗 —— `plug`（模块未激活）。 */
+    val LinkModuleInactive: ImageVector get() = TablerIcons.Outline.Plug
 
     /** 「运行状态」明细：**服务运行** —— `server`（宿主那一侧有没有在跑）。 */
     val LinkService: ImageVector get() = TablerIcons.Outline.Server
@@ -1213,7 +1073,7 @@ internal object PageIcons {
      * 同 [LinkConfig]，**换包没重启、判断不了**时那一颗 —— `settings-question`。
      *
      *  那一档两边的结构对不上，结论还没定：用 `settings-cancel` 会读成「设置坏了」，
-     *  而用户真正要做的事只是重启（见 `LinkCheck` 的 `staleOnly`）。
+     *  而用户真正要做的事只是重启。
      */
     val LinkConfigUnknown: ImageVector get() = TablerIcons.Outline.SettingsQuestion
 

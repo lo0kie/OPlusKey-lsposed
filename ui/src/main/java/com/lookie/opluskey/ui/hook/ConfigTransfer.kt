@@ -7,17 +7,12 @@ import com.lookie.opluskey.core.config.ConfigBundle
 import com.lookie.opluskey.core.config.ConfigProfiles
 import com.lookie.opluskey.core.config.ProfileCommands
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Command
 import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.HostApp
 import com.lookie.opluskey.core.reflect.Reflect
 import com.lookie.opluskey.ui.PendingImport
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_LOG_EXPORT
-import com.lookie.opluskey.ui.feedback.hint
-import com.lookie.opluskey.ui.feedback.retireHint
-import com.lookie.opluskey.ui.model.text.UNKNOWN_CONFIG_FORMAT
 import com.lookie.opluskey.ui.screen.configWritable
 import com.lookie.opluskey.ui.write.dedupeByName
 import kotlinx.coroutines.CoroutineScope
@@ -96,50 +91,21 @@ internal object ConfigTransfer {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /**
-     * 回主线程弹一句提示 —— **一律包住**：页面可能已经销毁、取字典也可能抛，漏出去就是顺主 looper
-     * 崩掉 `:ui`。同一族里本来有几处裸着（另外两处自己包了 try），收成一处才不会再漏。
-     */
-    private fun postHint(hint: () -> Unit) {
-        mainHandler.post {
-            try {
-                hint()
-            } catch (e: Throwable) {
-                XLog.w("回执没弹出来（已忽略）：${e.javaClass.simpleName}", e)
-            }
-        }
-    }
-
-    /**
-     * 导出的是哪一样 —— 日志与配置**只在这一处分开**（请求码、日志前缀、成功与失败那两条提示）。
-     *
-     *  原来这三样散在调用点与 [writeExportFile] 里，而提示那两条**从不看导的是什么**：导出日志
-     *  也会弹「已导出配置」，`Strings.TOAST_LOG_EXPORTED` 定义了却一直没人用。
+     * 导出的是哪一样 —— 日志与配置**只在这一处分开**（请求码、日志前缀）。
      */
     private enum class ExportKind(
         /** 请求码里的类型槽，用于区分同一轮的不同导出。 */
         val requestSlot: Int,
         /** 日志里那一句（沿用原来的说法）。 */
         val what: String,
-        val okKey: String,
-        val okDefault: String,
-        val failKey: String,
-        val failDefault: String,
     ) {
         LOG(
             requestSlot = 0,
             what = "导出日志",
-            okKey = Strings.TOAST_LOG_EXPORTED,
-            okDefault = "已导出日志",
-            failKey = Strings.TOAST_LOG_EXPORT_FAILED,
-            failDefault = "导出日志失败",
         ),
         CONFIG(
             requestSlot = 1,
             what = "导出配置",
-            okKey = Strings.TOAST_CONFIG_EXPORTED,
-            okDefault = "已导出配置",
-            failKey = Strings.TOAST_CONFIG_EXPORT_FAILED,
-            failDefault = "导出配置失败",
         ),
     }
 
@@ -247,14 +213,9 @@ internal object ConfigTransfer {
         //  以前只导本进程，用户交回来的日志里连一条按键行都没有（见 `LogPull` 的说明）。
         //  收的过程要等广播，不能在主线程上做，所以整条导出挪到 IO 作用域，拼好再回主线程弹选择器。
         //
-        //  **收之前先在页面上挂一条 loading**：跨进程等广播这段时间屏幕上什么都不动，
-        //  用户会以为没点上。收完（成 / 败 / 空）立刻收掉，结论接着顶上来；5 秒只是防它赖着不走。
-        HostSession.page?.hint(
-            I18n.get(Strings.TOAST_LOG_COLLECTING),
-            slot = HINT_SLOT_LOG_EXPORT,
-            loading = true,
-            holdMs = 5_000L,
-        )
+        //  收之前先挂全屏 loading：跨进程等广播这段时间屏幕上什么都不动，
+        //  用户会以为没点上。收完（成 / 败 / 空）立刻收掉，结论接着顶上来。
+        HostSession.page?.logExportLoading = true
         val ctx = activity.applicationContext ?: activity
         fileScope.launch {
             //  这一段必须自己包一层：`collect` 里要跨进程收日志、还要拼文本，
@@ -264,7 +225,7 @@ internal object ConfigTransfer {
                 mainHandler.post {
                     //  **收集结束就收 loading**（不管下面成不成）：其后由「已导出 / 失败 / 暂无日志」
                     //  接话，两条同时挂会让提示条自己往下推一格。
-                    HostSession.page?.retireHint(HINT_SLOT_LOG_EXPORT)
+                    HostSession.page?.logExportLoading = false
                     try {
                         //  **头部在收集之后拼**：它要写三个进程各回没回包、各几行，
                         //  还要写本进程被裁掉多少条 —— 那都是这次收集之后才有的事实。
@@ -290,7 +251,7 @@ internal object ConfigTransfer {
                     }
                 }
             } catch (e: Throwable) {
-                mainHandler.post { HostSession.page?.retireHint(HINT_SLOT_LOG_EXPORT) }
+                mainHandler.post { HostSession.page?.logExportLoading = false }
                 XLog.w("导出日志：收日志失败（已忽略）：${e.javaClass.simpleName}", e)
             }
         }
@@ -307,7 +268,6 @@ internal object ConfigTransfer {
         now: java.time.LocalDateTime,
     ) {
         if (body.isEmpty()) {
-            HostSession.page?.hint(I18n.get(Strings.TOAST_LOG_EMPTY))
             return
         }
         if (exportInFlight) {
@@ -338,9 +298,6 @@ internal object ConfigTransfer {
             pendingExportRound = 0
             exportInFlight = false
             XLog.w("导出日志：拉不起选择器：${e.message}")
-            HostSession.page?.hint(
-                I18n.getOr(ExportKind.LOG.failKey, ExportKind.LOG.failDefault),
-            )
         }
     }
 
@@ -367,7 +324,6 @@ internal object ConfigTransfer {
         //  命令全没了，而且已经不知道原先是哪些。宁可明确失败，让他先去看那条「库读不懂」的提示。
         if (page.configState.commandsReadOnly) {
             XLog.w("导出配置：命令库读不懂（只读态），导出的备份会缺全部命令 ⇒ 放弃")
-            page.hint(I18n.getOr(ExportKind.CONFIG.failKey, ExportKind.CONFIG.failDefault))
             return
         }
         // 导出**当前这份**就用页面手上这份（= 用户看到的），不是重读一遍文件：两边正常时等价。
@@ -396,7 +352,6 @@ internal object ConfigTransfer {
                     try {
                         if (config == null || lib is ProfileCommands.Load.Unreadable) {
                             XLog.w("导出配置：$slot 读不出来，放弃")
-                            page.hint(I18n.getOr(ExportKind.CONFIG.failKey, ExportKind.CONFIG.failDefault))
                         } else {
                             openConfigExport(activity, config, commands)
                         }
@@ -406,7 +361,6 @@ internal object ConfigTransfer {
                 }
             } catch (e: Throwable) {
                 XLog.w("导出配置：读盘失败（已忽略）：${e.javaClass.simpleName}", e)
-                postHint { page.hint(I18n.getOr(ExportKind.CONFIG.failKey, ExportKind.CONFIG.failDefault)) }
             }
         }
     }
@@ -424,7 +378,6 @@ internal object ConfigTransfer {
         }
         val text = ConfigBundle.export(config, commands)
         if (text.isEmpty()) {
-            page.hint(I18n.get(Strings.TOAST_CONFIG_EXPORT_FAILED))
             return
         }
         val now = java.time.LocalDateTime.now()
@@ -436,6 +389,13 @@ internal object ConfigTransfer {
             android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(android.content.Intent.CATEGORY_OPENABLE)
                 type = EXPORT_MIME
+                putExtra(
+                    android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents",
+                        "primary:Download",
+                    ),
+                )
                 putExtra(
                     android.content.Intent.EXTRA_TITLE,
                     "OPlusKey-" + now.format(FILE_STAMP) + ".bin",
@@ -450,7 +410,6 @@ internal object ConfigTransfer {
             pendingExportRound = 0
             exportInFlight = false
             XLog.w("导出配置：拉不起选择器：${e.message}")
-            page.hint(I18n.getOr(ExportKind.CONFIG.failKey, ExportKind.CONFIG.failDefault))
         }
     }
 
@@ -469,6 +428,13 @@ internal object ConfigTransfer {
         val intent =
             android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                putExtra(
+                    android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents",
+                        "primary:Download",
+                    ),
+                )
                 //  按导出包的类型过滤（[EXPORT_MIME]）：类型对不上系统直接不显示。
                 //  这一档能收窄到「二进制」这一族，但收不到「只有我们自己导的」——
                 //  `.bin` / `.data` 之类在系统眼里是同一个类型，而 SAF 不支持按扩展名或文件名过滤。
@@ -482,7 +448,6 @@ internal object ConfigTransfer {
             XLog.w("导入配置：已弹出文件选择器")
         } catch (e: Throwable) {
             XLog.w("导入配置：拉不起选择器：${e.message}")
-            HostSession.page?.hint(I18n.get(Strings.TOAST_CONFIG_IMPORT_FAILED))
         }
     }
 
@@ -490,8 +455,7 @@ internal object ConfigTransfer {
      * 把用户挑中的文件读进来，**暂存**到页面状态，等用户挑「覆盖哪一份 / 新建一份」。
      *
      * 注意：**全量校验通过才落盘**：整份文件在 [ConfigBundle] 里过一遍，
-     * 认不出 / 有任一段读不懂就**一个字节都不写**，只报一句 [UNKNOWN_CONFIG_FORMAT]。
-     * 用户界面上不解释「哪一段坏了」——那是日志的事（见 [XLog]）。
+     * 认不出 / 有任一段读不懂就**一个字节都不写**，只记一行日志（见 [XLog]）。
      *
      * 注意：**目标由用户挑**（见 `ImportTargetDialog.confirmImportTarget`）：可以覆盖任意一份，
      * **包括当前生效的那份**（覆盖结果与「切换配置」同一条收尾：写盘 + 刷新页面 + 广播）。
@@ -529,7 +493,6 @@ internal object ConfigTransfer {
                     try {
                         if (parsed == null) {
                             XLog.w("导入配置：校验没过，未改动任何配置（${text?.length ?: 0} 字符）")
-                            page.hint(UNKNOWN_CONFIG_FORMAT)
                             return@post
                         }
                         //  文件里那套开关**不替这台机器做决定**，本机此刻的值要留住 —— 这一步与以前一样。
@@ -542,7 +505,7 @@ internal object ConfigTransfer {
                         val name =
                             parsed.config.profileName
                                 .trim()
-                                .ifEmpty { I18n.get(Strings.MORE_IMPORT_CONFIG) }
+                                .ifEmpty { I18n.get("more_import_config") }
                         //  命令名去重这条闸原本在 `saveCommands` 里，导入不经过它，所以自己过一遍
                         //  （同理：`cmd:<名字>` 只命中第一条）
                         val commands = dedupeByName(parsed.commands)
@@ -556,7 +519,6 @@ internal object ConfigTransfer {
                                 "导入配置：文件里的命令超过每类 ${Command.MAX_COMMANDS} 条（${commands.size} 条），" +
                                     "整份拒绝（截断会让 cmd: 引用永久失效）",
                             )
-                            page.hint(I18n.format(Strings.COMMAND_LIMIT, Command.MAX_COMMANDS))
                             return@post
                         }
                         page.pendingImport = PendingImport(normalized, commands, name)
@@ -568,7 +530,6 @@ internal object ConfigTransfer {
                 }
             } catch (e: Throwable) {
                 XLog.w("导入配置：读盘/解析失败（已忽略）：${e.javaClass.simpleName}", e)
-                postHint { page.hint(UNKNOWN_CONFIG_FORMAT) }
             }
         }
     }
@@ -593,9 +554,6 @@ internal object ConfigTransfer {
         val bytes = size ?: return false
         if (bytes <= MAX_IMPORT_BYTES) return false
         XLog.w("导入配置：这个文件太大（$bytes 字节 > $MAX_IMPORT_BYTES），不像是本模块导出的配置")
-        //  提示要和原因对上：报「未知的配置格式」会让用户去检查格式，而该换的是文件。
-        val tooLarge = I18n.get(Strings.CONFIG_TOO_LARGE)
-        postHint { HostSession.page?.hint(tooLarge) }
         return true
     }
 
@@ -685,13 +643,6 @@ internal object ConfigTransfer {
             //  页面在挑文件那一步被关了 ⇒ 后面既写不了也弹不出提示。说出来，
             //  否则用户只看到「导出点了没反应」，日志里一句都没有。
             XLog.w("${kind.what}：拿不到页面（它已经关了），这次不写盘")
-            mainHandler.post {
-                try {
-                    HostSession.page?.hint(I18n.getOr(kind.failKey, kind.failDefault))
-                } catch (e: Throwable) {
-                    XLog.w("${kind.what}：回执没弹出来（已忽略）：${e.javaClass.simpleName}", e)
-                }
-            }
             return
         }
         fileScope.launch {
@@ -708,19 +659,6 @@ internal object ConfigTransfer {
                         false
                     }
                 if (written) XLog.w("${kind.what}：已写入（${text.length} 字符）")
-                mainHandler.post {
-                    try {
-                        HostSession.page?.hint(
-                            if (written) {
-                                I18n.getOr(kind.okKey, kind.okDefault)
-                            } else {
-                                I18n.getOr(kind.failKey, kind.failDefault)
-                            },
-                        )
-                    } catch (e: Throwable) {
-                        XLog.w("${kind.what}：回执没弹出来（已忽略）：${e.javaClass.simpleName}", e)
-                    }
-                }
             } catch (e: Throwable) {
                 XLog.w("${kind.what}：收尾失败（已忽略）：${e.javaClass.simpleName}", e)
             }

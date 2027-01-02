@@ -1,7 +1,6 @@
 package com.lookie.opluskey.ui.write
 
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.ComboKey
@@ -206,7 +205,7 @@ internal sealed interface BindingTarget {
             //  后者是 `com1` 那种内部标识，写到提示条上等于什么都没说。
             //  组合多颗时压成一串：提示条念得出来就够（它不按颗分开排）。
             val names = comboKeyNames(cfg, combo).joinToString(comboMemberSeparator)
-            return HintText(I18n.get(Strings.COMBO_DISABLED_ITEM).format(names))
+            return HintText(I18n.get("status_combo_disabled_item").format(names))
         }
     }
 

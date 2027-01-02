@@ -74,39 +74,29 @@ class SystemVarsTest {
     }
 
     @Test
-    fun expansionAsksTheFallbackOnlyWhenTheUserTableMisses() {
-        val vars = Vars(listOf(Variable("计数", VarType.STRING, "3")))
+    fun expansionReplacesKnownSystemVarsAndKeepsUnknownOnes() {
         val asked = mutableListOf<String>()
         val text =
-            vars.expand("是\${计数}，屏幕\${sys.screen}，还有\${没有这个}") { name ->
+            "屏幕\${sys.screen}，还有\${没有这个}".expandSystemVars { name ->
                 asked += name
                 if (name == "sys.screen") "on" else null
             }
-        assertEquals("是3，屏幕on，还有\${没有这个}", text)
-        //  用户表里有的名字不该惊动 fallback（每按一次键都会走这一趟）
+        assertEquals("屏幕on，还有\${没有这个}", text)
         assertEquals(listOf("sys.screen", "没有这个"), asked)
-    }
-
-    @Test
-    fun userVariablesWinOverSameNamedSystemOnes() {
-        // `sys.` 只是约定，不是保留字：用户真建了同名变量时，用户那一颗赢（见 SYSTEM_VAR_PREFIX 的说明）
-        val vars = Vars(listOf(Variable("sys.ringer", VarType.STRING, "mine")))
-        assertEquals("mine", vars.expand("\${sys.ringer}") { "silent" })
     }
 
     @Test
     fun textPayloadsExpandInNotificationAndFluidCloud() {
         // 「用流体云弹一下现在的响铃状态」正是这两档：正文原先不展开，界面上完全看不出来
-        val vars = Vars()
         val fallback: (String) -> String? = { if (it == "sys.ringer") "silent" else null }
-        assertEquals(Action.Fluid("现在是silent"), Action.Fluid("现在是\${sys.ringer}").expandedWith(vars, fallback))
-        assertEquals(Action.Notify("现在是silent"), Action.Notify("现在是\${sys.ringer}").expandedWith(vars, fallback))
+        assertEquals(Action.Fluid("现在是silent"), Action.Fluid("现在是\${sys.ringer}").expandedWith(fallback))
+        assertEquals(Action.Notify("现在是silent"), Action.Notify("现在是\${sys.ringer}").expandedWith(fallback))
     }
 
     @Test
     fun shellTextIsLeftForItsSingleFunnel() {
         // `shell:` 的展开点沉到 `ActionRunner.runShell`（三条进来的路只有一条经过这里）——
         // 这里再展开一次的话，值里带 `${…}` 就会被展开第二遍
-        assertEquals(Action.Shell("echo \${sys.ringer}"), Action.Shell("echo \${sys.ringer}").expandedWith(Vars()))
+        assertEquals(Action.Shell("echo \${sys.ringer}"), Action.Shell("echo \${sys.ringer}").expandedWith { null })
     }
 }

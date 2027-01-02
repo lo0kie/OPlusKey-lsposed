@@ -76,8 +76,6 @@ internal class BranchDraft {
     /** [load] 进来的那份快照 —— 只服务 [dirty]。 */
     private var loaded: List<SceneRule> = emptyList()
 
-    val hasContent: Boolean get() = scenes.isNotEmpty()
-
     /** 有没有改过还没保存的东西。 */
     val dirty: Boolean get() = scenes.toList() != loaded
 
@@ -265,9 +263,6 @@ internal class SceneBinding(
     val gesture: GestureTrigger,
     val baseline: SceneRule?,
 ) {
-    /** 这一位真的在编一块吗（[NONE] 为假）。 */
-    val editing: Boolean get() = at >= 0
-
     /** 只换「进来时那一块」—— 落盘之后要把基线挪到刚确认的那一块上。 */
     fun withBaseline(rule: SceneRule?): SceneBinding = SceneBinding(at, gesture, rule)
 
@@ -419,9 +414,6 @@ object KeysAsk {
 
     private val pending = PendingAsk<Payload>()
 
-    /** 有没有人在等回答。 */
-    val asking: Boolean get() = pending.asking
-
     /** 这一批最终是**停用**还是**启用**（`null` = 没有待确认的事）。 */
     val kind: Kind? get() = pending.pending?.kind
 
@@ -483,6 +475,9 @@ internal object KeysEditState {
     var pickedCombos by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** 批量删除确认窗开着没有 —— 编辑工具栏在页面外那一层，确认窗仍画在按键页里。 */
+    var confirmDeletePicked by mutableStateOf(false)
+
     /** 一共勾了几项（两类相加）—— 那颗「删除」与确认窗都只看它。 */
     val count: Int get() = pickedKeys.size + pickedCombos.size
 
@@ -517,7 +512,10 @@ internal object KeysEditState {
     /** 顶栏那颗按钮：编辑 ⇄ 完成。退出编辑时选中一起清掉。 */
     fun toggleEditing() {
         editing = !editing
-        if (!editing) clearPicked()
+        if (!editing) {
+            clearPicked()
+            confirmDeletePicked = false
+        }
     }
 
     /** 只清选中，不动编辑态（落盘之后退出编辑那一趟用）。 */
@@ -530,5 +528,6 @@ internal object KeysEditState {
     fun clear() {
         editing = false
         clearPicked()
+        confirmDeletePicked = false
     }
 }

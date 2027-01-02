@@ -4,7 +4,7 @@ import com.lookie.opluskey.bridge.FlexibleWindowBridge
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.reflect.Reflect
 
-// 「柔性窗口」那一族共用的反射查找 —— **生产路径（小窗指令 / 原生动画）与调试探针走同一份**。
+// 「柔性窗口」那一族共用的反射查找 —— **生产路径（原生动画）与调试探针走同一份**。
 //
 //  为什么单列这一个文件：探针存在的意义就是「在真机上问出生产路径会看到什么」。两边各写一份时
 //  先漂的一定是探针（它取任务时只试 `matchMode=0`，而生产路径逐档试 0/1）—— 于是同一台机器上
@@ -53,7 +53,7 @@ fun instanceOf(cls: Class<*>?): Any? =
  *  而真实签名是 `int` 原始类型，永远匹配不上、还静默返回 null（实测踩过）。
  *
  * @param root `mRootWindowContainer`（`mAtms` 上那个字段，两侧各自解析）
- * @param tag 日志前缀 —— 两侧各自的通道名（生产是「小窗指令」/ `CMD_MINI_ANIM`，探针是「probe」），
+ * @param tag 日志前缀 —— 两侧各自的通道名（生产是 `CMD_MINI_ANIM`，探针是「probe」），
  *   日志里必须一眼看得出这一行是谁打的。
  * @return 任务；三种都找不到返回 null（调用方自己说断在哪一环）
  */

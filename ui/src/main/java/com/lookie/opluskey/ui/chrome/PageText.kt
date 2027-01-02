@@ -13,8 +13,6 @@ import com.lookie.opluskey.core.BUILD_KIND
 import com.lookie.opluskey.core.ModuleInfo
 import com.lookie.opluskey.core.SHOW_BUILD_TIME
 import com.lookie.opluskey.core.config.CommandLibrary
-import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.Action
 import com.lookie.opluskey.core.model.Command
@@ -23,8 +21,6 @@ import com.lookie.opluskey.core.model.Config
 import com.lookie.opluskey.core.model.GestureTrigger
 import com.lookie.opluskey.core.model.renameCustomCommand
 import com.lookie.opluskey.ui.SettingsPage
-import com.lookie.opluskey.ui.feedback.HINT_SLOT_COMMAND
-import com.lookie.opluskey.ui.feedback.hint
 import com.lookie.opluskey.ui.state.binding.KeyWatchState
 import com.lookie.opluskey.ui.state.command.CommandsSave
 import com.lookie.opluskey.ui.state.page.CommandForm
@@ -50,13 +46,6 @@ internal fun SettingsPage.addCommand() {
     val name = cmd.name
     val editingFrom = form.editingName
     val replaced = configState.commands.value.any { it.name == name }
-    // 结果一句话（改 / 覆盖 / 新增各一条；失败由 [saveCommands] 自己报）
-    val tip =
-        when {
-            editingFrom != null -> I18n.get(Strings.TOAST_COMMAND_MODIFIED)
-            replaced -> I18n.get(Strings.TOAST_COMMAND_OVERWRITTEN)
-            else -> I18n.get(Strings.TOAST_COMMAND_SAVED)
-        }
     // 改名回滚要用它：库先落盘、绑定后挪，绑定没挪成时得把库退回改名前的样子（见下面那条）。
     val previousLibrary = configState.commands.value
     val saveResult =
@@ -100,8 +89,6 @@ internal fun SettingsPage.addCommand() {
     // 绑定没挪成 ⇒ 把命令库**退回改名前的样子**：库里是新名、手势上还指着 `cmd:旧名` 的话，
     //  那只手按下去就是「这条命令已经不在了」（NOT_FOUND），而用户看到的却是「已修改」。
     //  与 [removeCommand] 同一条纪律 —— 两边要么一起变、要么都不变。
-    // 绑定挪成了、但上面广播没发出去（[CommandsSave.BroadcastFailed]）时不报「已修改」：
-    //  那句会让用户以为侧键行为也跟过来了，而 saveCommands 已经报过「通知注入侧失败」。
     if (bindingMoved == CommandsSave.Failed) {
         //  回滚本身失败时文件里是「命令库新名 + 手势仍指旧名」—— 比两边都没变更糟。
         //  [saveCommands] 失败会自己报「保存失败」，这里只补日志，不叠第二条回执。
@@ -109,11 +96,6 @@ internal fun SettingsPage.addCommand() {
         //  表单**不清**：这一次没存成，用户刚编的改名内容要留在原地；
         //  无条件 reset 等于把内容静默丢掉（文件一个字节都没变，用户却看到空表单）。
         return
-    } else if (saveResult == CommandsSave.Ok && bindingMoved == CommandsSave.Ok) {
-        //  两半都必须是 Ok 才报「已修改」：绑定那一半广播没发出去时，[write] 已经报过
-        //  「已保存，但通知注入侧失败」，这里再补一句会把它顶掉（底部只有一行回执）。
-        //  归到整页那一个位：连续保存两次时屏幕上改字，不叠出两条「已保存」（见 [HINT_SLOT_COMMAND]）
-        hint(tip, slot = HINT_SLOT_COMMAND)
     }
     // 存完**留在本页**（以前新增那条会退回「按键绑定」）：接着编下一条是常事，
     //  每存一条就被弹回去一次纯属添乱；这条命令已经在那张「自定义命令」列表里了，

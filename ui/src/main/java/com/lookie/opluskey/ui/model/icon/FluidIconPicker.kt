@@ -41,18 +41,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lookie.opluskey.core.i18n.I18n
-import com.lookie.opluskey.core.i18n.Strings
 import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.FluidCard
 import com.lookie.opluskey.ui.SettingsPage
 import com.lookie.opluskey.ui.feedback.LocalTick
 import com.lookie.opluskey.ui.kit.FrostedDialog
 import com.lookie.opluskey.ui.row.AppScrollBar
-import com.lookie.opluskey.ui.row.CardList
-import com.lookie.opluskey.ui.row.CardRow
+import com.lookie.opluskey.ui.style.rowStartIcon
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.layout.DialogDefaults
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.COUILayoutGrid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,13 +65,13 @@ import java.io.FileOutputStream
 /** 图标格子那一块最高长到哪 —— 到顶之后由这一格自己滚，不把整张窗撑到屏幕高。 */
 private val ICON_GRID_MAX_HEIGHT = 420.dp
 
-/** 一颗格子的边长与里面字形的大小 —— 六列排下来，手指点得中、一行也扫得过去。 */
+/** 一颗格子的边长与里面字形的大小 —— 对齐 OEnhance 的 COUI 图标口径（24dp 字形，44dp 点击格）。 */
 private val ICON_CELL = 44.dp
 private val ICON_GLYPH = 24.dp
 
-/** 网格几列 + 格子之间的横竖间距 —— 高度按这两样算（见 [iconGridHeight]）。 */
+/** 网格几列 + 格子之间的横竖间距 —— 高度按这两样算（见 [iconGridHeight]），间距取 COUI 网格一档。 */
 private const val ICON_COLUMNS = 6
-private val ICON_GAP = 4.dp
+private val ICON_GAP = COUILayoutGrid.Gutter
 
 /** 滚动条与网格右边缘之间那一档 —— 它落在网格右侧的留白里，不压格子。 */
 private val ICON_GRID_EDGE_GAP = 4.dp
@@ -122,7 +125,7 @@ internal fun SettingsPage.FluidIconPicker(
     val scope = rememberCoroutineScope()
     FrostedDialog(
         show = show,
-        title = I18n.get(Strings.COMMAND_FLUID_ICON_TITLE),
+        title = I18n.get("command_fluid_icon_title"),
         onDismiss = onDismiss,
         //  标题**下面**那一行：一共几颗可选。与入口行副标题是同一个数，但两处的用法不一样 ——
         //  那一行是「后面有多少东西」的预告，这一行是「现在看见的就是全部」的确认
@@ -180,7 +183,7 @@ internal fun SettingsPage.FluidIconPicker(
                         Icon(
                             imageVector = vector,
                             contentDescription = id,
-                            tint = COUITheme.colorScheme.onSurfaceVariantSummary,
+                            tint = COUITheme.colorScheme.labelSecondaryVariant,
                             modifier = Modifier.size(ICON_GLYPH),
                         )
                     }
@@ -266,7 +269,7 @@ internal object IconTint {
  *  字形被渲染成 png 存进宿主的共享目录，执行时按 id 组出 `content://`。别的动作没有这个槽，
  *  给了也画不上去 —— 所以「显不显示这一行」由调用方按动作种类决定。
  *
- * @param show 这一行露不露 —— 交给 `CardList` 播进出场，调用方别在外面 `if`
+ * @param show 这一行露不露 —— 为假时整张卡都不发，调用方不用在外面再包 `if`
  * @param enabled 整页闸关着时点不动
  * @param onPick 点中一颗：调用方把它写回去
  */
@@ -277,30 +280,40 @@ internal fun SettingsPage.FluidIconRow(
     onPick: (String) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    CardList(
-        rows =
-            listOf(
-                CardRow.Item(
-                    visible = show,
+    if (show) {
+        //  与旧卡片同一档：左右外边距取卡片外边距，圆角与底色取 COUI 默认；
+        //  行位置与细线由 `CardListGroup` 按在场的行统一算。
+        Card(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = COUILayoutGrid.CardMarginHorizontal),
+            cornerRadius = CardDefaults.CornerRadius,
+            colors = CardDefaults.defaultColors(),
+        ) {
+            CardListGroup {
+                item {
                     //  行标题说的是「点这一行做什么」（选择图标），上面那句小标题说的是这一组是什么
                     //  （图标）—— 两句话各说一件事，别共用一条文案。
-                    title = I18n.get(Strings.COMMAND_FLUID_ICON_PICK),
                     //  副标题讲**这一格后面有多少东西**（`当前有 48 个图标`）——它是「值不值得点进去」
                     //  的量，而不是「现在用的是哪一颗」：把 id 念成 `click` 对谁都没帮助，
                     //  想知道当前是哪颗，点开窗看一眼网格就够。
-                    summary = I18n.format(Strings.COMMAND_FLUID_ICON_COUNT, FluidIcons.ALL.size),
-                    //  行首是「图」本身（`photo`）—— 原先借的是那颗「点一下」的指针，
-                    //  它讲的是手势、不是图。
-                    icon = PageIcons.FluidIcon,
-                    //  这一行也是「点进去还有一层」，与别处进下一层的行同一个记号。
-                    //  画与颜色都由 `CardList` 管（按 enabled），调用点不再自己配一份。
-                    arrow = true,
-                    enabled = enabled,
-                    onClick = { picking = true },
-                ),
-            ),
-    )
-    //  选择器**不**写成 `if (picking) { … }`：一写整棵子树消失，退场就成了硬切（同 `PageSheet` 那条）。
+                    ArrowPreference(
+                        title = I18n.get("command_fluid_icon_pick"),
+                        summary = I18n.format("command_fluid_icon_count", FluidIcons.ALL.size),
+                        //  行首是「图」本身（`photo`）—— 原先借的是那颗「点一下」的指针，
+                        //  它讲的是手势、不是图。颜色走 COUI 默认（`LocalContentColor`），
+                        //  禁用态由库自己压暗。
+                        startAction = rowStartIcon(PageIcons.FluidIcon),
+                        //  这一行也是「点进去还有一层」，行尾那颗跳转箭头由 `ArrowPreference` 自己画。
+                        onClick = { picking = true },
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+    }
+    //  选择器**不**写成 `if (picking) { … }`：一写整棵子树消失，退场就成了硬切。
     //  壳自己按 `show` 播进出场，这里原样递进去。
     FluidIconPicker(
         show = picking,

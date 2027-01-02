@@ -4,33 +4,28 @@ import android.content.Context
 import android.content.Intent
 import com.lookie.opluskey.bridge.host.FlexibleWindowSender
 import com.lookie.opluskey.bridge.inject.FlexibleWindowHandler
-import com.lookie.opluskey.core.log.XLog
 import com.lookie.opluskey.core.model.MiniWindowGeometry
 import com.lookie.opluskey.core.rom.RomProfile
 
 /**
- * 小窗指令的跨进程桥：把前台任务收成小窗这件事，除了应用侧那条路，还有一条要在 `system_server` 里做 ——
- * 只有那边拿得到 `FlexibleTaskController`，用它自己的 `switchState(task, 1, …)` 才是带原生动画的那条。
+ * 小窗动画指令的跨进程桥：用框架自己的动画器播放「全屏外观 → 小窗外观」只能在 `system_server` 里做 ——
+ * 只有那边拿得到 `FlexibleTaskController` 与它的动画器。
  *
  * 与 [StatusBarBridge] 同一套：宿主发一条限定包名的广播，注入侧在 AMS 广播入口接住、在本机执行。
  *
  *  分两半：宿主侧构造广播（[FlexibleWindowSender]），`system_server` 里执行在 [FlexibleWindowHandler]。
  */
 object FlexibleWindowBridge {
-    /** 小窗指令的转交广播 —— 宿主发，注入侧接住并在本机执行。 */
+    /** 小窗动画指令的转交广播 —— 宿主发，注入侧接住并在本机执行。 */
     const val ACTION = "com.lookie.opluskey.FLEXIBLE"
-
-    /** 指令：把指定任务切到小窗态。 */
-    const val CMD_MINI = "mini"
 
     /**
      * 指令：**用框架自己的动画器**把任务从「全屏外观」缩到「小窗外观」。
      *
-     * 与 [CMD_MINI] 的分工：`mini` 是**真的转换**（改窗口模式，一步到位、无动画）；
-     * 本指令只动**画面**（对 surface 做 `setPosition/setMatrix/setAlpha`），不动窗口模式。
-     * 所以两个要配合用，顺序由宿主侧排，且**只能是「先转换、后动画」**：
-     * 动画器每帧的守卫要求任务已经是「带标题栏的柔性任务」，普通全屏任务**每帧都被挡回去**
-     * （先动画后转换那条已证伪，见 `docs/features/zoom-window/notes.md` §12.3）。
+     * 它只动**画面**（对 surface 做 `setPosition/setMatrix/setAlpha`），不动窗口模式；
+     * 调用方必须先把任务切到带标题栏的柔性小窗态 —— 动画器每帧的守卫要求任务已经是
+     * 「带标题栏的柔性任务」，普通全屏任务**每帧都被挡回去**（先动画后转换那条已证伪，
+     * 见 `docs/features/zoom-window/notes.md` §12.3）。
      */
     const val CMD_MINI_ANIM = "mini_anim"
 
@@ -39,24 +34,7 @@ object FlexibleWindowBridge {
     const val EXTRA_TASK_ID = "task_id"
 
     /**
-     * 落点几何由**宿主侧下发**，不写死在注入侧。
-     *
-     * 理由是「改哪边就得重启谁」：注入侧跑在 `system_server` 里，LSPosed 只在**进程启动时**
-     * 注入 dex，所以注入侧的代码改一行就要**整机重启**才加载；而宿主侧的改动只要 kill 掉
-     * `com.oplus.gesture`，几秒钟就生效。落点几何是要反复试的参数，放宿主侧 = 一轮试错
-     * 从「重启一次（几分钟）」降到「几秒钟」。
-     *
-     * 拆成 4 个 int + 1 个 float，而不是传一个 `Rect`：跨进程传 Parcelable 要管类加载器，
-     * 广播这条路上多一事不如少一事。
-     */
-    const val EXTRA_LEFT = "left"
-    const val EXTRA_TOP = "top"
-    const val EXTRA_RIGHT = "right"
-    const val EXTRA_BOTTOM = "bottom"
-    const val EXTRA_SCALE = "scale"
-
-    /**
-     * [CMD_MINI_ANIM] 的起止状态，全部由宿主下发 —— 和几何同理，**改参数不用重启**。
+     * [CMD_MINI_ANIM] 的起止状态，全部由宿主下发 —— 改参数不用重启。
      *
      * 只有 `left/top` 参与动画（框架 `updateAnimationLayer` 只读 rect 的 left/top，
      * 尺寸走 scale），但这里仍然四边都带：`FlexibleAnimationInfo` 的 rect 在别处也会被读到，
@@ -92,15 +70,6 @@ object FlexibleWindowBridge {
         val durationMs: Long,
     )
 
-    /** 宿主进程调：把一条小窗指令转给注入侧执行（实现在 [FlexibleWindowSender]）。 */
-    fun send(
-        context: Context,
-        cmd: String,
-        taskId: Int,
-        bounds: android.graphics.Rect? = null,
-        scale: Float? = null,
-    ) = FlexibleWindowSender.send(context, cmd, taskId, bounds, scale)
-
     /** 宿主进程调：用框架自己的动画器播放「缩到小窗」（实现在 [FlexibleWindowSender]）。 */
     fun sendMiniAnim(
         context: Context,
@@ -113,35 +82,6 @@ object FlexibleWindowBridge {
         intent: Intent,
         loader: ClassLoader?,
     ): Boolean = FlexibleWindowHandler.handle(intent, loader)
-
-    /**
-     * 读宿主下发的**应用配置矩形**；四项缺任何一项就整体当「没下发」，返回 null 让调用方走兜底。
-     *
-     * 四项是**一起有或一起没有**的（[send] 要么全带上要么全不带），所以是整体兜底、不是逐项兜底 ——
-     * 下面 `getIntExtra` 的默认值取不到（前面已判过 `hasExtra`）。
-     *
-     * 和 [handle] 同理整体包 catch：调用点在 AMS 广播入口，漏一个异常出去就是系统崩。
-     */
-    internal fun readBounds(intent: Intent): android.graphics.Rect? =
-        try {
-            if (intent.hasExtra(EXTRA_LEFT) && intent.hasExtra(EXTRA_TOP) &&
-                intent.hasExtra(EXTRA_RIGHT) && intent.hasExtra(EXTRA_BOTTOM)
-            ) {
-                android.graphics.Rect(
-                    intent.getIntExtra(EXTRA_LEFT, 0),
-                    intent.getIntExtra(EXTRA_TOP, 0),
-                    intent.getIntExtra(EXTRA_RIGHT, 0),
-                    intent.getIntExtra(EXTRA_BOTTOM, 0),
-                )
-            } else {
-                null
-            }
-        } catch (e: Throwable) {
-            XLog.w("读宿主下发的落点几何失败：${e.message}")
-            null
-        }
-
-    // 剥到最内层 cause 的那份实现已收到 `Reflect.deepestCause`（与 `ProbeChannel` 共用一份）。
 
     /** 本机这一档 ROM 的反射面 —— 未适配的 ROM 照最后一档试（见 [RomProfile]）。 */
     internal val ROM = RomProfile.effective.reflection
@@ -179,30 +119,8 @@ object FlexibleWindowBridge {
     internal const val FIELD_ATMS = "mAtms"
     internal const val FIELD_ROOT = "mRootWindowContainer"
 
-    // 这一族是本模块**单方面**使用的框架语义数字（进的是宿主框架的私有方法 / 私有字段），
-    //  既不在 `RomProfile` 的反射面里，也不来自任何配置 —— 所以就地给名字，别让它们以裸数字
-    //  散在流程里：`1` 在下面的调用点里同时出现在「目标状态」「场景」「matchMode」三种含义上，
-    //  看代码时分不出哪个是哪个，改错一个只会表现为「小窗形状不对」。
-    //
-    //  这些值都对着 `oplus-services.jar` 的离线反编译核过（§十二 / §17.6.3）；**它们会随 ROM 变**，
-    //  换版本时按下面对应的名字逐个回查，不要靠「相邻的那个也是 1」来推。
-
-    /** `switchState(task, state, reason)` 的目标状态：`1` = 小窗态。 */
-    internal const val STATE_MINI = 1
-
-    /** `TaskExt` 上「场景」字段要冒充的值：`1` = `launchScenario`（柔性全屏）。 */
-    internal const val SCENARIO_FULL_SCREEN = 1
-
-    /**
-     * `TaskExt` 上「柔性缩放态」字段要冒充的值：`2` = 全屏态。
-     *
-     * 注意：**它和 [STATE_MINI] 不是一回事** —— 前者说「这个任务现在占满屏」，后者说「把它切到小窗」。
-     * 两个值都由框架自己定义，只是恰好一个 1 一个 2，别互相抄。
-     */
-    internal const val ZOOM_STATE_FULL_SCREEN = 2
-
-    /** `getCaptionName(scenario)` 的场景档：与 [SCENARIO_FULL_SCREEN] 同属「柔性全屏」那一档。 */
-    internal const val CAPTION_SCENARIO_FULL_SCREEN = 1
+    //  `anyTaskForId(taskId, matchMode)` 的档位由框架定义，进的是宿主框架的私有方法，
+    //  不来自任何配置 —— 所以就地给名字，别让裸数字散在流程里；换 ROM 时按下面对应的名字回查。
 
     /**
      * `anyTaskForId(taskId, matchMode)` 的**允许档位**，依次放宽：`0` 只找已 attach 的、
@@ -212,8 +130,8 @@ object FlexibleWindowBridge {
      *
      *  `2` 是 `MATCH_TASK_IN_STACKS_OR_RECENT_TASKS_AND_RESTORE` —— 那个 `AND_RESTORE` 是**真恢复**：
      *  任务已被销毁、只剩 recents 里一条记录时，它会把任务**重新建出来**。这是一次状态改变，
-     *  而调用方（`switchToMiniLocal` / `CMD_MINI_ANIM`，还有跟着一起走的探针）以为只是在**查**一个
-     *  任务 —— 语义上「查」变成「顺手把它拉起来」。
+     *  而调用方（`CMD_MINI_ANIM`，还有跟着一起走的探针）以为只是在**查**一个任务 ——
+     *  语义上「查」变成「顺手把它拉起来」。
      *
      *  真机上的后果：宿主刚看到前台任务、发命令，命令执行时任务已被销毁（用户按了返回 / 应用崩了），
      *  带 `2` 的查找会把这个已经关掉的应用**从 recents 恢复出来再收成小窗** —— 用户看到的是
@@ -224,15 +142,12 @@ object FlexibleWindowBridge {
      */
     internal val TASK_MATCH_MODES = intArrayOf(0, 1)
 
-    /** `switchState` 的 reason 参数，会进服务端日志，用来分辨是不是本模块调的。 */
-    internal const val REASON = "OplusKey"
-
     /**
      * 展开档小窗的**兜底默认**几何与缩放 —— PLK110（1272×2772 @560dpi）的真机实测值。
      *
-     * 正常路径下这两个值由**宿主侧下发**（见 [EXTRA_LEFT] 一段的说明），这里只是「宿主没带」
-     * 时的兜底，避免退化成没有几何。要调几何请改 `core/model/MiniWindowGeometry`（按机型标定
-     * 的那张表，两侧都从它取）—— 宿主侧改完不用重启。
+     * 正常路径下由宿主在动画参数里下发，这里只是「宿主没带」时的兜底，避免退化成没有几何。
+     * 要调几何请改 `core/model/MiniWindowGeometry`（按机型标定的那张表，两侧都从它取）——
+     * 宿主侧改完不用重启。
      *
      * 注意：[EXPANDED_BOUNDS] 是**应用配置矩形**，不是屏幕矩形：系统会把它的尺寸
      * **再乘一次 [EXPANDED_SCALE]** 才是屏幕上的实际大小，即
@@ -256,20 +171,4 @@ object FlexibleWindowBridge {
      */
     internal val EXPANDED_BOUNDS: android.graphics.Rect get() = MiniWindowGeometry.effective.bounds
     internal val EXPANDED_SCALE: Float get() = MiniWindowGeometry.effective.scale
-
-    /**
-     * 配置矩形 × scale = 屏幕落点，只为打印验收日志用（`left/top` 不参与缩放）。
-     *
-     * 不缓存成常量：几何现在是宿主下发的，写死一个「预期屏幕矩形」反而会跟实际参数脱节。
-     */
-    internal fun screenBoundsOf(
-        bounds: android.graphics.Rect,
-        scale: Float,
-    ): android.graphics.Rect =
-        android.graphics.Rect(
-            bounds.left,
-            bounds.top,
-            bounds.left + (bounds.width() * scale).toInt(),
-            bounds.top + (bounds.height() * scale).toInt(),
-        )
 }
