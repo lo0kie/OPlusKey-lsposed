@@ -510,11 +510,6 @@ internal class SideKeyInterceptor(
         feedClaimedVolume(keyEvent, "输入层按键")
     }
 
-    /** 策略层补交的音量成员（游戏输入旁路绕过主策略层时由前置 Hook 调用）。 */
-    fun onPolicyChordVolume(keyEvent: KeyEvent) {
-        feedClaimedVolume(keyEvent, "策略层组合")
-    }
-
     private fun feedClaimedVolume(
         keyEvent: KeyEvent,
         point: String,

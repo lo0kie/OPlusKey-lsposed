@@ -352,12 +352,16 @@ object KeyHooks {
     }
 
     /**
-     * 在更低的策略层补一个**只认已配置组合成员**的音量键前置口。
+     * 在更低的策略层补一个音量键前置口。
      *
      * 游戏输入旁路会绕过已经装上的 `StrategyActionButtonKeyLaunchApp`，把音量键直接送进
      * `PhoneWindowManagerExtImpl`；主 Hook 只装最高优先级那一层时，这颗音量键仍会被系统当成
-     * 普通音量键调一格。这里只装第一个能挂上的后续层，并且只拦「另一颗真实按下的键与本键
-     * 同属一档生效组合、且当前没有整键交还」的音量键，其余事件原样放行，避免把同一按喂两遍。
+     * 普通音量键处理：单键音量动作（长按命令 / 单击重放）会先触发系统调音量，模块随后又从
+     * 输入层补交判定，形成「系统音量也动、模块动作也跑」的双重执行。
+     *
+     * 这里只装第一个能挂上的后续层；与主策略层共用同一套 `handle` / `decide` 判定：
+     * 归模块管的音量键在系统调音量前吞掉并补交判定器，未启用、整键交还或只参与组合且组合未
+     * 成立时仍原样放行，避免改变原生音量行为。
      *
      * @return 装上的方法数
      */
@@ -383,7 +387,7 @@ object KeyHooks {
             if (ok > 0) return ok
             XLog.w("${layer.label} 的音量组合前置接管点一个都没装上 ⇒ 试下一层")
         }
-        XLog.w("后续策略层没有可挂的前置口：游戏输入旁路下组合中的音量键仍可能被系统先调一格")
+        XLog.w("后续策略层没有可挂的前置口：游戏输入旁路下归模块管的音量键仍可能被系统先调音量")
         return 0
     }
 
@@ -393,21 +397,21 @@ object KeyHooks {
         chain: HookChain,
     ): Any? {
         val event = firstKeyEvent(chain.args) ?: return proceedOrZero(point, chain)
-        val claimed =
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return proceedOrZero(point, chain)
+        }
+        val handled =
             try {
-                interceptor.claimInputLayerChordMember(event)
+                interceptor.handle(point, chain)
             } catch (e: Throwable) {
-                XLog.w("策略层组合前置判定失败（放行给系统）：$point", e)
+                XLog.w("策略层音量前置判定失败（放行给系统）：$point", e)
+                runCatching { interceptor.resetJudgement() }
                 false
             }
-        if (!claimed) return proceedOrZero(point, chain)
-        try {
-            interceptor.onPolicyChordVolume(event)
-        } catch (e: Throwable) {
-            XLog.w("策略层组合补交判定失败（已忽略）：$point", e)
-        }
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            XLog.w("策略层组合旁路：音量键（keyCode=${event.keyCode}）⇒ 先于系统音量处理接管")
+        if (!handled) return proceedOrZero(point, chain)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            XLog.w("策略层组合旁路：音量键（keyCode=$code）⇒ 先于系统音量处理接管")
         }
         return swallowValueOf(chain, "音量组合前置接管 $point")
     }

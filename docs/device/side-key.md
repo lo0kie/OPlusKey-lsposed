@@ -652,10 +652,10 @@ Vol up：长按
 
 - 输入层候选键表不再生成任何按键；`ChordGuard` 只吞 ROM 判定，真实音量成员只由下述前置口
   按实际 `KeyEvent` 补交。
-- 主接管层之后的第一档可用策略层（通常是 `PhoneWindowManagerExtImpl`）再挂一个极窄的前置口：
-  只认「已真实按住的同组组合成员且这一对配了组合」的音量键，在系统调音量之前吞掉 `DOWN` /
-  `UP` 并补交组合判定；其余事件原样 `chain.proceed()`。同组首键不限于电源键，侧键与用户
-  收集的自定义键同样适用。主策略层正常收到的同一按靠 `downTime` 去重，不会被喂两遍。
+- 主接管层之后的第一档可用策略层（通常是 `PhoneWindowManagerExtImpl`）再挂一个音量键前置口：
+  与主策略层共用同一套 `handle` / `decide` 判定，归模块管的音量键（含单键音量动作）在系统
+  调音量前吞掉 `DOWN` / `UP` 并补交判定器；未启用、场景整键交还、`comboOnly` 未成立或不属于
+  模块的键仍原样 `chain.proceed()`。主策略层正常收到的同一按靠 `downTime` 去重，不会被喂两遍。
 - `KeyObserverHooks` 在 `GameVolumeUi` 执行前也问同一个
   `SideKeyInterceptor.claimInputLayerChordMember`：命中时直接吞掉音量键的 `DOWN` 与后续
   `UP` 并补交组合判定；单按音量或没有按着同组键时仍按原路径交给系统。
