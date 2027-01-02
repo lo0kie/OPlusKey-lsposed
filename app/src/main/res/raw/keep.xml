@@ -7,8 +7,12 @@
   （`values/build_id.xml`），代码里按名字取（`ui/PageText.kt` 的 `moduleBuildStamp`），
   而不是走 `R.string.build_id` —— 页面跑在宿主进程里，`R` 会解析到宿主自己的资源表。
 
+  i18n 字典的 `@string/*` 同样必须保留：正式包 `shrinkResources` 看不见
+  `DictionaryLoader` 按字段名反射读 `bridge-api` 的 `R$string`，不写这条时全部文案
+  会被当「没人引用」删掉，界面只能退回显示键名。
+
   `app_name` / `module_description` 由清单引用，收缩器自己看得见，写在这里只是不依赖那条路径。
-  与 `app/proguard-rules.pro` 里那两条 `-keep … R$*` 配套。
+  与 `app/proguard-rules.pro` 里那几条 `-keep … R$*` 配套。
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@string/build_id,@string/app_name,@string/module_description" />
+    tools:keep="@string/build_id,@string/app_name,@string/module_description,@string/*" />

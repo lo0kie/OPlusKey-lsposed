@@ -2,10 +2,12 @@
 # 本模块自己的类：**改名 + 收缩都放开** —— 本文件不给自家类写 `-keepnames`：
 # 那种写法（`-keep,allowshrinking`）只钉名字、允许收缩，等于 release 只剪枝、**一个符号都不改**。
 #
-# 敢放开的前提：本项目**没有任何一处按名字找自家类** —— 全仓唯一的 `Class.forName`
-#  在 `core/reflect/Reflect.kt`（`findClass`，查的全是宿主 / 框架的类）；`bridge/Framework.kt`
+# 敢放开的前提：本项目按名字找的自家类只有下面列出的几处（入口类、资源 id 类与
+#  `bridge-api` 的 `R$string`）—— 其余都是编译期直接引用；`core/reflect/Reflect.kt`
+#  的 `findClass` 查的全是宿主 / 框架的类，不查自家类。`bridge/Framework.kt`
 #  的候选表不自己写，走的就是 `Reflect.findClass`。真正要被框架按名字取到的只有入口类
-#  （上面那条 `-keep`）与资源 id 类（下面两条）。
+#  （下面那条 `-keep`）与资源 id 类（下面两条）；`bridge-api` 的 `R$string` 则是
+#  i18n 字典 `DictionaryLoader` 反射读取用的。
 #  放开之后 `FileObfuscation` / `scramble` 这类名字在 dex 里就捞不到了 —— 配置外皮的
 #  「搜一眼就会」这个口子跟着收掉。
 #
@@ -27,6 +29,12 @@
 #  界面底部那一行版本号就空了 —— 所以 `R` / `R$*` 单独钉死（与 `res/raw/keep.xml` 配套）。
 -keep class com.lookie.opluskey.R { *; }
 -keep class com.lookie.opluskey.R$* { *; }
+
+# i18n 字典从 `bridge-api` 的 `R$string` 按类名反射读取全部键名与资源 id
+# （`core/i18n/I18n.kt` 的 `DictionaryLoader`）—— 这个类不钉住的话 R8 会改名/收缩，
+# 正式包读不到字典，界面所有文案都会退回显示键名。
+-keep class com.lookie.opluskey.bridge.R { *; }
+-keep class com.lookie.opluskey.bridge.R$* { *; }
 
 # 反射访问 system_server 的成员，保留注解 / 签名 / 内部类信息（便于排查）。
 # 故意不 keep `SourceFile` / `LineNumberTable`：正式版不带行号表与源文件名。
